@@ -22,7 +22,7 @@ class ReaderShellHost extends StatelessWidget {
       onRemoteKey: reader.onTvKeyEvent,
       onCancelRemoteKeys: () =>
           reader.imageViewController?.cancelKeyboardInput(),
-      readBrightnessSettings: () => reader.preferences,
+      brightnessSettings: reader.scopedPreferences,
       brightnessChanges: appdata.settings,
       data: ReaderShellData(
         comicId: reader.cid,

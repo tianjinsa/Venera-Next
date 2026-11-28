@@ -362,16 +362,17 @@ class ReaderState extends State<Reader>
               layout.singleImageOnFirstPage) {
         return false;
       }
-      // Resolve the live settings once per validation, not once per property.
-      // The next pointer/callback still observes edits without a widget build.
-      final currentSettings = preferences;
-      return currentSettings.enableDoubleTapToZoom ==
+      // Keep validation live without normalizing every reader preference for
+      // each pointer callback. Scoped reads include legacy long-press fallback.
+      final live = scopedPreferences;
+      return live.read(ReaderPreferences.enableDoubleTapToZoom) ==
               settings.enableDoubleTapToZoom &&
-          currentSettings.enableTapToTurnPages ==
+          live.read(ReaderPreferences.enableTapToTurnPages) ==
               settings.enableTapToTurnPages &&
-          currentSettings.reverseTapToTurnPages ==
+          live.read(ReaderPreferences.reverseTapToTurnPages) ==
               settings.reverseTapToTurnPages &&
-          currentSettings.longPressAction == settings.longPressAction;
+          live.read(ReaderPreferences.longPressAction) ==
+              settings.longPressAction;
     }
 
     bool current() => targetCurrent() && (route?.isCurrent ?? true);
@@ -2145,14 +2146,14 @@ abstract mixin class ReaderImagePerPageHandler {
     singleImageOnFirstPage: showSingleImageOnFirstPage(),
   );
 
-  ReaderPreferenceStore get _layoutPreferences => ReaderPreferenceStore(
+  ReaderPreferenceStore get scopedPreferences => ReaderPreferenceStore(
     settings: appdata.settings,
     comicId: cid,
     sourceKey: type.sourceKey,
   );
 
   bool showSingleImageOnFirstPage() =>
-      _layoutPreferences.read(ReaderPreferences.showSingleImageOnFirstPage);
+      scopedPreferences.read(ReaderPreferences.showSingleImageOnFirstPage);
 
   /// The number of images displayed on one screen
   int get imagesPerPage {
@@ -2162,7 +2163,7 @@ abstract mixin class ReaderImagePerPageHandler {
     final preference = isPortrait
         ? ReaderPreferences.readerScreenPicNumberForPortrait
         : ReaderPreferences.readerScreenPicNumberForLandscape;
-    return _layoutPreferences.read(preference).toInt();
+    return scopedPreferences.read(preference).toInt();
   }
 
   /// Check if the number of images per page has changed.

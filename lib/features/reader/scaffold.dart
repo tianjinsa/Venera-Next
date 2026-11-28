@@ -41,7 +41,8 @@ import 'progress_navigation.dart';
 
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/reader_preferences.dart';
-import 'package:venera_next/foundation/reader_settings.dart';
+import 'package:venera_next/foundation/preferences.dart';
+import 'package:venera_next/foundation/reader_preference_store.dart';
 import 'package:venera_next/features/reader/image_export.dart';
 import 'package:venera_next/features/reader/image_export_binding.dart';
 import 'package:venera_next/foundation/image_work.dart';
@@ -77,7 +78,7 @@ class ReaderScaffold extends StatefulWidget {
     required this.createChapterComments,
     required this.chapterNavigation,
     required this.child,
-    this.readBrightnessSettings,
+    this.brightnessSettings,
     this.brightnessChanges,
     this.onDiagnostics,
     this.onRemoteKey,
@@ -87,7 +88,7 @@ class ReaderScaffold extends StatefulWidget {
   final ReaderShellData data;
   // The application host supplies live values after persistence. Standalone
   // shells keep using their explicit presentation input.
-  final ReaderSettings Function()? readBrightnessSettings;
+  final ReaderPreferenceStore? brightnessSettings;
   final Listenable? brightnessChanges;
   final ReaderProgressRequest progress;
   final Future<void> Function() onExit;
@@ -122,8 +123,9 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
   final _pictureSheetCover = ValueNotifier<Object?>(null);
   final _bottomChanges = ValueNotifier(0);
 
-  ReaderSettings get _brightnessSettings =>
-      widget.readBrightnessSettings?.call() ?? widget.data.preferences;
+  T _readBrightness<T extends Object>(Preference<T> field) =>
+      widget.brightnessSettings?.read<T>(field) ??
+      widget.data.preferences.read(field);
 
   bool _isOpen = false;
 
@@ -494,9 +496,10 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
 
   Widget _buildBrightnessOverlay(BuildContext context) {
     Widget committed(BuildContext context, Widget? _) {
-      final settings = _brightnessSettings;
-      final enabled = settings.read(ReaderPreferences.readerBrightnessEnabled);
-      final brightness = settings.read(ReaderPreferences.readerBrightness);
+      final enabled = _readBrightness(
+        ReaderPreferences.readerBrightnessEnabled,
+      );
+      final brightness = _readBrightness(ReaderPreferences.readerBrightness);
       final preview = _brightnessPreview;
       return ListenableBuilder(
         listenable: preview,
@@ -671,7 +674,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
 
     final brightnessEnabled =
         _brightnessPreview.enabled ??
-        _brightnessSettings.read(ReaderPreferences.readerBrightnessEnabled);
+        _readBrightness(ReaderPreferences.readerBrightnessEnabled);
     final actionInputs = (
       usePrism,
       origin,

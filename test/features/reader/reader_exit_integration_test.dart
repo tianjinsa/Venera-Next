@@ -53,6 +53,7 @@ import 'package:venera_next/features/reader/image_cache_policy.dart';
 import 'package:venera_next/features/reader/gallery_view.dart';
 import 'package:venera_next/features/reader/layout_detection.dart';
 import 'package:venera_next/features/reader/reader_page.dart';
+import 'package:venera_next/foundation/reader_settings.dart' as resolved;
 import 'package:venera_next/features/reader/reader_session.dart';
 import 'package:venera_next/features/reader/exit_guard.dart';
 import 'package:venera_next/features/reader/history_writer.dart';
@@ -201,6 +202,7 @@ void main() {
           edges = tester.renderObjectList(edgeFinder).toSet();
           expect(edges, hasLength(2));
           builds.clear();
+          reader.preferenceSnapshots = 0;
           final bounds = tester.getRect(find.byType(ReaderGalleryView));
           await tester.dragFrom(
             Offset(bounds.right - 45, bounds.center.dy),
@@ -210,8 +212,10 @@ void main() {
           expect(reader.page, 2);
           expect(shell.isOpen, open);
           expectProgress();
+          expect(reader.preferenceSnapshots, lessThanOrEqualTo(3));
           expectWork(1);
           builds.clear();
+          reader.preferenceSnapshots = 0;
           final volumePages = <int>[];
           for (var repeat = 0; repeat < 6; repeat++) {
             volume.send(2);
@@ -234,6 +238,7 @@ void main() {
             same(viewport),
           );
           expect(shell.isOpen, open);
+          expect(reader.preferenceSnapshots, lessThanOrEqualTo(15));
           expectWork(6);
         }
         await tester.tap(edgeFinder.first);
@@ -5895,6 +5900,13 @@ class _TestReaderState extends ReaderState {
   ComicLayoutProbe? layoutProbe;
   Future<void> Function()? onSaveSettings;
   int settingsSaves = 0;
+  int preferenceSnapshots = 0;
+
+  @override
+  resolved.ReaderSettings get preferences {
+    preferenceSnapshots++;
+    return super.preferences;
+  }
 
   @override
   ReaderWindowCoordinator get windowCoordinator =>
