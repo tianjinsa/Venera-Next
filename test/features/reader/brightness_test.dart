@@ -73,8 +73,11 @@ void main() {
               enabled: true,
               brightness: 50,
               onEnabledChanged: (value) => enabledValue = value,
-              onBrightnessChanged: (value) => brightnessValue = value,
-              onBrightnessChangeEnd: (value) => brightnessEndValue = value,
+              previewBrightness: (value) {
+                brightnessValue = value;
+                return () {};
+              },
+              commitBrightness: (value) async => brightnessEndValue = value,
               compact: true,
             ),
           ),
@@ -90,9 +93,11 @@ void main() {
     expect(slider.max, readerBrightnessMax);
     expect(slider.value, 50);
     slider.onChanged!(75);
-    slider.onChangeEnd!(70);
     expect(brightnessValue, 75);
-    expect(brightnessEndValue, 70);
+    expect(brightnessEndValue, isNull);
+    slider.onChangeEnd!(75);
+    expect(brightnessEndValue, 75);
+    await tester.pump();
     expect(tester.takeException(), isNull);
   });
 
@@ -124,7 +129,6 @@ void main() {
                       enabled: true,
                       brightness: brightness,
                       onEnabledChanged: (_) {},
-                      onBrightnessChanged: (_) => fail('legacy write on drag'),
                       previewBrightness: preview.previewBrightness,
                       commitBrightness: (value) async {
                         writes.add(value);

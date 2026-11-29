@@ -288,8 +288,11 @@ void main() {
             enabled: true,
             brightness: 75,
             onEnabledChanged: changes.add,
-            onBrightnessChanged: edits.add,
-            onBrightnessChangeEnd: releases.add,
+            previewBrightness: (value) {
+              edits.add(value);
+              return () {};
+            },
+            commitBrightness: (value) async => releases.add(value),
           ),
         ),
       );
@@ -298,9 +301,11 @@ void main() {
       expect(changes, [false]);
       final slider = tester.widget<prism.Slider>(find.byType(prism.Slider));
       slider.onChanged!(55);
-      slider.onChangeEnd!(60);
       expect(edits, [55]);
-      expect(releases, [60]);
+      expect(releases, isEmpty);
+      slider.onChangeEnd!(55);
+      expect(releases, [55]);
+      await tester.pump();
     },
   );
 

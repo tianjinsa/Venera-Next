@@ -127,15 +127,6 @@ class _ReaderBrightnessSettingState
     );
   }
 
-  void _brightness(int value) {
-    if (!acceptsSettingsChanges) return;
-    _save<num>(
-      ReaderPreferences.readerBrightness,
-      value,
-      _preview.previewBrightness(value),
-    );
-  }
-
   VoidCallback _draftBrightness(int value) =>
       acceptsSettingsChanges ? _preview.previewBrightness(value) : () {};
 
@@ -153,7 +144,7 @@ class _ReaderBrightnessSettingState
               enabled: enabled,
               brightness: brightness,
               onEnabledChanged: _enabled,
-              onBrightnessChanged: _brightness,
+
               previewBrightness: _draftBrightness,
               commitBrightness: _commitBrightness,
               status: hasSettingsSaveError ? settingsSaveStatus : null,
@@ -173,7 +164,7 @@ class _ReaderBrightnessSettingState
                   enabled: enabled,
                   brightness: brightness,
                   onEnabledChanged: _enabled,
-                  onBrightnessChanged: _brightness,
+
                   previewBrightness: _draftBrightness,
                   commitBrightness: _commitBrightness,
                   key: ValueKey((widget.comicId, widget.sourceKey)),

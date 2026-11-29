@@ -89,10 +89,8 @@ class ReaderBrightnessControl extends StatelessWidget {
     required this.enabled,
     required this.brightness,
     required this.onEnabledChanged,
-    required this.onBrightnessChanged,
-    this.onBrightnessChangeEnd,
-    this.previewBrightness,
-    this.commitBrightness,
+    required this.previewBrightness,
+    required this.commitBrightness,
     this.compact = false,
     this.usePrism,
   });
@@ -100,10 +98,8 @@ class ReaderBrightnessControl extends StatelessWidget {
   final bool enabled;
   final Object? brightness;
   final ValueChanged<bool> onEnabledChanged;
-  final ValueChanged<int> onBrightnessChanged;
-  final ValueChanged<int>? onBrightnessChangeEnd;
-  final VoidCallback Function(int)? previewBrightness;
-  final Future<void> Function(int)? commitBrightness;
+  final VoidCallback Function(int) previewBrightness;
+  final Future<void> Function(int) commitBrightness;
   final bool compact;
   final bool? usePrism;
 
@@ -111,18 +107,14 @@ class ReaderBrightnessControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final usePrism = this.usePrism ?? MobileUi.enabledOf(context);
     final normalizedBrightness = normalizeReaderBrightness(brightness);
-    final preview = previewBrightness;
-    final commit = commitBrightness;
-    final slider = preview == null || commit == null
-        ? null
-        : ReaderPictureSlider._brightness(
-            title: 'Reader brightness'.tl,
-            value: normalizedBrightness.toDouble(),
-            preview: (value) => preview(value.round()),
-            commit: (value) => commit(value.round()),
-            usePrism: usePrism,
-            compact: compact,
-          );
+    final slider = ReaderPictureSlider._brightness(
+      title: 'Reader brightness'.tl,
+      value: normalizedBrightness.toDouble(),
+      preview: (value) => previewBrightness(value.round()),
+      commit: (value) => commitBrightness(value.round()),
+      usePrism: usePrism,
+      compact: compact,
+    );
     if (usePrism && MobileUi.enabledOf(context)) {
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -132,22 +124,7 @@ class ReaderBrightnessControl extends StatelessWidget {
             value: enabled,
             onChanged: onEnabledChanged,
           ),
-          if (enabled && slider != null)
-            slider
-          else if (enabled)
-            SettingRow(
-              title: Text('Reader brightness'.tl),
-              trailing: Text('$normalizedBrightness%'),
-              subtitle: prism.Slider(
-                min: readerBrightnessMin.toDouble(),
-                max: readerBrightnessMax.toDouble(),
-                divisions: (readerBrightnessMax - readerBrightnessMin) ~/ 5,
-                value: normalizedBrightness.toDouble(),
-                onChanged: (value) => onBrightnessChanged(value.round()),
-                onChangeEnd: (value) =>
-                    onBrightnessChangeEnd?.call(value.round()),
-              ),
-            ),
+          if (enabled) slider,
         ]),
       );
     }
@@ -160,34 +137,7 @@ class ReaderBrightnessControl extends StatelessWidget {
           value: enabled,
           onChanged: onEnabledChanged,
         ),
-        if (enabled)
-          slider ??
-              ListTile(
-                contentPadding: compact ? EdgeInsets.zero : null,
-                title: Text('Reader brightness'.tl),
-                trailing: Text('$normalizedBrightness%'),
-                subtitle: Row(
-                  children: [
-                    const Icon(Icons.brightness_low, size: 20),
-                    Expanded(
-                      child: Slider(
-                        min: readerBrightnessMin.toDouble(),
-                        max: readerBrightnessMax.toDouble(),
-                        divisions:
-                            (readerBrightnessMax - readerBrightnessMin) ~/ 5,
-                        value: normalizedBrightness.toDouble(),
-                        onChanged: (value) {
-                          onBrightnessChanged(value.round());
-                        },
-                        onChangeEnd: (value) {
-                          onBrightnessChangeEnd?.call(value.round());
-                        },
-                      ),
-                    ),
-                    const Icon(Icons.brightness_high, size: 20),
-                  ],
-                ),
-              ),
+        if (enabled) slider,
       ],
     );
   }
@@ -428,10 +378,8 @@ class ReaderBrightnessPanel extends StatelessWidget {
     required this.enabled,
     required this.brightness,
     required this.onEnabledChanged,
-    required this.onBrightnessChanged,
-    this.onBrightnessChangeEnd,
-    this.previewBrightness,
-    this.commitBrightness,
+    required this.previewBrightness,
+    required this.commitBrightness,
     this.status,
     this.additionalSettings,
     this.usePrism,
@@ -439,10 +387,8 @@ class ReaderBrightnessPanel extends StatelessWidget {
   final bool enabled;
   final Object? brightness;
   final ValueChanged<bool> onEnabledChanged;
-  final ValueChanged<int> onBrightnessChanged;
-  final ValueChanged<int>? onBrightnessChangeEnd;
-  final VoidCallback Function(int)? previewBrightness;
-  final Future<void> Function(int)? commitBrightness;
+  final VoidCallback Function(int) previewBrightness;
+  final Future<void> Function(int) commitBrightness;
   final Widget? status;
   final Widget? additionalSettings;
   final bool? usePrism;
@@ -459,8 +405,6 @@ class ReaderBrightnessPanel extends StatelessWidget {
           enabled: enabled,
           brightness: brightness,
           onEnabledChanged: onEnabledChanged,
-          onBrightnessChanged: onBrightnessChanged,
-          onBrightnessChangeEnd: onBrightnessChangeEnd,
           previewBrightness: previewBrightness,
           commitBrightness: commitBrightness,
         ),
