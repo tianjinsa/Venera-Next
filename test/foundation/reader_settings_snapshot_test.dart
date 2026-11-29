@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,39 @@ import 'package:venera_next/foundation/comic_layout.dart';
 import 'package:venera_next/foundation/reader_settings.dart';
 
 void main() {
+  test(
+    'two mode-only reads skip unrelated keys and use current Map contents',
+    () {
+      final global = _CountingMap()..['readerMode'] = 'galleryLeftToRight';
+      final counts = <int>[];
+      for (var i = 0; i < 2; i++) {
+        global.reads = 0;
+        expect(
+          ReaderSettings.resolve(global: global).readerMode,
+          'galleryLeftToRight',
+        );
+        final full = global.reads;
+        global.reads = 0;
+        expect(
+          ReaderSettings.resolveMode(global: global),
+          'galleryLeftToRight',
+        );
+        counts.add(global.reads);
+        expect(global.reads, lessThan(full));
+      }
+      expect(counts, [2, 2]);
+      global['readerMode'] = 'continuousTopToBottom';
+      expect(
+        ReaderSettings.resolveMode(global: global),
+        'continuousTopToBottom',
+      );
+      expect(
+        ReaderSettings.resolveMode(global: global, tvLowMemory: true),
+        'galleryLeftToRight',
+      );
+    },
+  );
+
   test(
     'unavailable image policy defaults off and inherits validated scope settings',
     () {
@@ -206,4 +240,14 @@ void main() {
       }
     },
   );
+}
+
+class _CountingMap extends MapView<String, Object?> {
+  _CountingMap() : super(<String, Object?>{});
+  int reads = 0;
+  @override
+  Object? operator [](Object? key) {
+    reads++;
+    return super[key];
+  }
 }

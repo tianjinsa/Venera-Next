@@ -475,7 +475,7 @@ class ReaderState extends State<Reader>
   ReaderChapterCommentsRequest? createChapterCommentsRequest() {
     if (_sessionFrozen ||
         controller.isDisposed ||
-        !preferences.showChapterComments) {
+        !scopedPreferences.read(ReaderPreferences.showChapterComments)) {
       return null;
     }
     final chapters = widget.chapters;
@@ -499,7 +499,7 @@ class ReaderState extends State<Reader>
         !_stateDisposed &&
         !_sessionFrozen &&
         !controller.isDisposed &&
-        preferences.showChapterComments &&
+        scopedPreferences.read(ReaderPreferences.showChapterComments) &&
         cid == comic &&
         type == comicType &&
         chapter == ep &&
@@ -562,7 +562,11 @@ class ReaderState extends State<Reader>
         switch (effect) {
           case ReaderSettingEffect.applyMode:
             if (AppProfile.current.isTv) setImageCacheSize();
-            applyReadingMode(ReaderMode.fromKey(preferences.readerMode));
+            applyReadingMode(
+              ReaderMode.fromKey(
+                appdata.settings.resolveReaderMode(cid, type.sourceKey),
+              ),
+            );
           case ReaderSettingEffect.detectLayout:
             unawaited(detectLayout());
           case ReaderSettingEffect.updateVolumeListener:
@@ -1368,13 +1372,15 @@ class ReaderState extends State<Reader>
           !_usesAutomaticReadingMode) {
         return;
       }
-      final next = ReaderMode.fromKey(preferences.readerMode);
+      final next = ReaderMode.fromKey(
+        appdata.settings.resolveReaderMode(cid, type.sourceKey),
+      );
       if (!mounted || next == mode) return;
       applyReadingMode(next);
       showToast(
         context: context,
         message: 'Switched to @mode'.tlParams({
-          'mode': readerModeLabels[next.key] ?? next.key,
+          'mode': readerModeLabel(next.key),
         }),
       );
     } catch (error, stack) {
@@ -1440,7 +1446,7 @@ class ReaderState extends State<Reader>
       }
     }
     mode = ReaderMode.fromKey(
-      appdata.settings.readerSettings(cid, type.sourceKey).readerMode,
+      appdata.settings.resolveReaderMode(cid, type.sourceKey),
     );
     history = widget.history;
     final historyManager = HistoryScope.read(context);
@@ -1497,9 +1503,7 @@ class ReaderState extends State<Reader>
       context,
       systemBarsVisible: preferences.showSystemStatusBar,
     );
-    if (appdata.settings
-        .readerSettings(cid, type.sourceKey)
-        .enableTurnPageByVolumeKey) {
+    if (scopedPreferences.read(ReaderPreferences.enableTurnPageByVolumeKey)) {
       handleVolumeEvent();
     }
     _imageCachePolicy.setForeground(_volumeForeground);

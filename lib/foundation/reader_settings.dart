@@ -28,24 +28,13 @@ class ReaderSettings {
       values[entry.key] = entry.value.normalize(raw);
     }
 
-    // Manual comic mode is independent of the other-settings switch. An
-    // explicit default/invalid override must not revive the old readerMode.
-    final Object? override;
-    if (comic?.containsKey('readerModeOverride') == true) {
-      final value = comic?['readerModeOverride'];
-      override = value is String && value != 'default' ? value : null;
-    } else {
-      final value = comicEnabled ? comic!['readerMode'] : null;
-      override = value is String ? value : null;
-    }
-    final modeKey = deviceValue('autoReaderMode') == true
-        ? switch (layout) {
-            ComicLayout.paged => 'pagedReaderMode',
-            ComicLayout.longStrip => 'longStripReaderMode',
-            ComicLayout.unknown => 'readerMode',
-          }
-        : 'readerMode';
-    values['readerMode'] = _mode(override ?? deviceValue(modeKey));
+    values['readerMode'] = resolveMode(
+      global: global,
+      device: device,
+      comic: comic,
+      layout: layout,
+      tvLowMemory: tvLowMemory,
+    );
     values['autoReaderMode'] = deviceValue('autoReaderMode') == true;
     values['longPressAction'] =
         (comicEnabled ? _legacyAction(comic) : null) ??
@@ -53,9 +42,6 @@ class ReaderSettings {
         _legacyAction(global) ??
         'zoom';
     if (tvLowMemory) {
-      values['readerMode'] = values['readerMode'] == 'galleryRightToLeft'
-          ? 'galleryRightToLeft'
-          : 'galleryLeftToRight';
       values['autoReaderMode'] = false;
       values['readerScreenPicNumberForLandscape'] = 1;
       values['readerScreenPicNumberForPortrait'] = 1;
@@ -73,8 +59,40 @@ class ReaderSettings {
     return legacy is bool ? (legacy ? 'zoom' : 'none') : null;
   }
 
-  static String _mode(Object? value) =>
-      ReaderPreferences.readerMode.normalize(value);
+  static String resolveMode({
+    required Map global,
+    Map? device,
+    Map? comic,
+    ComicLayout layout = ComicLayout.unknown,
+    bool tvLowMemory = false,
+  }) {
+    final deviceEnabled = device?['enabled'] == true;
+    Object? deviceValue(String key) =>
+        (deviceEnabled ? device![key] : null) ?? global[key];
+    // Manual comic mode is independent of the other-settings switch. An
+    // explicit default/invalid override must not revive the old readerMode.
+    final Object? override;
+    if (comic?.containsKey('readerModeOverride') == true) {
+      final value = comic?['readerModeOverride'];
+      override = value is String && value != 'default' ? value : null;
+    } else {
+      final value = comic?['enabled'] == true ? comic!['readerMode'] : null;
+      override = value is String ? value : null;
+    }
+    final modeKey = deviceValue('autoReaderMode') == true
+        ? switch (layout) {
+            ComicLayout.paged => 'pagedReaderMode',
+            ComicLayout.longStrip => 'longStripReaderMode',
+            ComicLayout.unknown => 'readerMode',
+          }
+        : 'readerMode';
+    final mode = ReaderPreferences.readerMode.normalize(
+      override ?? deviceValue(modeKey),
+    );
+    return tvLowMemory && mode != 'galleryRightToLeft'
+        ? 'galleryLeftToRight'
+        : mode;
+  }
 
   static final _fields = {
     for (final preference in ReaderPreferences.all) preference.key: preference,

@@ -124,11 +124,11 @@ class ReaderImagesHost extends StatelessWidget {
       }
     }
 
+    final preferences = reader.preferences;
+    final global = appdata.settings.globalReaderSettings;
     if (reader.mode.isGallery) {
-      var showComments = reader.preferences.showChapterComments == true;
-      var showCommentsAtEnd =
-          reader.preferences.showChapterCommentsAtEnd == true;
-      final preferences = reader.preferences;
+      final showComments = preferences.showChapterComments;
+      final showCommentsAtEnd = preferences.showChapterCommentsAtEnd;
       final source = reader.type.comicSource;
       final comments = reader.createChapterCommentsRequest();
       return ReaderGalleryView(
@@ -144,13 +144,11 @@ class ReaderImagesHost extends StatelessWidget {
           commentsAtEnd: reader.totalPages > reader.maxPage,
           firstChapter: reader.isFirstChapterOfGroup,
           lastChapter: reader.isLastChapterOfGroup,
-          preloadCount: appdata.settings.globalReaderSettings.preloadImageCount,
+          preloadCount: global.preloadImageCount,
           decodePixelBudget: appdata.settings.tvLowMemoryEnabled
               ? TvReaderPolicy.decodePixels
               : null,
-          doubleTapCollect:
-              appdata.settings.globalReaderSettings.quickCollectImage ==
-              'DoubleTap',
+          doubleTapCollect: global.quickCollectImage == 'DoubleTap',
           centerLongPressZoom: preferences.longPressZoomPosition == 'center',
           pageAnimation: preferences.enablePageAnimation,
           sourceKey: source?.key,
@@ -186,7 +184,6 @@ class ReaderImagesHost extends StatelessWidget {
               ),
       );
     } else {
-      final preferences = reader.preferences;
       return ReaderContinuousView(
         imageWork: reader.imageWork,
         key: Key(reader.mode.key),
@@ -197,7 +194,7 @@ class ReaderImagesHost extends StatelessWidget {
           firstChapter: reader.isFirstChapterOfGroup,
           lastChapter: reader.isLastChapterOfGroup,
           maxChapter: reader.maxChapter,
-          preloadCount: appdata.settings.globalReaderSettings.preloadImageCount,
+          preloadCount: global.preloadImageCount,
           decodePixelBudget: appdata.settings.tvLowMemoryEnabled
               ? TvReaderPolicy.decodePixels
               : null,
@@ -208,9 +205,7 @@ class ReaderImagesHost extends StatelessWidget {
           sideMargin: preferences.readerSideMargin,
           cropWhiteBorders: preferences.cropWhiteBorders,
           showImageDimensions: preferences.showImageDimensions,
-          doubleTapCollect:
-              appdata.settings.globalReaderSettings.quickCollectImage ==
-              'DoubleTap',
+          doubleTapCollect: global.quickCollectImage == 'DoubleTap',
           centerLongPressZoom: preferences.longPressZoomPosition == 'center',
           sourceKey: reader.type.comicSource?.key,
           comicId: reader.cid,

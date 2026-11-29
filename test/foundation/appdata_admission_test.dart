@@ -33,6 +33,44 @@ void main() {
       jsonDecode(File(p.join(App.dataPath, name)).readAsStringSync())
           as Map<String, dynamic>;
 
+  test(
+    'mode follows the draft, publication, failed edit and restored checkpoint',
+    () async {
+      final settings = appdata.settings;
+      String read(
+        Settings target, {
+        String comic = 'one',
+        String source = 'first',
+      }) => target.resolveReaderMode(comic, source);
+      settings['autoReaderMode'] = false;
+      settings['deviceSpecificSettings'] = {};
+      settings['comicSpecificSettings'] = {};
+      settings['readerMode'] = 'galleryLeftToRight';
+      final checkpoint = appdata.captureImportCheckpoint();
+      const manual = 'galleryTopToBottom';
+      await appdata.updateSettings((draft) {
+        expect(read(draft), 'galleryLeftToRight');
+        draft.setComicReaderModeOverride('one', 'first', manual);
+        expect(read(draft), manual);
+        expect(read(settings), 'galleryLeftToRight');
+      }, sync: false);
+      expect(read(settings), manual);
+      expect(read(settings, comic: 'two'), 'galleryLeftToRight');
+      expect(read(settings, source: 'second'), 'galleryLeftToRight');
+      await expectLater(
+        appdata.updateSettings<void>((draft) {
+          draft.resetComicReaderSettings('one@first');
+          expect(read(draft), 'galleryLeftToRight');
+          throw StateError('cancel edit');
+        }, sync: false),
+        throwsStateError,
+      );
+      expect(read(settings), manual);
+      await appdata.restoreImportCheckpoint(checkpoint, persist: false);
+      expect(read(settings), 'galleryLeftToRight');
+    },
+  );
+
   test('persistence intent runs at queue head before memory or disk', () async {
     final entered = Completer<void>();
     final release = Completer<void>();

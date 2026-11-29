@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_profile.dart';
 import 'package:venera_next/foundation/appdata.dart';
+import 'package:venera_next/foundation/global_preference_store.dart';
+import 'package:venera_next/foundation/reader_preferences.dart';
 import 'reader_page.dart';
 import 'scaffold.dart';
 import 'shell_data.dart';
@@ -37,7 +39,10 @@ class ReaderShellHost extends StatelessWidget {
         animating: reader.isPageAnimating,
         onCommentsPage: reader.isOnChapterCommentsPage,
         swipeToCollect:
-            appdata.settings.globalReaderSettings.quickCollectImage == 'Swipe',
+            GlobalPreferenceStore(
+              appdata.settings,
+            ).read(ReaderPreferences.quickCollectImage) ==
+            'Swipe',
         preferences: reader.preferences,
         automaticReading: reader.autoReading.status,
       ),

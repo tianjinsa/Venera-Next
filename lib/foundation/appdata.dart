@@ -706,18 +706,10 @@ class Settings with ChangeNotifier implements ReaderPreferenceSettings {
 
   /// Resolve an immutable snapshot without changing stored settings or scopes.
   ReaderSettings readerSettings(String comicId, String sourceKey) {
-    Map? record(Object? container, String key) {
-      final value = container is Map ? container[key] : null;
-      return value is Map ? value : null;
-    }
-
-    final deviceId = _data['deviceId'];
     return ReaderSettings.resolve(
       global: _data,
-      device: deviceId is String && deviceId.isNotEmpty
-          ? record(_data['deviceSpecificSettings'], deviceId)
-          : null,
-      comic: record(_data['comicSpecificSettings'], '$comicId@$sourceKey'),
+      device: _readerDeviceRecord,
+      comic: _scopeRecord('comicSpecificSettings', '$comicId@$sourceKey'),
       layout: comicLayout(comicId, sourceKey),
       tvLowMemory: tvLowMemoryEnabled,
     );
@@ -798,7 +790,20 @@ class Settings with ChangeNotifier implements ReaderPreferenceSettings {
   }
 
   String resolveReaderMode(String comicId, String sourceKey) =>
-      readerSettings(comicId, sourceKey).readerMode;
+      ReaderSettings.resolveMode(
+        global: _data,
+        device: _readerDeviceRecord,
+        comic: _scopeRecord('comicSpecificSettings', '$comicId@$sourceKey'),
+        layout: comicLayout(comicId, sourceKey),
+        tvLowMemory: tvLowMemoryEnabled,
+      );
+
+  Map? get _readerDeviceRecord {
+    final id = _data['deviceId'];
+    return id is String && id.isNotEmpty
+        ? _scopeRecord('deviceSpecificSettings', id)
+        : null;
+  }
 
   @override
   void setActiveReaderSetting(
