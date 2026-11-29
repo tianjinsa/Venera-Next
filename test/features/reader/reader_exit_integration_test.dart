@@ -3125,54 +3125,48 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  testWidgets(
-    'reversible window failure resumes reader effects',
-    (tester) async {
-      final fixture = await _ReaderFixture.create(tester);
-      final platform = _PlatformEffectsProbe()..install();
-      var failing = true;
-      try {
-        appdata.settings['showSystemStatusBar'] = false;
-        await fixture.mount(
-          tester,
-          pushed: false,
-          beforeReaderMount: (frame) {
-            frame.addExitTask(() async {
-              if (failing) throw StateError('other preparation');
-            });
-          },
-        );
-        fixture.readerKey.currentState!.cycleReaderOrientation();
-        await tester.pump();
-        platform.events.clear();
-        fixture.closeWindow(tester);
-        await _pumpUntil(
-          tester,
-          () => platform.events
-              .where((event) => event == 'bars:false')
-              .isNotEmpty,
-        );
-        expect(tester.takeException(), isA<StateError>());
-        expect(
-          platform.events,
-          containsAllInOrder(['bars:true', 'bars:false']),
-        );
-        expect(platform.orientation, contains('portraitUp'));
-        expect(fixture.exits, 0);
-        failing = false;
-        fixture.closeWindow(tester);
-        await _pumpUntil(tester, () => fixture.exits == 1);
-        expect(platform.orientation, isEmpty);
-        expect(platform.barsVisible, isTrue);
-        expect(tester.takeException(), isNull);
-      } finally {
-        failing = false;
-        await fixture.dispose(tester);
-        platform.uninstall();
-      }
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+  testWidgets('reversible window failure resumes reader effects', (
+    tester,
+  ) async {
+    final fixture = await _ReaderFixture.create(tester);
+    final platform = _PlatformEffectsProbe()..install();
+    var failing = true;
+    try {
+      appdata.settings['showSystemStatusBar'] = false;
+      await fixture.mount(
+        tester,
+        pushed: false,
+        beforeReaderMount: (frame) {
+          frame.addExitTask(() async {
+            if (failing) throw StateError('other preparation');
+          });
+        },
+      );
+      fixture.readerKey.currentState!.cycleReaderOrientation();
+      await tester.pump();
+      platform.events.clear();
+      fixture.closeWindow(tester);
+      await _pumpUntil(
+        tester,
+        () =>
+            platform.events.where((event) => event == 'bars:false').isNotEmpty,
+      );
+      expect(tester.takeException(), isA<StateError>());
+      expect(platform.events, containsAllInOrder(['bars:true', 'bars:false']));
+      expect(platform.orientation, contains('portraitUp'));
+      expect(fixture.exits, 0);
+      failing = false;
+      fixture.closeWindow(tester);
+      await _pumpUntil(tester, () => fixture.exits == 1);
+      expect(platform.orientation, isEmpty);
+      expect(platform.barsVisible, isTrue);
+      expect(tester.takeException(), isNull);
+    } finally {
+      failing = false;
+      await fixture.dispose(tester);
+      platform.uninstall();
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'platform release remains with original registry during reparenting',
