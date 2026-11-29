@@ -71,6 +71,44 @@ void main() {
     },
   );
 
+  test('published mode is readable before persistence notifies listeners', () async {
+    final settings = appdata.settings;
+    const mode = 'continuousRightToLeft';
+    settings.setComicReaderModeOverride('book', 'source', 'galleryLeftToRight');
+    await appdata.saveData(false);
+    var notified = false;
+    void changed() => notified = true;
+    settings.addListener(changed);
+    addTearDown(() => settings.removeListener(changed));
+    final observed = Completer<(String, String, bool)>();
+    final saving = appdata.updateSettings(
+      (draft) {
+        draft.setComicReaderModeOverride('book', 'source', mode);
+      },
+      sync: false,
+      beforePersist: (_) {
+        // Publication is synchronous. This microtask runs at the writer's first
+        // asynchronous filesystem operation, before the temporary file is renamed.
+        scheduleMicrotask(
+          () => observed.complete((
+            settings.resolveReaderMode('book', 'source'),
+            read()['settings']['comicSpecificSettings']['book@source']['readerModeOverride']
+                as String,
+            notified,
+          )),
+        );
+        return null;
+      },
+    );
+    expect(await observed.future, (mode, 'galleryLeftToRight', false));
+    await saving;
+    expect(notified, isTrue);
+    expect(
+      read()['settings']['comicSpecificSettings']['book@source']['readerModeOverride'],
+      mode,
+    );
+  });
+
   test('persistence intent runs at queue head before memory or disk', () async {
     final entered = Completer<void>();
     final release = Completer<void>();
