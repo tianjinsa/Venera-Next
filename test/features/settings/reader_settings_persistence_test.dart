@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show SemanticsAction, SemanticsActionEvent;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/slider.dart' as prism show Slider;
 import 'package:venera_next/components/mobile_ui.dart';
@@ -55,11 +57,29 @@ Future<void> _flush(WidgetTester tester, Future<void> operation) async {
   expect(failure, isNull);
 }
 
-Widget _host(Widget child, {ImageWork? work}) => MaterialApp(
-  home: Scaffold(
-    body: work == null ? child : SettingsSaveScope(work: work, child: child),
-  ),
-);
+void _commitDimmer(WidgetTester tester, int value) {
+  final slider = tester.widget<Slider>(
+    find.descendant(
+      of: find.byType(ReaderBrightnessControl),
+      matching: find.byType(Slider),
+    ),
+  );
+  slider.onChanged!(value.toDouble());
+  slider.onChangeEnd!(value.toDouble());
+}
+
+Widget _host(Widget child, {ImageWork? work, bool mobile = false}) =>
+    MaterialApp(
+      localizationsDelegates: [if (mobile) MobileUiLocalizations.delegate],
+      builder: mobile
+          ? (_, content) => MobileUiTheme(glass: 'off', child: content!)
+          : null,
+      home: Scaffold(
+        body: work == null
+            ? child
+            : SettingsSaveScope(work: work, child: child),
+      ),
+    );
 
 void main() {
   for (final comicScoped in [false, true]) {
@@ -143,9 +163,7 @@ void main() {
       expect(appdata.settings.isDeviceSpecificSettingsEnabled(), isFalse);
       // The second edit must resolve the scope at its queue head, after the
       // admitted toggle, even though the live settings still use global scope.
-      tester
-          .widget<ReaderBrightnessControl>(find.byType(ReaderBrightnessControl))
-          .onBrightnessChanged(25);
+      _commitDimmer(tester, 25);
       expect(appdata.settings['readerBrightness'], 50);
       release.complete();
       await _flush(tester, Future.wait([exclusive, appdata.saveData(false)]));
@@ -167,47 +185,157 @@ void main() {
     },
   );
 
-  testWidgets(
-    'rapid dimming previews immediately and persists every accepted change without drag end',
-    (tester) async {
-      final root = _prepare();
-      final preview = ReaderBrightnessPreview();
-      var callbacks = 0;
-      await tester.pumpWidget(
-        _host(
-          ReaderBrightnessSetting(
-            comicId: 'comic',
-            sourceKey: 'local',
-            preview: preview,
-            onChanged: (_) => callbacks++,
+  for (final mobile in [false, true]) {
+    testWidgets(
+      'reading settings preview dimming and save one settled sample mobile=$mobile',
+      (tester) async {
+        final root = _prepare();
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 900);
+        addTearDown(tester.view.reset);
+        final preview = ReaderBrightnessPreview();
+        final work = ImageWork();
+        var saves = 0;
+        final detach = work.retainTasks((_) {
+          saves++;
+          return () {};
+        });
+        final settings = appdata.settings;
+        settings.setEnabledDeviceSpecificSettings(true);
+        settings.setEnabledComicSpecificSettings('book', 'local', mobile);
+        await tester.pumpWidget(
+          _host(
+            ReaderSettings(
+              comicId: 'book',
+              comicSource: 'local',
+              brightnessPreview: preview,
+            ),
+            work: work,
+            mobile: mobile,
           ),
-        ),
-      );
-      final release = Completer<void>();
-      final exclusive = AppDataOperations.instance.run(() => release.future);
-      final change = tester
-          .widget<ReaderBrightnessControl>(find.byType(ReaderBrightnessControl))
-          .onBrightnessChanged;
-      change(20);
-      change(35);
-      change(75);
-      await tester.pump();
-      expect(preview.brightness, 75);
-      expect(tester.widget<Slider>(find.byType(Slider)).value, 75);
-      expect(appdata.settings['readerBrightness'], 50);
-      expect(callbacks, 0);
-      release.complete();
-      await _flush(tester, Future.wait([exclusive, appdata.saveData(false)]));
-      expect(preview.brightness, isNull);
-      expect(callbacks, 1);
-      final saved = jsonDecode(
-        File('${root.path}/appdata.json').readAsStringSync(),
-      );
-      expect(saved['settings']['readerBrightness'], 75);
-      await tester.pumpWidget(const SizedBox.shrink());
-      preview.dispose();
-    },
-  );
+        );
+        final control = find.widgetWithText(
+          ReaderPictureSlider,
+          'Reader brightness',
+        );
+        final track = find.descendant(
+          of: control,
+          matching: find.byType(mobile ? prism.Slider : Slider),
+        );
+        await Scrollable.ensureVisible(tester.element(track), alignment: .55);
+        await tester.pumpAndSettle();
+        final bounds = tester.getRect(track);
+        Future<TestGesture> drag() async {
+          final pointer = await tester.startGesture(bounds.center);
+          for (final fraction in [.65, .75, .90]) {
+            await pointer.moveTo(
+              Offset(bounds.left + bounds.width * fraction, bounds.center.dy),
+            );
+            await tester.pump();
+          }
+          expect(tester.getRect(track), bounds);
+          expect(preview.brightness, greaterThan(70));
+          expect(saves, 0);
+          expect(
+            settings.getReaderSetting('book', 'local', 'readerBrightness'),
+            50,
+          );
+          return pointer;
+        }
+
+        final cancelled = await drag();
+        await cancelled.cancel();
+        await tester.pumpAndSettle();
+        expect(preview.brightness, isNull);
+        expect(saves, 0);
+
+        final release = Completer<void>();
+        final exclusive = AppDataOperations.instance.run(() => release.future);
+        try {
+          final gesture = await drag();
+          final finalValue = preview.brightness!;
+          await gesture.up();
+          await tester.pump();
+          expect(preview.brightness, finalValue);
+          expect(saves, 1);
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect(preview.brightness, finalValue);
+          final closing = work.dispose();
+          release.complete();
+          await _flush(tester, Future.wait([exclusive, closing]));
+          expect(preview.brightness, isNull);
+          final persisted = jsonDecode(
+            File('${root.path}/appdata.json').readAsStringSync(),
+          )['settings'];
+          expect(persisted['readerBrightness'], 50);
+          if (mobile) {
+            expect(
+              persisted['comicSpecificSettings']['book@local']['readerBrightness'],
+              finalValue,
+            );
+            expect(
+              persisted['deviceSpecificSettings']['test-device']['readerBrightness'],
+              isNull,
+            );
+          } else {
+            expect(
+              persisted['deviceSpecificSettings']['test-device']['readerBrightness'],
+              finalValue,
+            );
+          }
+        } finally {
+          if (!release.isCompleted) release.complete();
+          await _flush(tester, exclusive);
+          detach();
+          preview.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'brightness keeps keyboard and assistive steps mobile=$mobile',
+      (tester) async {
+        _prepare();
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 800);
+        addTearDown(tester.view.reset);
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(
+          _host(const ReaderBrightnessSetting(), mobile: mobile),
+        );
+        final control = find.byType(mobile ? prism.Slider : Slider);
+        final node = tester.semantics
+            .simulatedAccessibilityTraversal()
+            .singleWhere(
+              (node) =>
+                  node.getSemanticsData().hasAction(SemanticsAction.increase),
+            );
+        tester.binding.performSemanticsAction(
+          SemanticsActionEvent(
+            type: SemanticsAction.increase,
+            viewId: tester.view.viewId,
+            nodeId: node.id,
+          ),
+        );
+        await _flush(tester, AppDataOperations.instance.run(() {}));
+        expect(appdata.settings['readerBrightness'], 55);
+        await tester.pumpAndSettle();
+        final focus = tester.widget<Focus>(
+          find.descendant(of: control, matching: find.byType(Focus)).last,
+        );
+        final target = Focus.of(tester.element(find.byWidget(focus.child)));
+        target.requestFocus();
+        await tester.pump();
+        expect(target.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        await _flush(tester, AppDataOperations.instance.run(() {}));
+        expect(appdata.settings['readerBrightness'], 60);
+        await tester.pumpWidget(const SizedBox.shrink());
+        semantics.dispose();
+      },
+    );
+  }
 
   for (final scope in ['global', 'device', 'comic']) {
     testWidgets(
@@ -338,9 +466,7 @@ void main() {
       );
       final release = Completer<void>();
       final exclusive = AppDataOperations.instance.run(() => release.future);
-      tester
-          .widget<ReaderBrightnessControl>(find.byType(ReaderBrightnessControl))
-          .onBrightnessChanged(25);
+      _commitDimmer(tester, 25);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(preview.brightness, 25);
       var drained = false;
@@ -365,9 +491,7 @@ void main() {
         _host(const ReaderBrightnessSetting(), work: work),
       );
       final blocked = Directory('${root.path}/appdata.json')..createSync();
-      tester
-          .widget<ReaderBrightnessControl>(find.byType(ReaderBrightnessControl))
-          .onBrightnessChanged(30);
+      _commitDimmer(tester, 30);
       for (var i = 0; i < 500 && find.text('Retry').evaluate().isEmpty; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -412,9 +536,7 @@ void main() {
       );
       final release = Completer<void>();
       final exclusive = AppDataOperations.instance.run(() => release.future);
-      tester
-          .widget<ReaderBrightnessControl>(find.byType(ReaderBrightnessControl))
-          .onBrightnessChanged(20);
+      _commitDimmer(tester, 20);
       updateHost(() => comic = 'two');
       await tester.pump();
       expect(tester.widget<Slider>(find.byType(Slider)).value, 50);

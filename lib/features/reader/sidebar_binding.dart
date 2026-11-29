@@ -14,13 +14,13 @@ class ReaderSidebarBinding {
     required this.canOpen,
     required this.acquireInteraction,
     required this.onError,
-    this.coverMobileBackground,
+    this.coverReaderChrome,
   });
 
   final bool Function() canOpen;
   final VoidCallback Function() acquireInteraction;
   final void Function(Object, StackTrace) onError;
-  final VoidCallback Function()? coverMobileBackground;
+  final VoidCallback Function()? coverReaderChrome;
   _SidebarOperation? _active;
   final _retiring = <_SidebarOperation>{};
   bool _disposed = false;
@@ -33,6 +33,7 @@ class ReaderSidebarBinding {
     double width = 400,
     bool showBarrier = true,
     bool useMobileSheet = false,
+    bool coverChrome = false,
     bool presentBeforeNextFrame = false,
     bool Function()? isRequestCurrent,
   }) {
@@ -43,6 +44,7 @@ class ReaderSidebarBinding {
         !canShow()) {
       return null;
     }
+    final coversChrome = useMobileSheet || coverChrome;
     final parentRoute = ModalRoute.of(context);
     // Replacing our own route can be queued before its deferred removal, but
     // a genuinely unrelated covering route must not receive this navigation.
@@ -129,8 +131,8 @@ class ReaderSidebarBinding {
             }
           };
           operation.isCurrent = () => route.isCurrent;
-          if (useMobileSheet && coverMobileBackground != null) {
-            final uncover = coverMobileBackground!();
+          if (coversChrome && coverReaderChrome != null) {
+            final uncover = coverReaderChrome!();
             final release = operation.release;
             operation.release = () {
               try {
@@ -146,7 +148,7 @@ class ReaderSidebarBinding {
                 (_) async {
                   // Keep the artwork still and the covered chrome inexpensive
                   // through the outgoing animation, not just its pop result.
-                  if (useMobileSheet) await route.completed;
+                  if (coversChrome) await route.completed;
                   _finish(operation);
                 },
                 onError: (Object error, StackTrace stack) {

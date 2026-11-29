@@ -14,6 +14,7 @@ import 'package:venera_next/components/code.dart';
 import 'package:venera_next/components/layout.dart';
 import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/reader/brightness.dart';
+import 'package:venera_next/features/reader/reader_appearance.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
 import 'package:venera_next/features/settings/reader_mode.dart';
 import 'package:venera_next/features/settings/reader_brightness.dart';
@@ -43,6 +44,7 @@ class ReaderSettings extends StatefulWidget {
     this.isDetectingLayout,
     this.onDetectLayout,
     this.brightnessPreview,
+    this.colorPreview,
   });
 
   final void Function(String key)? onChanged;
@@ -52,6 +54,7 @@ class ReaderSettings extends StatefulWidget {
   final bool Function()? isDetectingLayout;
   final Future<void> Function()? onDetectLayout;
   final ReaderBrightnessPreview? brightnessPreview;
+  final ReaderColorPreview? colorPreview;
 
   @override
   State<ReaderSettings> createState() => _ReaderSettingsState();
@@ -265,6 +268,12 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                   : SettingRow(title: Text('Adjust picture'.tl)))
               .toSliver(),
           ReaderBrightnessSetting(
+            key: ValueKey((
+              comicId,
+              sourceKey,
+              isEnabledSpecificSettings,
+              useDeviceSpecificSettings,
+            )),
             comicId: widget.comicId,
             sourceKey: widget.comicSource,
             preview: widget.brightnessPreview,
@@ -274,6 +283,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
             comicId: isEnabledSpecificSettings ? widget.comicId : null,
             sourceKey: isEnabledSpecificSettings ? widget.comicSource : null,
             useDeviceSettings: useDeviceSpecificSettings,
+            preview: widget.colorPreview,
             onChanged: widget.onChanged,
           ).toSliver(),
           if (MobileUi.enabledOf(context))

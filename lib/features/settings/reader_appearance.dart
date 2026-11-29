@@ -50,25 +50,30 @@ class ReaderAppearanceSettings extends StatelessWidget {
       NumericPreference preference,
       ReaderColorAdjustment adjustment,
     ) {
-      if (draft != null) {
-        return _PictureColorSetting(
-          key: ValueKey((comicId, sourceKey, adjustment, draft)),
-          title: title,
-          preference: preference,
-          adjustment: adjustment,
-          preview: draft,
-          comicId: comicId,
-          sourceKey: sourceKey,
-          onChanged: () => onChanged?.call(preference.key),
-        );
-      }
-      return SliderSetting.reader(
+      final field = activeScope
+          ? SettingField<num>(
+              key: preference.key,
+              preference: preference,
+              comicId: comicId,
+              sourceKey: sourceKey,
+              scope: ReaderPreferenceScope.active,
+            )
+          : SettingField<num>.reader(
+              key: preference.key,
+              preference: preference,
+              comicId: id,
+              sourceKey: source,
+              useDeviceSettings: device,
+            );
+      return _PictureColorSetting(
+        key: ValueKey((id, source, device, field.scope, adjustment, draft)),
         title: title,
         preference: preference,
-        valueFormatter: (value) => '${(value * 100).round()}%',
-        comicId: id,
-        comicSource: source,
-        useDeviceSettings: device,
+        field: field,
+        preview: draft == null
+            ? null
+            : (value) => draft.show(adjustment, value),
+        showValueLabel: !compact,
         onChanged: () => onChanged?.call(preference.key),
       );
     }
@@ -126,18 +131,17 @@ class _PictureColorSetting extends StatefulWidget {
     super.key,
     required this.title,
     required this.preference,
-    required this.adjustment,
+    required this.field,
     required this.preview,
-    required this.comicId,
-    required this.sourceKey,
+    required this.showValueLabel,
     required this.onChanged,
   });
 
   final String title;
   final NumericPreference preference;
-  final ReaderColorAdjustment adjustment;
-  final ReaderColorPreview preview;
-  final String? comicId, sourceKey;
+  final SettingField<num> field;
+  final VoidCallback Function(double)? preview;
+  final bool showValueLabel;
   final VoidCallback onChanged;
 
   @override
@@ -151,15 +155,7 @@ class _PictureColorSettingState
     updateSettings: (change) => appdata.updateSettings(change),
   );
 
-  SettingField<num> get _field => SettingField(
-    key: widget.preference.key,
-    preference: widget.preference,
-    comicId: widget.comicId,
-    sourceKey: widget.sourceKey,
-    scope: ReaderPreferenceScope.active,
-  );
-
-  late double _value = _fields.read(_field)!.toDouble();
+  late double _value = _fields.read(widget.field)!.toDouble();
 
   @override
   void initState() {
@@ -168,17 +164,17 @@ class _PictureColorSettingState
   }
 
   void _read() {
-    final value = _fields.read(_field)!.toDouble();
+    final value = _fields.read(widget.field)!.toDouble();
     if (_value != value) setState(() => _value = value);
   }
 
   Future<void> _commit(double value) async {
-    final target = _field;
+    final target = widget.field;
     await saveSetting(
       (target.comicId, target.sourceKey, target.key, target.scope),
       () => _fields.save(target, value),
       onSaved: widget.onChanged,
-      isCurrent: () => mounted && target.matches(_field),
+      isCurrent: () => mounted && target.matches(widget.field),
     );
   }
 
@@ -205,8 +201,9 @@ class _PictureColorSettingState
           value: _value,
           format: (value) => '${(100 * value).round()}%',
           preview: (value) => acceptsSettingsChanges
-              ? widget.preview.show(widget.adjustment, value)
+              ? widget.preview?.call(value) ?? () {}
               : () {},
+          showValueLabel: widget.showValueLabel,
           commit: _commit,
         ),
         if (hasSettingsSaveError)

@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:photo_view/photo_view.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -147,6 +148,7 @@ void main() {
           pushed: false,
           withWindow: false,
           mobile: true,
+          glass: 'off',
           volumeConnect: (send) => volume = _VolumeLease(send),
         );
         appdata.settings['enablePageAnimation'] = true;
@@ -532,14 +534,7 @@ void main() {
         final context = tester.element(sidebar);
         final route = ModalRoute.of(context)!;
         exclusive = AppDataOperations.instance.run(() => release.future);
-        tester
-            .widget<ReaderBrightnessControl>(
-              find.descendant(
-                of: sidebar,
-                matching: find.byType(ReaderBrightnessControl),
-              ),
-            )
-            .onBrightnessChanged(75);
+        _commitDimmer(tester, 75, last: true);
         Navigator.of(context).removeRoute(route);
         await tester.pumpAndSettle();
         expect(sidebar, findsNothing);
@@ -2301,6 +2296,98 @@ void main() {
     }
   });
 
+  testWidgets(
+    'phone chrome samples the settled artwork and its settings route owns its glass',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(tester, imageCount: 8);
+      late _VolumeLease volume;
+      try {
+        await fixture.mount(
+          tester,
+          pushed: false,
+          withWindow: false,
+          mobile: true,
+          volumeConnect: (send) => volume = _VolumeLease(send),
+        );
+        appdata.settings['enablePageAnimation'] = true;
+        final reader = fixture.readerKey.currentState!;
+        final shell = reader.scaffoldKey.currentState!;
+        shell.openOrClose();
+        await tester.pumpAndSettle();
+        final gear = find.byIcon(Icons.settings);
+        bool chromeGlass() => prism.LiquidGlassScope.of(tester.element(gear));
+        expect(chromeGlass(), isTrue);
+        final gallery = find.byType(ReaderGalleryView);
+        final viewport = tester.element(gallery);
+        final pageView = reader.imageViewController! as GalleryModeState;
+        Future<void> settleTurn() async {
+          await _pumpUntil(
+            tester,
+            () =>
+                !pageView.controller.position.isScrollingNotifier.value &&
+                pageView.autoReadingReady,
+          );
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.pumpAndSettle();
+        }
+
+        final bounds = tester.getRect(gallery);
+        final turn = await tester.startGesture(
+          Offset(bounds.right - 45, bounds.center.dy),
+        );
+        await turn.moveBy(const Offset(-30, 0));
+        await turn.moveBy(Offset(30 - bounds.width * .7, 0));
+        await tester.pump(const Duration(milliseconds: 8));
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(chromeGlass(), isFalse);
+        await turn.up();
+        await settleTurn();
+        expect(reader.page, 2);
+        expect(shell.isOpen, isTrue);
+        expect(tester.element(gallery), same(viewport));
+        expect(chromeGlass(), isTrue);
+
+        volume.send(2);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(chromeGlass(), isFalse);
+        await settleTurn();
+        expect(reader.page, 3);
+        expect(chromeGlass(), isTrue);
+
+        final press = await tester.startGesture(tester.getCenter(gear));
+        volume.send(2);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(
+          chromeGlass(),
+          isTrue,
+          reason: 'The pressed button stays mounted',
+        );
+        await press.up();
+        await tester.pump();
+        await settleTurn();
+        final panel = find.byType(ReaderSettingsPanel);
+        expect(panel, findsOneWidget);
+        expect(prism.LiquidGlassScope.of(tester.element(panel)), isTrue);
+        expect(chromeGlass(), isFalse);
+        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(panel, findsOneWidget);
+        expect(chromeGlass(), isFalse);
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(chromeGlass(), isTrue);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await fixture.dispose(tester);
+      }
+    },
+  );
+
   for (final mobile in [false, true]) {
     testWidgets(
       'gear shows populated settings on entry and reopen mobile=$mobile',
@@ -3071,11 +3158,7 @@ void main() {
             ReaderBrightnessOverlay overlay() =>
                 tester.widget(find.byType(ReaderBrightnessOverlay));
             for (final value in [25, 75]) {
-              tester
-                  .widget<ReaderBrightnessControl>(
-                    find.byType(ReaderBrightnessControl).last,
-                  )
-                  .onBrightnessChanged(value);
+              _commitDimmer(tester, value, last: true);
               await tester.pump();
               expect(overlay().brightness, value);
               await _pumpUntil(tester, () => !form.savingSettings);
@@ -4163,11 +4246,7 @@ void main() {
           registry: host.selections,
         );
         exclusive = AppDataOperations.instance.run(() => release.future);
-        tester
-            .widget<ReaderBrightnessControl>(
-              find.byType(ReaderBrightnessControl),
-            )
-            .onBrightnessChanged(20);
+        _commitDimmer(tester, 20);
         await tester.pump();
         expect(appdata.settings['readerBrightness'], 50);
         await tester.pumpWidget(const SizedBox());
@@ -4442,11 +4521,7 @@ void main() {
           await fixture.mount(tester, pushed: true);
           final reader = fixture.readerKey.currentState!;
           exclusive = AppDataOperations.instance.run(() => release.future);
-          tester
-              .widget<ReaderBrightnessControl>(
-                find.byType(ReaderBrightnessControl),
-              )
-              .onBrightnessChanged(20);
+          _commitDimmer(tester, 20);
           await tester.pump();
           expect(appdata.settings['readerBrightness'], 50);
           expect(
@@ -5456,6 +5531,18 @@ Finder _paintedImages(Finder consumer) => find.descendant(
   ),
 );
 
+void _commitDimmer(WidgetTester tester, int value, {bool last = false}) {
+  final controls = find.byType(ReaderBrightnessControl);
+  final slider = tester.widget<Slider>(
+    find.descendant(
+      of: last ? controls.last : controls,
+      matching: find.byType(Slider),
+    ),
+  );
+  slider.onChanged!(value.toDouble());
+  slider.onChangeEnd!(value.toDouble());
+}
+
 Future<void> _pumpUntil(WidgetTester tester, bool Function() finished) async {
   // Filesystem/native completion needs a real-time budget under coverage;
   // advancing fake time alone cannot finish it on a busy CI worker.
@@ -5747,6 +5834,7 @@ class _ReaderFixture {
     double textScale = 1,
     bool reducedMotion = false,
     bool mobile = false,
+    String glass = 'ultra',
     Brightness brightness = Brightness.light,
     void Function(WindowFrameController)? beforeReaderMount,
     ComicChapters? chapters = _chapters,
@@ -5818,7 +5906,7 @@ class _ReaderFixture {
               ),
               child: content,
             );
-            if (mobile) content = MobileUiTheme(glass: 'ultra', child: content);
+            if (mobile) content = MobileUiTheme(glass: glass, child: content);
             if (registries != null) {
               return ValueListenableBuilder<SelectionTaskRegistry>(
                 valueListenable: registries,

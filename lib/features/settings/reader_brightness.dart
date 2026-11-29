@@ -1,7 +1,6 @@
 import 'reader_appearance.dart';
 
 import 'package:flutter/material.dart';
-import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/reader/brightness.dart';
 import 'package:venera_next/features/reader/reader_appearance.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -55,21 +54,24 @@ class _ReaderBrightnessSettingState
   ReaderBrightnessPreview? _observedPreview;
   ReaderBrightnessPreview get _preview => widget.preview ?? _localPreview;
   bool? _presentedEnabled;
-  bool _savedEnabled = false;
-  bool _deferBrightness = false;
+  late (bool, int) _saved = _readBrightness();
+
+  (bool, int) _readBrightness() => (
+    _fields.read(_field(ReaderPreferences.readerBrightnessEnabled))!,
+    _fields.read(_field(ReaderPreferences.readerBrightness))!.round(),
+  );
 
   void _refresh() {
-    if (mounted) setState(() {});
+    final value = _readBrightness();
+    if (mounted && _saved != value) setState(() => _saved = value);
   }
 
   void _previewChanged() {
-    // The slider owns its thumb and number. Only the switch can change the
-    // sheet's rows; transient brightness belongs to the reader overlay.
-    if (_deferBrightness &&
-        _presentedEnabled == (_preview.enabled ?? _savedEnabled)) {
-      return;
+    // The slider owns its thumb and number. Only enabling or disabling the
+    // controls changes this form; numeric previews paint on the reader.
+    if (mounted && _presentedEnabled != (_preview.enabled ?? _saved.$1)) {
+      setState(() {});
     }
-    _refresh();
   }
 
   void _bindPreview() {
@@ -93,6 +95,7 @@ class _ReaderBrightnessSettingState
       _localPreview.dispose();
       _localPreview = ReaderBrightnessPreview();
     }
+    _saved = _readBrightness();
     _bindPreview();
   }
 
@@ -141,15 +144,8 @@ class _ReaderBrightnessSettingState
 
   @override
   Widget build(BuildContext context) {
-    _deferBrightness =
-        widget.panel && widget.usePrism == true && MobileUi.enabledOf(context);
-    _savedEnabled = _fields.read(
-      _field(ReaderPreferences.readerBrightnessEnabled),
-    )!;
-    final enabled = _presentedEnabled = _preview.enabled ?? _savedEnabled;
-    final brightness =
-        (_deferBrightness ? null : _preview.brightness) ??
-        _fields.read<num>(_field(ReaderPreferences.readerBrightness))!;
+    final enabled = _presentedEnabled = _preview.enabled ?? _saved.$1;
+    final brightness = _saved.$2;
     return protectSettings(
       widget.panel
           ? ReaderBrightnessPanel(
@@ -158,15 +154,15 @@ class _ReaderBrightnessSettingState
               brightness: brightness,
               onEnabledChanged: _enabled,
               onBrightnessChanged: _brightness,
-              previewBrightness: _deferBrightness ? _draftBrightness : null,
-              commitBrightness: _deferBrightness ? _commitBrightness : null,
+              previewBrightness: _draftBrightness,
+              commitBrightness: _commitBrightness,
               status: hasSettingsSaveError ? settingsSaveStatus : null,
               additionalSettings: ReaderAppearanceSettings(
                 comicId: widget.comicId,
                 sourceKey: widget.sourceKey,
                 activeScope: true,
                 compact: true,
-                preview: _deferBrightness ? widget.colorPreview : null,
+                preview: widget.colorPreview,
                 onChanged: widget.onChanged,
               ),
             )
@@ -178,6 +174,9 @@ class _ReaderBrightnessSettingState
                   brightness: brightness,
                   onEnabledChanged: _enabled,
                   onBrightnessChanged: _brightness,
+                  previewBrightness: _draftBrightness,
+                  commitBrightness: _commitBrightness,
+                  key: ValueKey((widget.comicId, widget.sourceKey)),
                 ),
                 if (hasSettingsSaveError) settingsSaveStatus,
               ],

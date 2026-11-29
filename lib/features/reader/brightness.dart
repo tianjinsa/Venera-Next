@@ -111,9 +111,19 @@ class ReaderBrightnessControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final usePrism = this.usePrism ?? MobileUi.enabledOf(context);
     final normalizedBrightness = normalizeReaderBrightness(brightness);
+    final preview = previewBrightness;
+    final commit = commitBrightness;
+    final slider = preview == null || commit == null
+        ? null
+        : ReaderPictureSlider._brightness(
+            title: 'Reader brightness'.tl,
+            value: normalizedBrightness.toDouble(),
+            preview: (value) => preview(value.round()),
+            commit: (value) => commit(value.round()),
+            usePrism: usePrism,
+            compact: compact,
+          );
     if (usePrism && MobileUi.enabledOf(context)) {
-      final preview = previewBrightness;
-      final commit = commitBrightness;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: settingGroup(context, [
@@ -122,17 +132,8 @@ class ReaderBrightnessControl extends StatelessWidget {
             value: enabled,
             onChanged: onEnabledChanged,
           ),
-          if (enabled && preview != null && commit != null)
-            ReaderPictureSlider(
-              title: 'Reader brightness'.tl,
-              min: readerBrightnessMin.toDouble(),
-              max: readerBrightnessMax.toDouble(),
-              divisions: (readerBrightnessMax - readerBrightnessMin) ~/ 5,
-              value: normalizedBrightness.toDouble(),
-              format: (value) => '${value.round()}%',
-              preview: (value) => preview(value.round()),
-              commit: (value) => commit(value.round()),
-            )
+          if (enabled && slider != null)
+            slider
           else if (enabled)
             SettingRow(
               title: Text('Reader brightness'.tl),
@@ -163,32 +164,34 @@ class ReaderBrightnessControl extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           child: enabled
-              ? ListTile(
-                  contentPadding: compact ? EdgeInsets.zero : null,
-                  title: Text('Reader brightness'.tl),
-                  trailing: Text('$normalizedBrightness%'),
-                  subtitle: Row(
-                    children: [
-                      const Icon(Icons.brightness_low, size: 20),
-                      Expanded(
-                        child: Slider(
-                          min: readerBrightnessMin.toDouble(),
-                          max: readerBrightnessMax.toDouble(),
-                          divisions:
-                              (readerBrightnessMax - readerBrightnessMin) ~/ 5,
-                          value: normalizedBrightness.toDouble(),
-                          onChanged: (value) {
-                            onBrightnessChanged(value.round());
-                          },
-                          onChangeEnd: (value) {
-                            onBrightnessChangeEnd?.call(value.round());
-                          },
-                        ),
+              ? slider ??
+                    ListTile(
+                      contentPadding: compact ? EdgeInsets.zero : null,
+                      title: Text('Reader brightness'.tl),
+                      trailing: Text('$normalizedBrightness%'),
+                      subtitle: Row(
+                        children: [
+                          const Icon(Icons.brightness_low, size: 20),
+                          Expanded(
+                            child: Slider(
+                              min: readerBrightnessMin.toDouble(),
+                              max: readerBrightnessMax.toDouble(),
+                              divisions:
+                                  (readerBrightnessMax - readerBrightnessMin) ~/
+                                  5,
+                              value: normalizedBrightness.toDouble(),
+                              onChanged: (value) {
+                                onBrightnessChanged(value.round());
+                              },
+                              onChangeEnd: (value) {
+                                onBrightnessChangeEnd?.call(value.round());
+                              },
+                            ),
+                          ),
+                          const Icon(Icons.brightness_high, size: 20),
+                        ],
                       ),
-                      const Icon(Icons.brightness_high, size: 20),
-                    ],
-                  ),
-                )
+                    )
               : const SizedBox.shrink(),
         ),
       ],
@@ -196,8 +199,8 @@ class ReaderBrightnessControl extends StatelessWidget {
   }
 }
 
-/// A Prism slider whose samples only change the visual preview. The confirmed
-/// edit keeps its preview until the owner finishes saving it.
+/// Slider samples change the visual preview. The confirmed edit keeps its
+/// preview until the settings owner finishes saving it.
 class ReaderPictureSlider extends StatefulWidget {
   const ReaderPictureSlider({
     super.key,
@@ -207,16 +210,40 @@ class ReaderPictureSlider extends StatefulWidget {
     required this.max,
     required this.divisions,
     required this.format,
+    this.preview,
+    required this.commit,
+    this.showValueLabel = false,
+  }) : _usePrism = null,
+       _brightness = false,
+       _compact = false;
+
+  ReaderPictureSlider._brightness({
+    required this.title,
+    required this.value,
     required this.preview,
     required this.commit,
-  });
+    required bool usePrism,
+    required bool compact,
+  }) : min = readerBrightnessMin.toDouble(),
+       max = readerBrightnessMax.toDouble(),
+       divisions = (readerBrightnessMax - readerBrightnessMin) ~/ 5,
+       format = _brightnessPercent,
+       showValueLabel = false,
+       _usePrism = usePrism,
+       _brightness = true,
+       _compact = compact;
+
+  static String _brightnessPercent(double value) => '${value.round()}%';
 
   final String title;
   final double value, min, max;
   final int divisions;
   final String Function(double) format;
-  final VoidCallback Function(double) preview;
+  final VoidCallback Function(double)? preview;
   final Future<void> Function(double) commit;
+  final bool showValueLabel;
+  final bool? _usePrism;
+  final bool _brightness, _compact;
 
   @override
   State<ReaderPictureSlider> createState() => _ReaderPictureSliderState();
@@ -243,7 +270,7 @@ class _ReaderPictureSliderState extends State<ReaderPictureSlider> {
     _edit++;
     final previous = _revert;
     _draft = _value.value = value;
-    _revert = widget.preview(value);
+    _revert = widget.preview?.call(value) ?? () {};
     previous?.call();
   }
 
@@ -322,8 +349,9 @@ class _ReaderPictureSliderState extends State<ReaderPictureSlider> {
   }
 
   Widget _readout(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style
-        .copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final style = DefaultTextStyle.of(
+      context,
+    ).style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     double width(double value) => TextPainter.computeMaxIntrinsicWidth(
       text: TextSpan(text: widget.format(value), style: style),
       textDirection: Directionality.of(context),
@@ -341,34 +369,62 @@ class _ReaderPictureSliderState extends State<ReaderPictureSlider> {
     );
   }
 
+  void _end(double _) {
+    // Slider cancel can also emit onChangeEnd. A pointer commits on up;
+    // keyboard and semantics actions have no pointer to wait for.
+    if (_pointer == null && !_finishingPointer && _direction == null) {
+      unawaited(_save());
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => SettingRow(
-    title: Text(widget.title, softWrap: true, maxLines: 2),
-    trailing: Builder(builder: _readout),
-    subtitle: Listener(
+  Widget build(BuildContext context) {
+    final usePrism = MobileUi.enabledOf(context) && widget._usePrism != false;
+    final track = Listener(
       onPointerDown: _down,
       onPointerMove: _move,
       onPointerUp: _up,
       onPointerCancel: _pointerCancelled,
       child: ValueListenableBuilder(
         valueListenable: _value,
-        builder: (_, value, _) => prism.Slider(
-          value: value,
-          min: widget.min,
-          max: widget.max,
-          divisions: widget.divisions,
-          onChanged: _change,
-          // Drag and tap cancellation also call Prism's onChangeEnd. Only
-          // accept settled pointer input, and retain keyboard/semantics edits.
-          onChangeEnd: (_) {
-            if (_pointer == null && !_finishingPointer && _direction == null) {
-              unawaited(_save());
-            }
-          },
-        ),
+        builder: (_, value, _) => usePrism
+            ? prism.Slider(
+                value: value,
+                min: widget.min,
+                max: widget.max,
+                divisions: widget.divisions,
+                label: widget.showValueLabel ? widget.format(value) : null,
+                onChanged: _change,
+                onChangeEnd: _end,
+              )
+            : Slider(
+                value: value,
+                min: widget.min,
+                max: widget.max,
+                divisions: widget.divisions,
+                onChanged: _change,
+                onChangeEnd: _end,
+              ),
       ),
-    ),
-  );
+    );
+    final title = Text(widget.title, softWrap: true, maxLines: 2);
+    final readout = Builder(builder: _readout);
+    if (!usePrism && widget._brightness) {
+      return ListTile(
+        contentPadding: widget._compact ? EdgeInsets.zero : null,
+        title: title,
+        trailing: readout,
+        subtitle: Row(
+          children: [
+            const Icon(Icons.brightness_low, size: 20),
+            Expanded(child: track),
+            const Icon(Icons.brightness_high, size: 20),
+          ],
+        ),
+      );
+    }
+    return SettingRow(title: title, trailing: readout, subtitle: track);
+  }
 }
 
 /// Compact settings panel; persistence and preference scope belong to its host.
