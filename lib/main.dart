@@ -52,6 +52,7 @@ import 'foundation/app_profile.dart';
 
 import 'package:venera_next/routing/app_navigation.dart';
 
+import 'foundation/app_language.dart';
 import 'foundation/app_locale.dart';
 import 'foundation/appdata.dart';
 import 'foundation/context.dart';
@@ -291,8 +292,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       _library.source.synchronizer.checkForAutomaticSync();
     }
     if (!App.isMobile ||
-        !GlobalPreferenceStore(appdata.settings)
-            .read(AppPreferences.authorizationRequired)) {
+        !GlobalPreferenceStore(
+          appdata.settings,
+        ).read(AppPreferences.authorizationRequired)) {
       return;
     }
     if (state == AppLifecycleState.inactive && hideContentOverlay == null) {
@@ -425,8 +427,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       );
     }
     Widget home;
-    if (GlobalPreferenceStore(appdata.settings)
-        .read(AppPreferences.authorizationRequired)) {
+    if (GlobalPreferenceStore(
+      appdata.settings,
+    ).read(AppPreferences.authorizationRequired)) {
       home = AuthPage(
         onSuccessfulAuth: () {
           appNavigation.rootContext.toReplacement(() => const MainPage());
@@ -455,9 +458,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           theme: getTheme(primary, secondary, tertiary, Brightness.light),
           navigatorKey: appNavigation.rootNavigatorKey,
           darkTheme: getTheme(primary, secondary, tertiary, Brightness.dark),
-          themeMode: switch (GlobalPreferenceStore(appdata.settings)
-              .appearance
-              .themeMode) {
+          themeMode: switch (GlobalPreferenceStore(
+            appdata.settings,
+          ).appearance.themeMode) {
             'light' => ThemeMode.light,
             'dark' => ThemeMode.dark,
             _ => ThemeMode.system,
@@ -466,14 +469,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           localizationsDelegates: [
             GlobalMaterialLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
             MobileUiLocalizations.delegate,
           ],
           locale: appLocale,
-          supportedLocales: const [
-            Locale('zh', 'CN'),
-            Locale('zh', 'TW'),
-            Locale('en'),
-          ],
+          supportedLocales: AppLanguage.supportedLocales,
           builder: (context, widget) {
             ErrorWidget.builder = (details) {
               Log.error(

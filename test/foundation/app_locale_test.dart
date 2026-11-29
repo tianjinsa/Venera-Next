@@ -2,8 +2,12 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/foundation/app_language.dart';
 import 'package:venera_next/foundation/app_locale.dart';
 import 'package:venera_next/foundation/appdata.dart';
+import 'package:venera_next/foundation/application_preferences.dart';
+import 'package:venera_next/foundation/global_preference_store.dart';
+import 'package:venera_next/foundation/translations.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -20,6 +24,15 @@ void main() {
   });
 
   group('appLocale explicit language setting', () {
+    test('German and Japanese persist with their canonical locale IDs', () {
+      final preferences = GlobalPreferenceStore(appdata.settings);
+      for (final language in [AppLanguage.german, AppLanguage.japanese]) {
+        preferences.write(AppPreferences.language, language.preference);
+        expect(appdata.settings['language'], language.preference);
+        expect(appLocale, language.locale);
+      }
+    });
+
     test('zh-CN selects simplified Chinese', () {
       appdata.settings['language'] = 'zh-CN';
       expect(appLocale, const Locale('zh', 'CN'));
@@ -77,6 +90,17 @@ void main() {
   });
 
   group('production locale resolution', () {
+    test('system chooses the first supported German or Japanese locale', () {
+      expect(
+        resolveAppLocale('system', const [Locale('fr'), Locale('de', 'AT')]),
+        AppLanguage.german.locale,
+      );
+      expect(
+        resolveAppLocale('system', const [Locale('ja'), Locale('de')]),
+        AppLanguage.japanese.locale,
+      );
+    });
+
     final cases = <({String name, List<Locale> system, Locale expected})>[
       (
         name: 'zh-Hans-US: script beats region',
@@ -187,4 +211,19 @@ void main() {
       );
     });
   });
+
+  test(
+    'language changes apply to translations and preserve placeholders',
+    () async {
+      await AppTranslation.init();
+      appdata.settings['language'] = 'de-DE';
+      expect('Author: @a'.tlParams({'a': 'A'}), 'Autor: A');
+      appdata.settings['language'] = 'ja-JP';
+      expect('Author: @a'.tlParams({'a': 'A'}), '作者：A');
+      appdata.settings['language'] = 'en-US';
+      expect('Author: @a'.tlParams({'a': 'A'}), 'Author: A');
+      expect('@a @ab @a'.tlParams({'a': '@ab', 'ab': 2}), '@ab 2 @ab');
+      expect('untranslated'.tl, 'untranslated');
+    },
+  );
 }
