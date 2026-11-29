@@ -4,6 +4,7 @@ import 'favorite_models.dart';
 
 import 'package:flutter/material.dart';
 import 'package:venera_next/components/mobile_content_surface.dart';
+import 'package:venera_next/components/gesture.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/menu.dart';
 import 'package:venera_next/components/mobile_ui.dart';
@@ -72,56 +73,65 @@ class ReadLaterSummary extends StatelessWidget {
         final comics = manager.getReadLaterComics(limit: 10);
         final folder = manager.readLaterFolder;
         final count = folder == null ? 0 : manager.count(folder);
-        return SliverToBoxAdapter(
-          child: MobileContentSurface.summary(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.watch_later_outlined),
-                  title: Text('${'Read later'.tl} · $count'),
-                  trailing: folder == null
-                      ? null
-                      : const Icon(Icons.chevron_right),
-                  onTap: folder == null
-                      ? null
-                      : () => context.to(() => const ReadLaterPage()),
+        final mobile = MobileUi.enabledOf(context);
+        final open = folder == null
+            ? null
+            : () => context.to(() => const ReadLaterPage());
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.watch_later_outlined),
+              title: Text('${'Read later'.tl} · $count'),
+              trailing: folder == null ? null : const Icon(Icons.chevron_right),
+              onTap: mobile ? null : open,
+            ),
+            if (comics.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Text(
+                  'Save comics here with Read later on the details page.'.tl,
                 ),
-                if (comics.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Text(
-                      'Save comics here with Read later on the details page.'
-                          .tl,
-                    ),
-                  )
-                else
-                  SizedBox(
-                    height: 152,
-                    child: ListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 8,
+              )
+            else
+              SizedBox(
+                height: 152,
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: comics.length,
+                  itemBuilder: (context, index) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: SimpleComicTile(
+                      comic: comics[index],
+                      // Keep hero tags separate from the adjacent history card.
+                      heroID: Object.hash(
+                        'readLater',
+                        comics[index].id,
+                        comics[index].type,
                       ),
-                      scrollDirection: Axis.horizontal,
-                      itemCount: comics.length,
-                      itemBuilder: (context, index) => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: SimpleComicTile(
-                          comic: comics[index],
-                          // Keep hero tags separate from the adjacent history card.
-                          heroID: Object.hash(
-                            'readLater',
-                            comics[index].id,
-                            comics[index].type,
-                          ),
-                          gaplessPlayback: true,
-                        ),
-                      ),
+                      gaplessPlayback: true,
                     ),
                   ),
-              ],
-            ),
+                ),
+              ),
+          ],
+        );
+        return SliverToBoxAdapter(
+          child: MobileContentSurface.summary(
+            child: mobile
+                ? ClickInkWell(
+                    onTap: open,
+                    customBorder: MobileContentSurface.inkShapeOf(
+                      context,
+                      MobileContentStyle.summary,
+                    ),
+                    child: content,
+                  )
+                : content,
           ),
         );
       },

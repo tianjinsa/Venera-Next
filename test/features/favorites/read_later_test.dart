@@ -3,9 +3,13 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/gesture.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/components/mobile_content_surface.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/favorites/favorites.dart';
+import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/comic_type.dart';
@@ -171,6 +175,109 @@ void main() {
     expect(find.text('Read later · 0'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'mobile read later press paints the card and horizontal drag cancels navigation',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() async {
+        for (var i = 0; i < 6; i++) {
+          await manager.setReadLater(
+            _comic('$i'),
+            included: true,
+            folderName: 'Later',
+          );
+        }
+      });
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        _libraryView(
+          MaterialApp(
+            localizationsDelegates: const [MobileUiLocalizations.delegate],
+            theme: ThemeData(
+              highlightColor: Colors.red,
+              splashFactory: NoSplash.splashFactory,
+            ),
+            builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+            home: Scaffold(
+              body: RepaintBoundary(
+                key: key,
+                child: const CustomScrollView(slivers: [ReadLaterSummary()]),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final header = find.text('Read later · 6');
+      final ink = find.ancestor(
+        of: header,
+        matching: find.byType(ClickInkWell),
+      );
+      final rect = tester.getRect(ink);
+      final shape = tester.widget<ClickInkWell>(ink).customBorder;
+      expect(
+        shape,
+        MobileContentSurface.inkShapeOf(
+          tester.element(ink),
+          MobileContentStyle.summary,
+        ),
+      );
+      expect(tester.widget<ListTile>(find.byType(ListTile)).onTap, isNull);
+      final sample = rect.bottomRight - const Offset(42, 4);
+      Future<int?> pixel() => tester.runAsync(() async {
+        final boundary =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await boundary.toImage();
+        try {
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          ))!;
+          final point = boundary.globalToLocal(sample);
+          return bytes.getUint32(
+            (point.dy.floor() * image.width + point.dx.floor()) * 4,
+          );
+        } finally {
+          image.dispose();
+        }
+      });
+      final normal = await pixel();
+      final press = await tester.startGesture(tester.getCenter(header));
+      await tester.pump(const Duration(milliseconds: 650));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(await pixel(), isNot(normal));
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(find.byType(ReadLaterPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(await pixel(), normal);
+      final strip = find.byType(ListView);
+      final scroll = tester.state<ScrollableState>(
+        find.descendant(of: strip, matching: find.byType(Scrollable)),
+      );
+      await tester.drag(strip, const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(scroll.position.pixels, greaterThan(0));
+      expect(find.byType(ReadLaterPage), findsNothing);
+      expect(await pixel(), normal);
+      configureComicWidgets(
+        comicPageBuilder:
+            ({required id, required sourceKey, cover, title, heroID}) =>
+                Scaffold(body: Text('Opened comic $id')),
+      );
+      addTearDown(() => configureComicWidgets());
+      final tile = find.byType(SimpleComicTile).hitTestable().first;
+      final id = tester.widget<SimpleComicTile>(tile).comic.id;
+      await tester.longPress(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('Opened comic $id'), findsOneWidget);
+      expect(find.byType(ReadLaterPage), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   for (final size in [const Size(375, 667), const Size(1024, 768)]) {
     for (final language in ['en-US', 'zh-CN']) {
