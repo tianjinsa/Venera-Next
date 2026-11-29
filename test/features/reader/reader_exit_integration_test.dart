@@ -5788,7 +5788,7 @@ class _ReaderFixture {
                 : 'WindowOwnerQA',
           ),
           navigatorKey: appNavigation.rootNavigatorKey,
-          navigatorObservers: [if (observer != null) observer],
+          navigatorObservers: [?observer],
           builder: (context, child) {
             Widget content = ReaderPlatformEffectsScope(
               child: OverlayWidget(child!),
