@@ -73,11 +73,10 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
                 select: select!,
               ),
             ).toSliver(),
-          CallbackSetting(
-            title: 'Customize home'.tl,
-            callback: () async {
-              await context.to(() => const HomeLayoutPage());
-            },
+          SettingRow(
+            title: Text('Customize home'.tl),
+            trailing: const SettingDisclosure(),
+            onTap: () => context.to(() => const HomeLayoutPage()),
           ).toSliver(),
         ]),
       ],

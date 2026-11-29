@@ -855,10 +855,10 @@ void main() {
       await _tap(tester, remove);
       appdata.settings['blockedWords'] = <String>[];
       appdata.settings['blockedWords'] = ['alpha'];
-      await _tap(
-        tester,
+      await tester.tap(
         find.byKey(const ValueKey('keyword-rule-delete-confirm')),
       );
+      await tester.pump(const Duration(milliseconds: 300));
       await _flush(tester, appdata.saveData(false));
       expect(
         find.text('The rule changed. Close and reopen the editor.'),
@@ -881,6 +881,7 @@ void main() {
         await tester.tap(
           find.byKey(const ValueKey('keyword-rule-delete-confirm')),
         );
+        await tester.pump(const Duration(milliseconds: 300));
         for (var i = 0; i < 500 && find.text('Retry').evaluate().isEmpty; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -964,7 +965,7 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('keyword-rule-delete-confirm')),
       );
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await _flush(tester, appdata.saveData(false));
       expect(_saved(root)['blockedWords'], isEmpty);
       expect(

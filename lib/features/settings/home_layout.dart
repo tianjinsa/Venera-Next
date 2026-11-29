@@ -268,11 +268,10 @@ class _HomeLayoutPageState extends SettingsSaveState<HomeLayoutPage> {
                           ),
                   ),
                 ),
-                if (showSettingsSaveProgress || hasSettingsSaveError)
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: settingsSaveStatus,
-                  ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: settingsSaveStatus,
+                ),
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: Wrap(
