@@ -92,12 +92,18 @@ void main() {
             });
         final next = at('id-2', 1);
         final nextPoint = tester.getCenter(find.byWidget(next.widget));
+        expect(
+          state.getImageReadByOffset(nextPoint)?.address.chapterId,
+          'id-2',
+        );
+        expect(state.getImageReadByOffset(nextPoint)?.imageNumber, 1);
         await tester.runAsync(() => state.getImageByOffset(nextPoint));
         expect(fixture.reads.single.chapterId, 'id-2');
         expect(fixture.reads.single.imageKey, fixture.imageKey);
         expect(state.getImageIndexByOffset(nextPoint), isNull);
         final current = at('id-1', 3);
         final point = tester.getCenter(find.byWidget(current.widget));
+        expect(state.getImageReadByOffset(point)?.imageNumber, 3);
         expect(state.getImageIndexByOffset(point), 2);
         await tester.runAsync(() => state.getImageByOffset(point));
         expect(fixture.reads.last.chapterId, 'id-1');
