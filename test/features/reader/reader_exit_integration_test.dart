@@ -58,6 +58,7 @@ import 'package:venera_next/features/reader/layout_detection.dart';
 import 'package:venera_next/features/reader/reader_page.dart';
 import 'package:venera_next/foundation/reader_settings.dart' as resolved;
 import 'package:venera_next/features/reader/reader_session.dart';
+import 'package:venera_next/features/reader/reader_session_scope.dart';
 import 'package:venera_next/features/reader/exit_guard.dart';
 import 'package:venera_next/features/reader/history_writer.dart';
 import 'package:venera_next/features/reader/volume_controller.dart';
@@ -128,12 +129,15 @@ void main() {
     try {
       await tester.pumpWidget(
         _libraryView(
-          MaterialApp(
-            navigatorKey: appNavigation.rootNavigatorKey,
-            builder: (_, child) =>
-                ReaderPlatformEffectsScope(child: OverlayWidget(child!)),
-            home: const Scaffold(
-              body: CustomScrollView(slivers: [LocalComicsSummary()]),
+          ReaderSessionScope(
+            onClosed: () => fixture.notifications++,
+            child: MaterialApp(
+              navigatorKey: appNavigation.rootNavigatorKey,
+              builder: (_, child) =>
+                  ReaderPlatformEffectsScope(child: OverlayWidget(child!)),
+              home: const Scaffold(
+                body: CustomScrollView(slivers: [LocalComicsSummary()]),
+              ),
             ),
           ),
         ),
@@ -157,6 +161,7 @@ void main() {
       await exit;
       await tester.pumpAndSettle();
       expect(find.byType(SimpleComicTile), findsOneWidget);
+      expect(fixture.notifications, 1);
       expect(tester.takeException(), isNull);
     } finally {
       configureComicWidgets();
