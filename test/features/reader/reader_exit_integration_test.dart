@@ -40,6 +40,7 @@ import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/foundation/image_provider/reader_image.dart';
 import 'package:venera_next/foundation/persistence_failure.dart';
 import 'package:venera_next/features/comic_source/models.dart';
+import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 import 'package:venera_next/features/history/history.dart';
 import 'package:venera_next/features/local_comics/local_comics.dart';
@@ -114,6 +115,53 @@ void main() {
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('window_manager'), null);
+  });
+
+  testWidgets('home local cover opens the reader directly and returns home', (
+    tester,
+  ) async {
+    final fixture = await _ReaderFixture.create(tester);
+    final comic = LocalManager().find('book', ComicType.local)!;
+    configureComicWidgets(
+      tileImageProviderResolver: (_) => LocalComicImageProvider(comic),
+    );
+    try {
+      await tester.pumpWidget(
+        _libraryView(
+          MaterialApp(
+            navigatorKey: appNavigation.rootNavigatorKey,
+            builder: (_, child) =>
+                ReaderPlatformEffectsScope(child: OverlayWidget(child!)),
+            home: const Scaffold(
+              body: CustomScrollView(slivers: [LocalComicsSummary()]),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.widget<SimpleComicTile>(find.byType(SimpleComicTile)).heroID,
+        isNull,
+      );
+      await tester.tap(find.byType(SimpleComicTile));
+      await _pumpUntil(tester, () {
+        final readers = find.byType(Reader).evaluate();
+        return readers.isNotEmpty &&
+            !tester.state<ReaderState>(find.byType(Reader)).isLoading;
+      });
+      final reader = tester.state<ReaderState>(find.byType(Reader));
+      final exit = reader.requestExit();
+      await _pumpUntil(
+        tester,
+        () => !appNavigation.rootNavigatorKey.currentState!.canPop(),
+      );
+      await exit;
+      await tester.pumpAndSettle();
+      expect(find.byType(SimpleComicTile), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      configureComicWidgets();
+      await fixture.dispose(tester);
+    }
   });
 
   testWidgets(
