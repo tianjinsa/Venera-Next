@@ -291,6 +291,12 @@ void main() {
         initial.top,
         greaterThan(300),
       ); // diagnostic presentation, not an anchored selector
+      final image = find.descendant(
+        of: find.byTooltip('Details').first,
+        matching: find.byType(AnimatedImage),
+      );
+      final coverSize = tester.getSize(image);
+      expect(coverSize.width / coverSize.height, closeTo(0.68, 0.001));
       await tester.tap(find.byType(KeywordMatchPreview).first);
       await tester.pumpAndSettle();
       expect(edits, ['alpha']);
@@ -821,8 +827,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Will be hidden'.tl), findsOneWidget);
       if (name == 'phone-light') await _capture(tester, 'phone-highlight');
-      final colors = Theme.of(tester.element(find.byType(KeywordMatchPreview)))
-          .colorScheme;
+      final colors = Theme.of(
+        tester.element(find.byType(KeywordMatchPreview)),
+      ).colorScheme;
       final a = colors.primaryContainer.computeLuminance();
       final b = colors.onPrimaryContainer.computeLuminance();
       expect(

@@ -174,6 +174,13 @@ class _KeywordReviewState extends State<_KeywordReview> {
         : match == null || comicKeywordRuleEditor == null
         ? null
         : () => comicKeywordRuleEditor!(context, match.rule);
+    final image = ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: ComicTile(comic: comic).buildImage(context),
+      ),
+    );
     final cover = Tooltip(
       message: 'Details'.tl,
       child: Semantics(
@@ -187,17 +194,9 @@ class _KeywordReviewState extends State<_KeywordReview> {
             cover: comic.cover,
             title: comic.title,
           ),
-          child: SizedBox(
-            width: 60,
-            height: 84,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: ComicTile(comic: comic).buildImage(context),
-              ),
-            ),
-          ),
+          child: widget.sheet
+              ? AspectRatio(aspectRatio: 0.68, child: image)
+              : SizedBox(width: 60, height: 84, child: image),
         ),
       ),
     );
