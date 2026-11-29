@@ -105,6 +105,20 @@ abstract final class AppearancePreferences {
   static const all = <Preference<Object>>[themeMode, color, mobileGlass];
 }
 
+abstract final class HomePreferences {
+  static const moduleOrder = StringListPreference('homeModuleOrder');
+  static const hiddenModules = StringListPreference('hiddenHomeModules');
+  static const showLayoutShortcut = BoolPreference(
+    'showHomeLayoutShortcut',
+    true,
+  );
+  static const all = <Preference<Object>>[
+    moduleOrder,
+    hiddenModules,
+    showLayoutShortcut,
+  ];
+}
+
 abstract final class DiscoveryPreferences {
   static const comicDisplayMode = ChoicePreference(
     'comicDisplayMode',
@@ -270,6 +284,7 @@ Map<String, Object?> get applicationPreferenceDefaults => {
     ...AppPreferences.all,
     ...NetworkPreferences.all,
     ...AppearancePreferences.all,
+    ...HomePreferences.all,
     ...DiscoveryPreferences.all,
     ...KeywordPreferences.all,
     ...KeywordPreferences.ruleOptions,

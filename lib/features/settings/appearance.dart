@@ -8,6 +8,7 @@ import 'package:prism_ui/segmented_control.dart' as prism;
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/scroll.dart';
+import 'package:venera_next/features/settings/home_layout.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/routing/app_navigation.dart';
@@ -72,6 +73,12 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
                 select: select!,
               ),
             ).toSliver(),
+          CallbackSetting(
+            title: 'Customize home'.tl,
+            callback: () async {
+              await context.to(() => const HomeLayoutPage());
+            },
+          ).toSliver(),
         ]),
       ],
     );

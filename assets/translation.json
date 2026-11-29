@@ -1093,7 +1093,12 @@
     "Update connection failed. Check the application proxy and network settings.": "更新检查连接失败，请检查应用代理和网络设置。",
     "GitHub request limit reached. Please try again later.": "GitHub 请求次数已达限制，请稍后重试。",
     "GitHub returned HTTP @status. Please try again later.": "GitHub 返回 HTTP @status，请稍后重试。",
-    "The update response could not be read. Please try again later.": "无法读取更新信息，请稍后重试。"
+    "The update response could not be read. Please try again later.": "无法读取更新信息，请稍后重试。",
+    "Show home layout shortcut": "显示「首页布局」入口",
+    "Home modules": "首页模块",
+    "Drag to reorder": "拖动排序",
+    "Customize home": "首页布局",
+    "Restore defaults": "恢复默认布局"
   },
   "zh_TW": {
     "Back to top": "回到頂部",
@@ -2189,7 +2194,12 @@
     "Update connection failed. Check the application proxy and network settings.": "更新檢查連線失敗，請檢查應用代理和網路設定。",
     "GitHub request limit reached. Please try again later.": "GitHub 請求次數已達限制，請稍後重試。",
     "GitHub returned HTTP @status. Please try again later.": "GitHub 回傳 HTTP @status，請稍後重試。",
-    "The update response could not be read. Please try again later.": "無法讀取更新資訊，請稍後重試。"
+    "The update response could not be read. Please try again later.": "無法讀取更新資訊，請稍後重試。",
+    "Show home layout shortcut": "顯示「首頁版面」入口",
+    "Home modules": "首頁區塊",
+    "Drag to reorder": "拖曳排序",
+    "Customize home": "首頁版面",
+    "Restore defaults": "恢復預設版面"
   },
   "de_DE": {
     "Back to top": "Zum Anfang",
@@ -3285,7 +3295,12 @@
     "Update connection failed. Check the application proxy and network settings.": "Verbindung für die Updateprüfung fehlgeschlagen. App-Proxy und Netzwerkeinstellungen prüfen.",
     "GitHub request limit reached. Please try again later.": "GitHub-Anfragelimit erreicht. Später erneut versuchen.",
     "GitHub returned HTTP @status. Please try again later.": "GitHub antwortete mit HTTP @status. Später erneut versuchen.",
-    "The update response could not be read. Please try again later.": "Die Updateantwort konnte nicht gelesen werden. Später erneut versuchen."
+    "The update response could not be read. Please try again later.": "Die Updateantwort konnte nicht gelesen werden. Später erneut versuchen.",
+    "Show home layout shortcut": "Kurzbefehl zur Anpassung der Startseite anzeigen",
+    "Home modules": "Bereiche auf der Startseite",
+    "Drag to reorder": "Zum Sortieren ziehen",
+    "Customize home": "Startseite anpassen",
+    "Restore defaults": "Standardlayout wiederherstellen"
   },
   "ja_JP": {
     "Back to top": "先頭へ戻る",
@@ -4381,6 +4396,11 @@
     "Update connection failed. Check the application proxy and network settings.": "更新の確認に必要な接続に失敗しました。アプリのプロキシとネットワーク設定を確認してください。",
     "GitHub request limit reached. Please try again later.": "GitHub のリクエスト回数の上限に達しました。しばらくしてから再試行してください。",
     "GitHub returned HTTP @status. Please try again later.": "GitHub が HTTP @status を返しました。しばらくしてから再試行してください。",
-    "The update response could not be read. Please try again later.": "更新情報を読み込めませんでした。しばらくしてから再試行してください。"
+    "The update response could not be read. Please try again later.": "更新情報を読み込めませんでした。しばらくしてから再試行してください。",
+    "Show home layout shortcut": "ホーム画面の設定へのショートカットを表示",
+    "Home modules": "ホーム画面の表示項目",
+    "Drag to reorder": "ドラッグして並べ替え",
+    "Customize home": "ホーム画面の設定",
+    "Restore defaults": "標準レイアウトに戻す"
   }
 }
