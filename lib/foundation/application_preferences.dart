@@ -279,6 +279,10 @@ async function processImage(image, cid, eid, page, sourceKey) {
 }
 ''';
 
+abstract final class ImageSavePreferences {
+  static const directory = NullableStringPreference('readerImageSaveDirectory');
+}
+
 Map<String, Object?> get applicationPreferenceDefaults => {
   for (final preference in [
     ...AppPreferences.all,
@@ -290,6 +294,7 @@ Map<String, Object?> get applicationPreferenceDefaults => {
     ...KeywordPreferences.ruleOptions,
     ...FavoritePreferences.all,
     ...ImageProcessingPreferences.all,
+    ImageSavePreferences.directory,
   ])
     preference.key: preference.storageDefault,
 };

@@ -9,6 +9,7 @@ import 'package:venera_next/foundation/preferences.dart';
 import 'package:venera_next/foundation/reader_preferences.dart';
 import 'package:venera_next/foundation/reader_preference_store.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/features/settings/reader_image_save.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/code.dart';
 import 'package:venera_next/components/scroll.dart';
@@ -193,6 +194,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
         slivers: [
           SliverAppbar(title: Text("Reading".tl)),
           settingsSaveStatus.toSliver(),
+          if (comicId == null) const ReaderImageSaveSetting().toSliver(),
           if (AppProfile.current.isTv)
             SwitchSetting.preference(
               title: 'TV low-memory mode'.tl,

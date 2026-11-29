@@ -2,10 +2,10 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:venera_next/components/file_save_task.dart';
 import 'package:venera_next/components/menu.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/context.dart';
+import 'package:venera_next/foundation/image_directory_save.dart';
 import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'clipboard_image.dart';
@@ -14,6 +14,7 @@ import 'gesture_request.dart';
 import 'image_action.dart';
 import 'image_export.dart';
 import 'image_read.dart';
+import 'image_save.dart';
 import 'reader_tap_scope.dart';
 
 class ReaderGestureDetector extends StatefulWidget {
@@ -496,10 +497,27 @@ class ReaderGestureDetectorState extends State<ReaderGestureDetector>
             text: 'Save Image'.tl,
             onClick: () => unawaited(
               _useImage(request, image, selection, (image) async {
-                await saveFileForWindow(
+                await saveReaderImageForWindow(
                   context,
                   filename: image.filename,
                   data: image.bytes,
+                  checkStop: image.checkStop,
+                );
+              }),
+            ),
+          ),
+        if (request.canUseImage && ImageDirectorySaver.supported)
+          MenuEntry(
+            icon: Icons.save_as_outlined,
+            text: 'Save image as'.tl,
+            onClick: () => unawaited(
+              _useImage(request, image, selection, (image) async {
+                await saveReaderImageForWindow(
+                  context,
+                  filename: image.filename,
+                  data: image.bytes,
+                  chooseLocation: true,
+                  checkStop: image.checkStop,
                 );
               }),
             ),
@@ -531,7 +549,15 @@ class ReaderGestureDetectorState extends State<ReaderGestureDetector>
       work: widget.imageWork,
       read: () => selection == null ? Future.value(null) : image!.read(),
       isCurrent: () => _accepts(request),
-      consume: (bytes) => consume(ReaderImageExport(selection!, bytes)),
+      consume: (bytes) => consume(
+        ReaderImageExport(
+          selection!,
+          bytes,
+          checkStop: () {
+            if (!_accepts(request)) throw const ImageWorkTaskCancelled();
+          },
+        ),
+      ),
       onMissing: () {
         if (mounted) context.showMessage(message: 'No Image'.tl);
       },

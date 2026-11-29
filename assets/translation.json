@@ -1100,7 +1100,17 @@
     "Customize home": "首页布局",
     "Restore defaults": "恢复默认布局",
     "Delete rule": "删除规则",
-    "Delete the keyword rule \"@a\"?": "确定删除关键词规则「@a」吗？"
+    "Delete the keyword rule \"@a\"?": "确定删除关键词规则「@a」吗？",
+    "Image save directory": "图片保存目录",
+    "Ask every time": "每次询问",
+    "Choose folder": "选择文件夹",
+    "Unable to select an image save directory": "无法选择图片保存目录",
+    "Image saved to @a": "图片已保存到 @a",
+    "Unable to save image": "无法保存图片",
+    "Image save directory unavailable": "图片保存目录不可用",
+    "The folder was removed or access was lost. Choose another folder to save this image.": "目录已移除或访问权限已失效。请选择其他文件夹保存这张图片。",
+    "Save image as": "图片另存为",
+    "The folder is saved on this device. Use Save image as to choose another location.": "目录只保存在本机。使用「图片另存为」选择其他位置。"
   },
   "zh_TW": {
     "Back to top": "回到頂部",
@@ -2203,7 +2213,17 @@
     "Customize home": "首頁版面",
     "Restore defaults": "恢復預設版面",
     "Delete rule": "刪除規則",
-    "Delete the keyword rule \"@a\"?": "確定刪除關鍵字規則「@a」嗎？"
+    "Delete the keyword rule \"@a\"?": "確定刪除關鍵字規則「@a」嗎？",
+    "Image save directory": "圖片儲存目錄",
+    "Ask every time": "每次詢問",
+    "Choose folder": "選擇資料夾",
+    "Unable to select an image save directory": "無法選擇圖片儲存目錄",
+    "Image saved to @a": "圖片已儲存至 @a",
+    "Unable to save image": "無法儲存圖片",
+    "Image save directory unavailable": "圖片儲存目錄無法使用",
+    "The folder was removed or access was lost. Choose another folder to save this image.": "目錄已移除或存取權限已失效。請選擇其他資料夾儲存這張圖片。",
+    "Save image as": "圖片另存為",
+    "The folder is saved on this device. Use Save image as to choose another location.": "目錄只儲存在本機。使用「圖片另存為」選擇其他位置。"
   },
   "de_DE": {
     "Back to top": "Zum Anfang",
@@ -3306,7 +3326,17 @@
     "Customize home": "Startseite anpassen",
     "Restore defaults": "Standardlayout wiederherstellen",
     "Delete rule": "Regel löschen",
-    "Delete the keyword rule \"@a\"?": "Die Schlüsselwortregel „@a“ löschen?"
+    "Delete the keyword rule \"@a\"?": "Die Schlüsselwortregel „@a“ löschen?",
+    "Image save directory": "Ordner für gespeicherte Bilder",
+    "Ask every time": "Jedes Mal fragen",
+    "Choose folder": "Ordner auswählen",
+    "Unable to select an image save directory": "Der Ordner für Bilder konnte nicht ausgewählt werden",
+    "Image saved to @a": "Bild gespeichert unter @a",
+    "Unable to save image": "Bild konnte nicht gespeichert werden",
+    "Image save directory unavailable": "Der Bildordner ist nicht verfügbar",
+    "The folder was removed or access was lost. Choose another folder to save this image.": "Der Ordner wurde entfernt oder der Zugriff ging verloren. Wählen Sie einen anderen Ordner für dieses Bild.",
+    "Save image as": "Bild speichern unter",
+    "The folder is saved on this device. Use Save image as to choose another location.": "Der Ordner wird auf diesem Gerät gespeichert. Wählen Sie „Bild speichern unter“, um einen anderen Ort zu verwenden."
   },
   "ja_JP": {
     "Back to top": "先頭へ戻る",
@@ -4409,6 +4439,16 @@
     "Customize home": "ホーム画面の設定",
     "Restore defaults": "標準レイアウトに戻す",
     "Delete rule": "ルールを削除",
-    "Delete the keyword rule \"@a\"?": "キーワードルール「@a」を削除しますか？"
+    "Delete the keyword rule \"@a\"?": "キーワードルール「@a」を削除しますか？",
+    "Image save directory": "画像の保存先フォルダー",
+    "Ask every time": "毎回確認する",
+    "Choose folder": "フォルダーを選択",
+    "Unable to select an image save directory": "画像の保存先フォルダーを選択できません",
+    "Image saved to @a": "画像を @a に保存しました",
+    "Unable to save image": "画像を保存できません",
+    "Image save directory unavailable": "画像の保存先フォルダーを使用できません",
+    "The folder was removed or access was lost. Choose another folder to save this image.": "フォルダーが削除されたか、アクセス権が失われました。この画像を保存する別のフォルダーを選択してください。",
+    "Save image as": "画像に名前を付けて保存",
+    "The folder is saved on this device. Use Save image as to choose another location.": "保存先はこの端末に保存されます。「画像に名前を付けて保存」で別の場所を選択できます。"
   }
 }

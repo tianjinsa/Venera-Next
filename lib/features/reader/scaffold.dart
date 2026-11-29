@@ -10,6 +10,7 @@ import 'tv_input.dart';
 
 import 'package:venera_next/features/reader/status_info.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/foundation/image_directory_save.dart';
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:prism_ui/button.dart' as prism;
 import 'package:prism_ui/liquid_glass.dart' as prism;
@@ -814,6 +815,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
         ),
         onChapters: widget.data.hasChapters ? openChapterDrawer : null,
         onSave: saveCurrentImage,
+        onSaveAs: ImageDirectorySaver.supported ? saveCurrentImageAs : null,
         onShare: share,
       );
     }
@@ -952,6 +954,9 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       );
 
   void saveCurrentImage() => unawaited(_imageExporter.export(sharing: false));
+
+  void saveCurrentImageAs() =>
+      unawaited(_imageExporter.export(sharing: false, chooseLocation: true));
   void share() => unawaited(_imageExporter.export(sharing: true));
 
   void openSetting() {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:prism_ui/button.dart' as prism;
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:venera_next/components/mobile_ui.dart';
@@ -39,6 +40,7 @@ List<Widget> buildReaderBottomActions(
   required ReaderAutomaticReadingAction automaticReading,
   VoidCallback? onChapters,
   required VoidCallback onSave,
+  VoidCallback? onSaveAs,
   required VoidCallback onShare,
 }) {
   Widget action({
@@ -183,11 +185,32 @@ List<Widget> buildReaderBottomActions(
         icon: const Icon(Icons.library_books),
         onPressed: onChapters,
       ),
-    ...secondary(
-      label: "Save Image".tl,
-      icon: const Icon(Icons.download),
-      onPressed: onSave,
-    ),
+    if (usePrism) ...[
+      ...secondary(
+        label: 'Save Image'.tl,
+        icon: const Icon(Icons.download),
+        onPressed: onSave,
+      ),
+      if (onSaveAs != null)
+        ...secondary(
+          label: 'Save image as'.tl,
+          icon: const Icon(Icons.save_as_outlined),
+          onPressed: onSaveAs,
+        ),
+    ] else
+      Semantics(
+        customSemanticsActions: {
+          CustomSemanticsAction(label: 'Save image as'.tl): ?onSaveAs,
+        },
+        child: GestureDetector(
+          onLongPress: onSaveAs,
+          child: action(
+            label: 'Save Image'.tl,
+            icon: const Icon(Icons.download),
+            onPressed: onSave,
+          ),
+        ),
+      ),
     ...secondary(
       label: App.isHarmonyOS
           ? 'System sharing is not available on HarmonyOS. Save the image to Files instead.'
