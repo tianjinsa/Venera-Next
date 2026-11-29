@@ -1088,7 +1088,12 @@
     "Copy report": "复制报告",
     "Stop and review": "结束并查看",
     "Start new 45-second capture": "开始新的 45 秒采集",
-    "Unable to copy report.": "无法复制报告，请重试。"
+    "Unable to copy report.": "无法复制报告，请重试。",
+    "Update request timed out. Please try again.": "更新检查请求超时，请重试。",
+    "Update connection failed. Check the application proxy and network settings.": "更新检查连接失败，请检查应用代理和网络设置。",
+    "GitHub request limit reached. Please try again later.": "GitHub 请求次数已达限制，请稍后重试。",
+    "GitHub returned HTTP @status. Please try again later.": "GitHub 返回 HTTP @status，请稍后重试。",
+    "The update response could not be read. Please try again later.": "无法读取更新信息，请稍后重试。"
   },
   "zh_TW": {
     "Back to top": "回到頂部",
@@ -2179,7 +2184,12 @@
     "Stop and review": "結束並查看",
     "Start new 45-second capture": "開始新的 45 秒採集",
     "Unable to copy report.": "無法複製報告，請重試。",
-    "Local changes will be overwritten by the downloaded backup. Continue?": "下載的備份將覆寫本機修改，是否繼續？"
+    "Local changes will be overwritten by the downloaded backup. Continue?": "下載的備份將覆寫本機修改，是否繼續？",
+    "Update request timed out. Please try again.": "更新檢查請求逾時，請重試。",
+    "Update connection failed. Check the application proxy and network settings.": "更新檢查連線失敗，請檢查應用代理和網路設定。",
+    "GitHub request limit reached. Please try again later.": "GitHub 請求次數已達限制，請稍後重試。",
+    "GitHub returned HTTP @status. Please try again later.": "GitHub 回傳 HTTP @status，請稍後重試。",
+    "The update response could not be read. Please try again later.": "無法讀取更新資訊，請稍後重試。"
   },
   "de_DE": {
     "Back to top": "Zum Anfang",
@@ -3270,7 +3280,12 @@
     "Copy report": "Bericht kopieren",
     "Stop and review": "Beenden und prüfen",
     "Start new 45-second capture": "Neue 45-Sekunden-Erfassung starten",
-    "Unable to copy report.": "Bericht konnte nicht kopiert werden."
+    "Unable to copy report.": "Bericht konnte nicht kopiert werden.",
+    "Update request timed out. Please try again.": "Zeitüberschreitung bei der Updateprüfung. Erneut versuchen.",
+    "Update connection failed. Check the application proxy and network settings.": "Verbindung für die Updateprüfung fehlgeschlagen. App-Proxy und Netzwerkeinstellungen prüfen.",
+    "GitHub request limit reached. Please try again later.": "GitHub-Anfragelimit erreicht. Später erneut versuchen.",
+    "GitHub returned HTTP @status. Please try again later.": "GitHub antwortete mit HTTP @status. Später erneut versuchen.",
+    "The update response could not be read. Please try again later.": "Die Updateantwort konnte nicht gelesen werden. Später erneut versuchen."
   },
   "ja_JP": {
     "Back to top": "先頭へ戻る",
@@ -4361,6 +4376,11 @@
     "Copy report": "レポートをコピー",
     "Stop and review": "停止して確認",
     "Start new 45-second capture": "新しく 45 秒間収集",
-    "Unable to copy report.": "レポートをコピーできませんでした。"
+    "Unable to copy report.": "レポートをコピーできませんでした。",
+    "Update request timed out. Please try again.": "更新の確認がタイムアウトしました。再試行してください。",
+    "Update connection failed. Check the application proxy and network settings.": "更新の確認に必要な接続に失敗しました。アプリのプロキシとネットワーク設定を確認してください。",
+    "GitHub request limit reached. Please try again later.": "GitHub のリクエスト回数の上限に達しました。しばらくしてから再試行してください。",
+    "GitHub returned HTTP @status. Please try again later.": "GitHub が HTTP @status を返しました。しばらくしてから再試行してください。",
+    "The update response could not be read. Please try again later.": "更新情報を読み込めませんでした。しばらくしてから再試行してください。"
   }
 }
