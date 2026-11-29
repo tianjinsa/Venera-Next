@@ -52,9 +52,9 @@ Future<void> showKeywordRuleEditor(
     return Navigator.of(context, rootNavigator: true).push<void>(
       _KeywordFormSheetRoute(
         reducedMotion: MediaQuery.disableAnimationsOf(context),
-        barrierColor: prism.BuildContextExtension(context)
-            .colorScheme
-            .alertScrim,
+        barrierColor: prism.BuildContextExtension(
+          context,
+        ).colorScheme.alertScrim,
         barrierLabel: 'Close'.tl,
         builder: editor,
       ),
@@ -119,8 +119,9 @@ class _KeywordBlockingSettingsState
       await showKeywordFilterReview(
         context,
         comics: () => comics,
-        description: 'Favorites are always visible. Review matches here to improve your rules.'
-            .tl,
+        description:
+            'Favorites are always visible. Review matches here to improve your rules.'
+                .tl,
       );
     } on SelectionCancelled {
       // The settings page or its library was retired.
@@ -266,10 +267,14 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   bool _modeChosen = false;
   bool _showPreview = false;
   bool _stale = false;
+  bool _deleteAccepted = false;
+  bool _deletePublished = false;
+  bool _deleteAuthorityLost = false;
   String? _error;
 
   bool get _comments => widget.target == BlockedKeywordList.comments;
-  bool get _editable => !savingSettings && !hasSettingsSaveError && !_stale;
+  bool get _editable =>
+      !savingSettings && !hasSettingsSaveError && !_stale && !_deleteAccepted;
   bool get _shortAbbreviation =>
       KeywordRule.isShortAbbreviation(_controller.text);
 
@@ -336,15 +341,55 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   Future<void> _delete() async {
     final original = widget.initialRule;
     if (original == null || !_editable || !acceptsSettingsChanges) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      animationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (context) => AlertDialog(
+        title: Text('Delete rule'.tl),
+        content: Text(
+          'Delete the keyword rule "@a"?'.tlParams({'a': original.keyword}),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text('Cancel'.tl),
+          ),
+          FilledButton(
+            key: const ValueKey('keyword-rule-delete-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text('Delete'.tl),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        !_editable ||
+        !acceptsSettingsChanges) {
+      return;
+    }
+    setState(() => _deleteAccepted = true);
     var removed = false;
     await saveSetting(
-      (widget.target, original.keyword),
+      (widget.target, original.keyword, 'delete'),
       () async {
-        removed = await _keywordSettings.removeRule(widget.target, original);
+        removed = await _keywordSettings.removeRule(
+          widget.target,
+          original,
+          isOriginal: () => !_deleteAuthorityLost,
+          alreadyPublished: _deletePublished,
+          onRemoved: () => _deletePublished = true,
+        );
       },
       onSaved: () {
         if (!removed) {
           setState(() {
+            _deleteAccepted = false;
             _stale = true;
             _error = 'The rule changed. Close and reopen the editor.'.tl;
           });
@@ -355,6 +400,21 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
         }
       },
     );
+  }
+
+  void _observeRuleForDeletion() {
+    final original = widget.initialRule;
+    if (original == null || _deletePublished) return;
+    if (_keywordSettings.ruleFor(widget.target, original.keyword) != original) {
+      _deleteAuthorityLost = true;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _observeRuleForDeletion();
+    appdata.settings.addListener(_observeRuleForDeletion);
   }
 
   Widget _preview() {
@@ -703,6 +763,7 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
 
   @override
   void dispose() {
+    appdata.settings.removeListener(_observeRuleForDeletion);
     _controller.dispose();
     _sample.dispose();
     super.dispose();

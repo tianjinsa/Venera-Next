@@ -40,8 +40,15 @@ class KeywordSettingsStore {
   List<KeywordRule> rules(BlockedKeywordList target) =>
       _rules(GlobalPreferenceStore(readSettings()), target);
 
-  KeywordRule? ruleFor(BlockedKeywordList target, String word) =>
-      rules(target).where((rule) => rule.keyword == word).firstOrNull;
+  KeywordRule? ruleFor(BlockedKeywordList target, String word) {
+    final preferences = GlobalPreferenceStore(readSettings());
+    if (!preferences.read(target.preference).contains(word)) return null;
+    return KeywordRule.read(
+      word,
+      preferences.read(target.ruleOptions)[word],
+      comments: target == BlockedKeywordList.comments,
+    );
+  }
 
   List<KeywordRule> _rules(
     GlobalPreferenceStore preferences,
@@ -118,20 +125,24 @@ class KeywordSettingsStore {
 
   Future<bool> removeRule(
     BlockedKeywordList target,
-    KeywordRule expected,
-  ) async {
-    var removed = true;
+    KeywordRule expected, {
+    bool Function()? isOriginal,
+    bool alreadyPublished = false,
+    void Function()? onRemoved,
+  }) async {
+    var removed = false;
     await updateSettings((draft) {
+      if (!alreadyPublished && isOriginal?.call() == false) return;
       final preferences = GlobalPreferenceStore(draft);
       final current = _rules(
         preferences,
         target,
       ).where((rule) => rule.keyword == expected.keyword).firstOrNull;
-      if (current == null) return;
-      if (current != expected) {
-        removed = false;
+      if (current == null) {
+        removed = alreadyPublished || isOriginal == null;
         return;
       }
+      if (alreadyPublished || current != expected) return;
       preferences.write(
         target.preference,
         preferences
@@ -142,6 +153,8 @@ class KeywordSettingsStore {
       final options = Map.of(preferences.read(target.ruleOptions))
         ..remove(expected.keyword);
       preferences.write(target.ruleOptions, options);
+      removed = true;
+      onRemoved?.call();
     });
     return removed;
   }

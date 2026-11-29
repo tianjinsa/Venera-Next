@@ -842,6 +842,72 @@ void main() {
     });
   }
   testWidgets(
+    'keyword deletion can be cancelled and rejects a restored identical rule',
+    (tester) async {
+      final root = _prepare();
+      await tester.pumpWidget(_host(const KeywordBlockingSettings()));
+      await _tap(tester, find.widgetWithText(ListTile, 'alpha'));
+      final remove = find.widgetWithText(TextButton, 'Delete');
+      await _tap(tester, remove);
+      await _tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(appdata.settings['blockedWords'], ['alpha']);
+
+      await _tap(tester, remove);
+      appdata.settings['blockedWords'] = <String>[];
+      appdata.settings['blockedWords'] = ['alpha'];
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('keyword-rule-delete-confirm')),
+      );
+      await _flush(tester, appdata.saveData(false));
+      expect(
+        find.text('The rule changed. Close and reopen the editor.'),
+        findsOneWidget,
+      );
+      expect(_saved(root)['blockedWords'], ['alpha']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final restoreBeforeRetry in [false, true]) {
+    testWidgets(
+      'keyword deletion retries only its own write: restored=$restoreBeforeRetry',
+      (tester) async {
+        final root = _prepare();
+        await tester.pumpWidget(_host(const KeywordBlockingSettings()));
+        await _tap(tester, find.widgetWithText(ListTile, 'alpha'));
+        await _tap(tester, find.widgetWithText(TextButton, 'Delete'));
+        final blocked = Directory('${root.path}/appdata.json')..createSync();
+        await tester.tap(
+          find.byKey(const ValueKey('keyword-rule-delete-confirm')),
+        );
+        for (var i = 0; i < 500 && find.text('Retry').evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        expect(find.text('Retry'), findsOneWidget);
+        expect(appdata.settings['blockedWords'], isEmpty);
+        blocked.deleteSync();
+        if (restoreBeforeRetry) appdata.settings['blockedWords'] = ['alpha'];
+        await tester.tap(find.text('Retry'));
+        await tester.pump();
+        await _flush(tester, appdata.saveData(false));
+        expect(
+          _saved(root)['blockedWords'],
+          restoreBeforeRetry ? ['alpha'] : isEmpty,
+        );
+        expect(
+          find.byType(KeywordRuleEditor),
+          restoreBeforeRetry ? findsOneWidget : findsNothing,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets(
     'reason rows show covers and edit or delete keyword and author rules',
     (tester) async {
       final root = _prepare();
@@ -894,7 +960,10 @@ void main() {
       await _flush(tester, appdata.saveData(false));
       expect(_saved(root)['blockedAuthors'], isEmpty);
       await _tap(tester, find.text('Keyword: alpha'));
-      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await _tap(tester, find.widgetWithText(TextButton, 'Delete'));
+      await tester.tap(
+        find.byKey(const ValueKey('keyword-rule-delete-confirm')),
+      );
       await tester.pump();
       await _flush(tester, appdata.saveData(false));
       expect(_saved(root)['blockedWords'], isEmpty);

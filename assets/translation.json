@@ -1098,7 +1098,9 @@
     "Home modules": "首页模块",
     "Drag to reorder": "拖动排序",
     "Customize home": "首页布局",
-    "Restore defaults": "恢复默认布局"
+    "Restore defaults": "恢复默认布局",
+    "Delete rule": "删除规则",
+    "Delete the keyword rule \"@a\"?": "确定删除关键词规则「@a」吗？"
   },
   "zh_TW": {
     "Back to top": "回到頂部",
@@ -2199,7 +2201,9 @@
     "Home modules": "首頁區塊",
     "Drag to reorder": "拖曳排序",
     "Customize home": "首頁版面",
-    "Restore defaults": "恢復預設版面"
+    "Restore defaults": "恢復預設版面",
+    "Delete rule": "刪除規則",
+    "Delete the keyword rule \"@a\"?": "確定刪除關鍵字規則「@a」嗎？"
   },
   "de_DE": {
     "Back to top": "Zum Anfang",
@@ -3300,7 +3304,9 @@
     "Home modules": "Bereiche auf der Startseite",
     "Drag to reorder": "Zum Sortieren ziehen",
     "Customize home": "Startseite anpassen",
-    "Restore defaults": "Standardlayout wiederherstellen"
+    "Restore defaults": "Standardlayout wiederherstellen",
+    "Delete rule": "Regel löschen",
+    "Delete the keyword rule \"@a\"?": "Die Schlüsselwortregel „@a“ löschen?"
   },
   "ja_JP": {
     "Back to top": "先頭へ戻る",
@@ -4401,6 +4407,8 @@
     "Home modules": "ホーム画面の表示項目",
     "Drag to reorder": "ドラッグして並べ替え",
     "Customize home": "ホーム画面の設定",
-    "Restore defaults": "標準レイアウトに戻す"
+    "Restore defaults": "標準レイアウトに戻す",
+    "Delete rule": "ルールを削除",
+    "Delete the keyword rule \"@a\"?": "キーワードルール「@a」を削除しますか？"
   }
 }
