@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:photo_view/photo_view.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:prism_ui/switch.dart' as prism;
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -2399,7 +2400,7 @@ void main() {
         addTearDown(tester.view.reset);
         final fixture = await _ReaderFixture.create(tester);
         try {
-          appdata.settings['readerBrightnessEnabled'] = true;
+          appdata.settings['readerBrightnessEnabled'] = false;
           final observer = _GearObserver();
           await fixture.mount(
             tester,
@@ -2461,6 +2462,47 @@ void main() {
             expect(shellBuilds, 1);
             expect(formBuilds, 1);
             expect(title, findsOneWidget);
+            if (opening == 0) {
+              final form = find.byType(ReaderSettingsPanel);
+              final dimmer = find.descendant(
+                of: form,
+                matching: find.byType(ReaderBrightnessControl),
+              );
+              final switchControl = find.descendant(
+                of: dimmer,
+                matching: find.byType(mobile ? prism.Switch : Switch),
+              );
+              await Scrollable.ensureVisible(
+                tester.element(switchControl),
+                alignment: .4,
+              );
+              await tester.pumpAndSettle();
+              final before = tester.getSize(dimmer).height;
+              await tester.tap(switchControl);
+              await tester.pump();
+              final after = tester.getSize(dimmer).height;
+              expect(after, greaterThan(before + 20));
+              expect(
+                find.descendant(
+                  of: dimmer,
+                  matching: find.text('Reader brightness'),
+                ),
+                findsOneWidget,
+              );
+              await _pumpUntil(
+                tester,
+                () => appdata.settings['readerBrightnessEnabled'] == true,
+              );
+              final brightnessState = tester.state<SettingsSaveState>(
+                find.descendant(
+                  of: form,
+                  matching: find.byType(ReaderBrightnessSetting),
+                ),
+              );
+              await _pumpUntil(tester, () => !brightnessState.savingSettings);
+              await tester.pumpAndSettle();
+              expect(tester.getSize(dimmer).height, after);
+            }
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
             expect(find.byType(ReaderSettingsPanel), findsNothing);

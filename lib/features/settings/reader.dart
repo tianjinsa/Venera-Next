@@ -11,7 +11,6 @@ import 'package:venera_next/foundation/reader_preference_store.dart';
 import 'package:flutter/material.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/code.dart';
-import 'package:venera_next/components/layout.dart';
 import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/reader/brightness.dart';
 import 'package:venera_next/features/reader/reader_appearance.dart';
@@ -31,7 +30,7 @@ List<Widget> _readerGroup(BuildContext context, List<Widget> rows) =>
     settingGroup(
       context,
       rows,
-      isVisible: (row) => row is! SliverAnimatedVisibility || row.visible,
+      isVisible: (row) => row is! SliverVisibility || row.visible,
     );
 
 class ReaderSettings extends StatefulWidget {
@@ -343,9 +342,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                   : null,
               useDeviceSettings: useDeviceSpecificSettings,
             ).toSliver(),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: _value(ReaderPreferences.eInkRefreshEnabled) == true,
-              child: Column(
+              sliver: Column(
                 children: [
                   SliderSetting.reader(
                     title: "Refresh flash duration".tl,
@@ -391,7 +390,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     useDeviceSettings: useDeviceSpecificSettings,
                   ),
                 ],
-              ),
+              ).toSliver(),
             ),
           ]),
           if (MobileUi.enabledOf(context)) settingSectionGap(context),
@@ -513,9 +512,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
               ).toSliver(),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: gallery,
-              child: SliderSetting.reader(
+              sliver: SliderSetting.reader(
                 title:
                     "The number of pic in screen for landscape (Only Gallery Mode)"
                         .tl,
@@ -529,11 +528,11 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: gallery,
-              child: SliderSetting.reader(
+              sliver: SliderSetting.reader(
                 title:
                     "The number of pic in screen for portrait (Only Gallery Mode)"
                         .tl,
@@ -546,9 +545,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible:
                   gallery &&
                   (_value(ReaderPreferences.readerScreenPicNumberForLandscape) >
@@ -557,7 +556,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                             ReaderPreferences.readerScreenPicNumberForPortrait,
                           ) >
                           1),
-              child: SwitchSetting.reader(
+              sliver: SwitchSetting.reader(
                 title: "Show single image on first page".tl,
                 preference: ReaderPreferences.showSingleImageOnFirstPage,
                 onChanged: () {
@@ -568,15 +567,15 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: _usesMode(
                 (mode) =>
                     mode.startsWith('continuous') ||
                     mode.startsWith('waterfall'),
               ),
-              child: SliderSetting.reader(
+              sliver: SliderSetting.reader(
                 title: "Mouse scroll speed".tl,
                 preference: ReaderPreferences.readerScrollSpeed,
                 onChanged: () {
@@ -587,7 +586,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
           ]),
           if (MobileUi.enabledOf(context)) settingSectionGap(context),
@@ -623,9 +622,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                   : null,
               useDeviceSettings: useDeviceSpecificSettings,
             ).toSliver(),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: _value(ReaderPreferences.longPressAction) == 'zoom',
-              child: SelectSetting.reader(
+              sliver: SelectSetting.reader(
                 title: "Long press zoom position".tl,
                 preference: ReaderPreferences.longPressZoomPosition,
                 optionTranslation: {
@@ -637,7 +636,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
             SwitchSetting.reader(
               title: 'Limit image width'.tl,
@@ -652,9 +651,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                   : null,
               useDeviceSettings: useDeviceSpecificSettings,
             ).toSliver(),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: verticalFlow,
-              child: SliderSetting.reader(
+              sliver: SliderSetting.reader(
                 title: 'Shrink strip comics (margin per side)'.tl,
                 preference: ReaderPreferences.readerSideMargin,
                 valueFormatter: (value) => '${value.toInt()}%',
@@ -664,11 +663,11 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: verticalFlow,
-              child: SwitchSetting.reader(
+              sliver: SwitchSetting.reader(
                 title: 'Crop white side borders'.tl,
                 subtitle:
                     'Only changes Continuous and Waterfall display. Original images are kept.'
@@ -680,11 +679,11 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: verticalFlow,
-              child: SwitchSetting.reader(
+              sliver: SwitchSetting.reader(
                 title: 'Split dual pages'.tl,
                 subtitle:
                     'Only applies to Continuous and Waterfall (Top to Bottom) modes'
@@ -699,13 +698,13 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible:
                   verticalFlow &&
                   _value(ReaderPreferences.splitDualPage) == true,
-              child: SwitchSetting.reader(
+              sliver: SwitchSetting.reader(
                 title: 'Swap split dual page order'.tl,
                 subtitle:
                     'Turn this on when the split page order does not match the reading direction'
@@ -719,7 +718,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
             if (App.isAndroid)
               SwitchSetting.reader(
@@ -827,9 +826,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                   : null,
               useDeviceSettings: useDeviceSpecificSettings,
             ).toSliver(),
-            SliverAnimatedVisibility(
+            SliverVisibility(
               visible: _isChapterCommentsAtEndSupported(),
-              child: SwitchSetting.reader(
+              sliver: SwitchSetting.reader(
                 title: "Show Comments at Chapter End".tl,
                 preference: ReaderPreferences.showChapterCommentsAtEnd,
                 onChanged: () {
@@ -840,7 +839,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     ? widget.comicSource
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
-              ),
+              ).toSliver(),
             ),
           ]),
         ],

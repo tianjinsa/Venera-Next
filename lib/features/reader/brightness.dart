@@ -160,40 +160,34 @@ class ReaderBrightnessControl extends StatelessWidget {
           value: enabled,
           onChanged: onEnabledChanged,
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          child: enabled
-              ? slider ??
-                    ListTile(
-                      contentPadding: compact ? EdgeInsets.zero : null,
-                      title: Text('Reader brightness'.tl),
-                      trailing: Text('$normalizedBrightness%'),
-                      subtitle: Row(
-                        children: [
-                          const Icon(Icons.brightness_low, size: 20),
-                          Expanded(
-                            child: Slider(
-                              min: readerBrightnessMin.toDouble(),
-                              max: readerBrightnessMax.toDouble(),
-                              divisions:
-                                  (readerBrightnessMax - readerBrightnessMin) ~/
-                                  5,
-                              value: normalizedBrightness.toDouble(),
-                              onChanged: (value) {
-                                onBrightnessChanged(value.round());
-                              },
-                              onChangeEnd: (value) {
-                                onBrightnessChangeEnd?.call(value.round());
-                              },
-                            ),
-                          ),
-                          const Icon(Icons.brightness_high, size: 20),
-                        ],
+        if (enabled)
+          slider ??
+              ListTile(
+                contentPadding: compact ? EdgeInsets.zero : null,
+                title: Text('Reader brightness'.tl),
+                trailing: Text('$normalizedBrightness%'),
+                subtitle: Row(
+                  children: [
+                    const Icon(Icons.brightness_low, size: 20),
+                    Expanded(
+                      child: Slider(
+                        min: readerBrightnessMin.toDouble(),
+                        max: readerBrightnessMax.toDouble(),
+                        divisions:
+                            (readerBrightnessMax - readerBrightnessMin) ~/ 5,
+                        value: normalizedBrightness.toDouble(),
+                        onChanged: (value) {
+                          onBrightnessChanged(value.round());
+                        },
+                        onChangeEnd: (value) {
+                          onBrightnessChangeEnd?.call(value.round());
+                        },
                       ),
-                    )
-              : const SizedBox.shrink(),
-        ),
+                    ),
+                    const Icon(Icons.brightness_high, size: 20),
+                  ],
+                ),
+              ),
       ],
     );
   }

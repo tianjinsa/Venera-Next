@@ -7,10 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/slider.dart' as prism show Slider;
+import 'package:prism_ui/switch.dart' as prism show Switch;
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/reader/brightness.dart';
 import 'package:venera_next/features/reader/reader_appearance.dart';
 import 'package:venera_next/features/settings/reader.dart';
+import 'package:venera_next/features/settings/settings_page.dart';
 import 'package:venera_next/features/settings/reader_brightness.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -82,6 +84,67 @@ Widget _host(Widget child, {ImageWork? work, bool mobile = false}) =>
     );
 
 void main() {
+  for (final mobile in [false, true]) {
+    testWidgets(
+      'full reading settings show ready controls immediately mobile=$mobile',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = mobile
+            ? const Size(390, 900)
+            : const Size(640, 900);
+        addTearDown(tester.view.reset);
+        _prepare();
+        appdata.settings['readerBrightnessEnabled'] = false;
+        appdata.settings['language'] = 'en-US';
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: [
+              if (mobile) MobileUiLocalizations.delegate,
+            ],
+            builder: mobile
+                ? (_, child) => MobileUiTheme(glass: 'off', child: child!)
+                : null,
+            home: const SettingsPage(),
+          ),
+        );
+        await tester.tap(find.text('Reading'));
+        final form = find.byType(ReaderSettings);
+        for (var frame = 0; frame < 12 && form.evaluate().isEmpty; frame++) {
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+        expect(form, findsOneWidget);
+        final dimmer = find.descendant(
+          of: form,
+          matching: find.byType(ReaderBrightnessControl),
+        );
+        expect(
+          find.descendant(of: form, matching: find.text('Line enhancement')),
+          findsOneWidget,
+        );
+        final initial = tester.getSize(dimmer).height;
+        await tester.pumpAndSettle();
+        expect(tester.getSize(dimmer).height, initial);
+        await tester.tap(
+          find.descendant(
+            of: dimmer,
+            matching: find.byType(mobile ? prism.Switch : Switch),
+          ),
+        );
+        await tester.pump();
+        final expanded = tester.getSize(dimmer).height;
+        expect(expanded, greaterThan(initial + 20));
+        expect(
+          find.descendant(of: dimmer, matching: find.text('Reader brightness')),
+          findsOneWidget,
+        );
+        await _flush(tester, AppDataOperations.instance.run(() {}));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(dimmer).height, expanded);
+        expect(appdata.settings['readerBrightnessEnabled'], isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final comicScoped in [false, true]) {
     testWidgets(
       'white border crop is persisted through its active scope: comicScoped=$comicScoped',
