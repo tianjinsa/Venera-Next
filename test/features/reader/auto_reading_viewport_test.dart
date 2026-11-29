@@ -482,7 +482,11 @@ class _Favorites extends ChangeNotifier implements LocalFavoritesManager {
 class _TestHistory extends HistoryManager {
   _TestHistory() : super.create();
   @override
-  Future<void> addReadDuration(History history, Duration duration) async {}
+  Future<void> addReadDuration(
+    History history,
+    Duration duration, {
+    bool Function()? shouldWrite,
+  }) async {}
 }
 
 LocalFavoritesManager? _favoritesOwner;

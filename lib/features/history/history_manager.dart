@@ -37,6 +37,37 @@ typedef HistoryDurationStorageWriter =
       int durationMs,
     );
 
+/// Owns progress for one reader and its original history connection.
+class ReaderHistory {
+  ReaderHistory._(this._manager, this._item, this._order)
+    : _key = (_item.id, _item.type.value),
+      _generation = _manager.connectionGeneration;
+
+  final HistoryManager _manager;
+  final History _item;
+  final int _order;
+  final (String, int) _key;
+  final int _generation;
+  bool _retired = false;
+  bool _superseded = false;
+
+  bool get _isCurrent =>
+      !_retired && _generation == _manager.connectionGeneration;
+
+  Future<void> writeProgress() => _manager._writeReaderProgress(this);
+
+  Future<void> addDuration(Duration duration) =>
+      _manager.addReadDuration(_item, duration, shouldWrite: () => _isCurrent);
+
+  void release() {
+    _retired = true;
+    _manager._readers.remove(this);
+    if (identical(_manager._readerProgress[_key]?.reader, this)) {
+      _manager._readerProgress.remove(_key);
+    }
+  }
+}
+
 class HistoryManager with ChangeNotifier, BatchedNotifications {
   static HistoryManager? _cache;
 
@@ -264,8 +295,42 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
   bool get hasPendingWrites => _pendingWrites != 0;
 
   /// Submit a detached progress snapshot to the ordered mutation queue.
-  Future<void> addHistory(History newItem) =>
-      _writeHistory(newItem, replaceMetadata: false);
+  Future<void> addHistory(History newItem, {bool Function()? shouldWrite}) =>
+      _writeHistory(newItem, replaceMetadata: false, shouldWrite: shouldWrite);
+
+  int _readerSequence = 0;
+  final _readers = <ReaderHistory>{};
+  final _readerProgress =
+      <(String, int), ({ReaderHistory reader, History snapshot})>{};
+
+  ReaderHistory openReaderHistory(History item) {
+    final reader = ReaderHistory._(this, item, ++_readerSequence);
+    _readers.add(reader);
+    return reader;
+  }
+
+  Future<void> _writeReaderProgress(ReaderHistory reader) async {
+    if (!reader._isCurrent || reader._superseded) return;
+    final key = reader._key;
+    for (final older in _readers) {
+      if (older._key == key && older._order < reader._order) {
+        older._superseded = true;
+      }
+    }
+    final snapshot = reader._item.copy();
+    _readerProgress[key] = (reader: reader, snapshot: snapshot);
+    bool isLatest() =>
+        reader._isCurrent &&
+        identical(_readerProgress[key]?.snapshot, snapshot);
+    await addHistory(snapshot, shouldWrite: isLatest);
+    if (isLatest()) _readerProgress.remove(key);
+  }
+
+  void _retireReaders(bool Function(ReaderHistory) matches) {
+    for (final reader in _readers.where(matches).toList()) {
+      reader.release();
+    }
+  }
 
   Future<void> importHistory(History newItem) =>
       _writeHistory(newItem, replaceMetadata: true);
@@ -280,7 +345,9 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     void Function(String databasePath) write, {
     required void Function() onCommitted,
     bool useRollbackJournal = false,
+    Iterable<(String, int)> deletedHistory = const [],
   }) {
+    final deleted = deletedHistory.toSet();
     Future<void> commit() => _enqueueAsyncWrite(() {
       if (!isInitialized) {
         throw StateError('History database is closed');
@@ -295,6 +362,9 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
           _importWithRollbackJournal(() => write(path));
         } else {
           write(path);
+        }
+        if (deleted.isNotEmpty) {
+          _retireReaders((reader) => deleted.contains(reader._key));
         }
         _historyCache.refresh(invalidateRecords: true);
         _operations.publish(onCommitted);
@@ -347,13 +417,16 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     History newItem, {
     required bool replaceMetadata,
     bool restoreSnapshot = false,
+    bool Function()? shouldWrite,
   }) {
     final snapshot = newItem.copy();
     return _enqueueAsyncWrite(() {
+      if (shouldWrite?.call() == false) return () async {};
       if (_database == null) throw StateError('History database is closed');
       final path = _dbPath;
       final generation = _generation;
       return () async {
+        if (shouldWrite?.call() == false) return;
         await _addHistoryAsync(
           path,
           snapshot,
@@ -361,6 +434,10 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
           restoreSnapshot: restoreSnapshot,
         );
         if (isInitialized && generation == _generation) {
+          if (restoreSnapshot) {
+            final key = (snapshot.id, snapshot.type.value);
+            _retireReaders((reader) => reader._key == key);
+          }
           _cachePersistedHistory(snapshot.id, snapshot.type.value);
           notifyListeners();
         }
@@ -404,11 +481,16 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
   }
 
   /// Atomically adds foreground reading time without replacing progress data.
-  Future<void> addReadDuration(History item, Duration duration) {
+  Future<void> addReadDuration(
+    History item,
+    Duration duration, {
+    bool Function()? shouldWrite,
+  }) {
     final durationMs = duration.inMilliseconds;
     if (durationMs <= 0) return Future.value();
     final snapshot = item.copy();
     return _enqueueAsyncWrite(() {
+      if (shouldWrite?.call() == false) return () async {};
       if (!isInitialized) {
         throw PersistenceFailure(
           commitState: PersistenceCommitState.notCommitted,
@@ -419,6 +501,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
       final path = _dbPath;
       final generation = _generation;
       return () async {
+        if (shouldWrite?.call() == false) return;
         PersistenceFailure? committedFailure;
         try {
           await _writeDuration(path, snapshot, durationMs);
@@ -542,7 +625,10 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     }
   });
 
-  Future<void> _delete(void Function(HistoryRepository) mutate) {
+  Future<void> _delete(
+    void Function(HistoryRepository) mutate,
+    bool Function(ReaderHistory) matches,
+  ) {
     return _enqueueAsyncWrite(() {
       if (_database == null) throw StateError('History database is closed');
       final path = _dbPath;
@@ -550,6 +636,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
       return () async {
         await _mutateDatabase(path, mutate);
         if (isInitialized && generation == _generation) {
+          _retireReaders(matches);
           updateCache();
           notifyListeners();
         }
@@ -557,7 +644,8 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     });
   }
 
-  Future<void> clearHistory() => _delete((repository) => repository.clear());
+  Future<void> clearHistory() =>
+      _delete((repository) => repository.clear(), (_) => true);
 
   HistoryRetentionChange createRetentionChange(int days) {
     final generation = _generation;
@@ -587,8 +675,10 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
   }
 
   // Keep the isolate callback outside the edit factory's captured manager scope.
-  Future<void> _clearHistoryBefore(int cutoff) =>
-      _delete((repository) => repository.clearBefore(cutoff));
+  Future<void> _clearHistoryBefore(int cutoff) => _delete(
+    (repository) => repository.clearBefore(cutoff),
+    (reader) => reader._item.time.millisecondsSinceEpoch < cutoff,
+  );
 
   Future<void> clearUnfavoritedHistory({LocalFavoritesManager? manager}) {
     // The user's deletion decision uses the favorite identities at submission.
@@ -600,22 +690,27 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     return _delete(
       (repository) =>
           repository.deleteWhere((id, type) => !favorites.contains((id, type))),
+      (reader) => !favorites.contains(reader._key),
     );
   }
 
   Future<void> remove(String id, ComicType type) {
     final value = type.value;
-    return _delete((repository) => repository.remove(id, value));
+    return _delete(
+      (repository) => repository.remove(id, value),
+      (reader) => reader._key == (id, value),
+    );
   }
 
   Future<void> batchDeleteHistories(List<ComicID> ids) {
-    final captured = ids.map((id) => (id.id, id.type.value)).toList();
+    final captured = ids.map((id) => (id.id, id.type.value)).toSet();
     return _delete(
       (repository) => runSqliteTransaction(repository.db, () {
         for (final (id, type) in captured) {
           repository.remove(id, type);
         }
       }, immediate: true),
+      (reader) => captured.contains(reader._key),
     );
   }
 
@@ -625,6 +720,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
   void updateCache() => _historyCache.refresh();
 
   History? find(String id, ComicType type) =>
+      _readerProgress[(id, type.value)]?.snapshot.copy() ??
       _historyCache.find(id, type.value);
 
   List<History> getAll() => _repository.getAll();
@@ -691,6 +787,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
 
   void close() {
     ++_generation;
+    _retireReaders((_) => true);
     isInitialized = false;
     _initialization = null;
     _historyCache.clear();
@@ -700,6 +797,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
   }
 
   void notifyChanges() {
+    _retireReaders((_) => true);
     _historyCache.refresh(invalidateRecords: true);
     notifyListeners();
   }

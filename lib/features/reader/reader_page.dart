@@ -1039,6 +1039,7 @@ class ReaderState extends State<Reader>
   }
 
   late final ReaderSession _session;
+  late final ReaderHistory _readerHistory;
   SelectionTaskRegistry? _sessionRegistry;
   void Function()? _releaseSessionHost;
   Future<void>? _sessionClosing;
@@ -1068,7 +1069,9 @@ class ReaderState extends State<Reader>
   Future<void> _closeSession() {
     if (_sessionClosing case final closing?) return closing;
     _freezeSession();
-    final closing = _sessionClosing = _session.dispose();
+    final closing = _sessionClosing = _session.dispose().whenComplete(
+      _readerHistory.release,
+    );
     _exitFrame?.removeCloseStartListener(_holdWindowSession);
     _exitFrame?.removeCloseFailureListener(_resumeWindowSession);
     _exitFrame?.removeExitTask(_prepareWindowSession);
@@ -1474,7 +1477,7 @@ class ReaderState extends State<Reader>
     );
     history = widget.history;
     final historyManager = HistoryScope.read(context);
-    final durationHistory = widget.history;
+    _readerHistory = historyManager.openReaderHistory(widget.history);
     _sessionRegistry = context
         .getInheritedWidgetOfExactType<SelectionTasksScope>()
         ?.registry;
@@ -1488,8 +1491,7 @@ class ReaderState extends State<Reader>
     _session = ReaderSession(
       imageWork: imageWork,
       durations: ReadingSessionTracker(
-        onDuration: (duration) =>
-            historyManager.addReadDuration(durationHistory, duration),
+        onDuration: _readerHistory.addDuration,
         onError: (error, stack) => Log.error(
           'Reader',
           'Failed to save reading duration: $error',
@@ -1497,10 +1499,7 @@ class ReaderState extends State<Reader>
         ),
       ),
       progress: ReaderHistoryWriter(
-        write: () async {
-          final item = history;
-          if (item != null) await historyManager.addHistory(item);
-        },
+        write: _readerHistory.writeProgress,
         onError: (error, stack) => Log.error(
           'Reader',
           'Failed to save reading progress: $error',
