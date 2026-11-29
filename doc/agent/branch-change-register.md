@@ -464,3 +464,8 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 - R12／O07 的 `gallery_view.dart` 在命令或拖动初期登记目标后，统一由帧后回调执行邻页窗口，保留 pendingPage 优先、同帧合并、共享任务、压力即时取消和退出清理。诊断关闭时直接返回原动画 Future。
 - `gallery_precache_test.dart` 补验 LTR、RTL 和纵向在接受选页前就启动下一张，以及下一次命令交接共享读图。77 项定向回归、21 项基准脚本测试和定向 Dart 分析通过。
 - 原图第 1–50 页首次显示就绪由 40/49 到两轮 49/49，动画内产帧 P95 约 8.37 ms。原图仅三轮有效，资源结果保留限制。旧 Trace 的 18 次长间隔可定位到原生订阅晚于中间一次 VSync 分发。详见 [首显与对照](../../benchmark/reader/precache-lead.md)和 [VSync 分析](../../benchmark/reader/vsync-dispatch.md)。
+
+### 阅读设置与标签建议（2026-11-29）
+
+- R12／O07：齿轮在已登记的交互暂停下打开原 SideBarRoute。当前模式按字段解析，图片视图限本次同步构建复用设置。通过齿轮首个可见帧、返回重开、调光与事务设置测试维持这些约束。
+- 全局搜索与结果页共用 `appendTagSuggestions`。空尾词跳过词典，特殊候选、词典次序、标签数量及简繁切换由 `tag_suggestions_test.dart` 对照。[测量条件和结果](migration.md#2026-11-29-阅读设置入场与标签建议)

@@ -44,6 +44,46 @@ import 'mobile_search_widgets.dart';
 import 'search_result_page.dart';
 import 'search_shortcuts.dart';
 
+/// Append matches in dictionary order, counting any URL or ID already present.
+void appendTagSuggestions(
+  String input,
+  List<Pair<String, TranslationType>> suggestions, {
+  required int limit,
+}) {
+  final text = input.substring(input.lastIndexOf(' ') + 1);
+  if (text.removeAllBlank.isEmpty || suggestions.length >= limit) return;
+
+  bool matchesLastWord(String key) {
+    final space = key.lastIndexOf(' ');
+    return space >= 0 && key.startsWith(text, space + 1);
+  }
+
+  void find(Map<String, String> map, TranslationType type) {
+    for (var element in map.entries) {
+      if (suggestions.length >= limit) {
+        break;
+      }
+      final key = element.key;
+      if (key.startsWith(text) ||
+          matchesLastWord(key) ||
+          element.value.contains(text)) {
+        suggestions.add(Pair(element.key, type));
+      }
+    }
+  }
+
+  find(TagsTranslation.femaleTags, TranslationType.female);
+  find(TagsTranslation.maleTags, TranslationType.male);
+  find(TagsTranslation.parodyTags, TranslationType.parody);
+  find(TagsTranslation.characterTranslations, TranslationType.character);
+  find(TagsTranslation.otherTags, TranslationType.other);
+  find(TagsTranslation.mixedTags, TranslationType.mixed);
+  find(TagsTranslation.languageTranslations, TranslationType.language);
+  find(TagsTranslation.artistTags, TranslationType.artist);
+  find(TagsTranslation.groupTags, TranslationType.group);
+  find(TagsTranslation.cosplayerTags, TranslationType.cosplayer);
+}
+
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key, this.focusOnArrival = false});
 
@@ -111,9 +151,6 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void findSuggestions() {
-    var text = controller.text.split(" ").last;
-    var suggestions = this.suggestions;
-
     suggestions.clear();
 
     if (canHandleUrl(controller.text)) {
@@ -135,50 +172,16 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
 
-    bool check(String text, String key, String value) {
-      if (text.removeAllBlank == "") {
-        return false;
-      }
-      if (key.length >= text.length && key.substring(0, text.length) == text ||
-          (key.contains(" ") &&
-              key.split(" ").last.length >= text.length &&
-              key.split(" ").last.substring(0, text.length) == text)) {
-        return true;
-      } else if (value.length >= text.length && value.contains(text)) {
-        return true;
-      }
-      return false;
-    }
-
-    void find(Map<String, String> map, TranslationType type) {
-      for (var element in map.entries) {
-        if (suggestions.length > 100) {
-          break;
-        }
-        if (check(text, element.key, element.value)) {
-          suggestions.add(Pair(element.key, type));
-        }
-      }
-    }
-
-    find(TagsTranslation.femaleTags, TranslationType.female);
-    find(TagsTranslation.maleTags, TranslationType.male);
-    find(TagsTranslation.parodyTags, TranslationType.parody);
-    find(TagsTranslation.characterTranslations, TranslationType.character);
-    find(TagsTranslation.otherTags, TranslationType.other);
-    find(TagsTranslation.mixedTags, TranslationType.mixed);
-    find(TagsTranslation.languageTranslations, TranslationType.language);
-    find(TagsTranslation.artistTags, TranslationType.artist);
-    find(TagsTranslation.groupTags, TranslationType.group);
-    find(TagsTranslation.cosplayerTags, TranslationType.cosplayer);
+    appendTagSuggestions(controller.text, suggestions, limit: 101);
     update();
   }
 
   @override
   void initState() {
     findSearchSources();
-    var defaultSearchTarget = GlobalPreferenceStore(appdata.settings)
-        .read(DiscoveryPreferences.defaultSearchTarget);
+    var defaultSearchTarget = GlobalPreferenceStore(
+      appdata.settings,
+    ).read(DiscoveryPreferences.defaultSearchTarget);
     if (defaultSearchTarget == "_aggregated_") {
       aggregatedSearch = true;
     } else if (defaultSearchTarget != null &&
@@ -203,8 +206,9 @@ class _SearchPageState extends State<SearchPage> {
         .map((e) => e.key)
         .toList();
     var settings =
-        GlobalPreferenceStore(appdata.settings)
-            .read(DiscoveryPreferences.searchSources) ??
+        GlobalPreferenceStore(
+          appdata.settings,
+        ).read(DiscoveryPreferences.searchSources) ??
         const <String>[];
     var sources = <String>[];
     for (var source in settings) {
