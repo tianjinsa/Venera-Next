@@ -13,7 +13,6 @@ void main() {
     tester,
   ) async {
     final directory = Directory.systemTemp.createTempSync('home-layout-');
-    final previousPath = App.dataPath;
     final previousSettings = {
       for (final preference in HomePreferences.all)
         preference.key: appdata.settings[preference.key],
@@ -21,7 +20,6 @@ void main() {
     };
     App.dataPath = directory.path;
     addTearDown(() {
-      App.dataPath = previousPath;
       for (final entry in previousSettings.entries) {
         appdata.settings[entry.key] = entry.value;
       }
