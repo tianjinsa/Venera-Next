@@ -33,6 +33,7 @@ class ReaderSidebarBinding {
     double width = 400,
     bool showBarrier = true,
     bool useMobileSheet = false,
+    bool presentBeforeNextFrame = false,
     bool Function()? isRequestCurrent,
   }) {
     bool canShow() => canOpen() && (isRequestCurrent?.call() ?? true);
@@ -159,7 +160,7 @@ class ReaderSidebarBinding {
         }
       }
 
-      if (useMobileSheet) {
+      if (useMobileSheet || presentBeforeNextFrame) {
         // The selection task is already registered. A microtask leaves any
         // synchronous build/navigation lock without imposing an empty frame;
         // Prism itself defers the spring until the sheet has mounted.

@@ -130,10 +130,6 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
     String? description,
     bool allowDefault = false,
   }) {
-    final options = {
-      if (allowDefault) 'default': 'Follow default'.tl,
-      ...readerModeLabels,
-    };
     if (MobileUi.enabledOf(context)) {
       final target = (widget.comicId, widget.sourceKey);
       return SettingChoiceRow(
@@ -147,7 +143,9 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
           value: value,
           placeholder: value,
           options: [
-            for (final option in options.entries)
+            if (allowDefault)
+              MobileChoiceOption('default', 'Follow default'.tl),
+            for (final option in readerModeLabels.entries)
               MobileChoiceOption(option.key, option.value),
           ],
           onChanged: !acceptsSettingsChanges
@@ -164,7 +162,14 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
     }
     return SettingRow(
       title: Text(title),
-      subtitle: Text([options[value] ?? value, ?description].join('\n')),
+      subtitle: Text(
+        [
+          (allowDefault && value == 'default')
+              ? 'Follow default'.tl
+              : readerModeLabel(value),
+          ?description,
+        ].join('\n'),
+      ),
       trailing: const Icon(Icons.expand_more),
       onTap: () => _chooseMode(
         title: title,
@@ -227,8 +232,8 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
     }
 
     final override = settings.comicReaderModeOverride(cid, source);
-    final effective = settings.resolveReaderMode(cid, source);
-    final current = widget.currentMode?.call() ?? effective;
+    final current =
+        widget.currentMode?.call() ?? settings.resolveReaderMode(cid, source);
     final layout = settings.comicLayout(cid, source);
     final detecting = _detecting || (widget.isDetecting?.call() ?? false);
     final layoutLabel = switch (layout) {
@@ -244,7 +249,7 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
           title: 'Reading mode for this comic'.tl,
           value: override ?? 'default',
           description: 'Currently using: @mode'.tlParams({
-            'mode': readerModeLabels[current] ?? current,
+            'mode': readerModeLabel(current),
           }),
           allowDefault: true,
           onSelected: (value) => saveSetting(

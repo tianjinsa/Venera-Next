@@ -872,10 +872,9 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
     final work = widget.imageWork;
     bool isCurrent() =>
         mounted && identical(widget.imageWork, work) && request.isCurrent();
-    setState(() {
-      _brightnessPanelOpen = false;
-    });
-    _openSideBar(
+    if (_brightnessPanelOpen) setState(() => _brightnessPanelOpen = false);
+    _sidebarBinding.show(
+      context,
       ReaderSettingsPanel(
         request: request,
         work: work,
@@ -888,6 +887,8 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
         brightnessPreview: _brightnessPreview,
       ),
       width: 400,
+      presentBeforeNextFrame: true,
+      isRequestCurrent: isCurrent,
     );
   }
 
@@ -940,9 +941,6 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       if (mounted) context.showMessage(message: error.toString());
     },
   );
-
-  void _openSideBar(Widget widget, {double width = 400}) =>
-      _sidebarBinding.show(context, widget, width: width);
 
   bool shouldShowChapterComments() {
     return widget.createChapterComments() != null;

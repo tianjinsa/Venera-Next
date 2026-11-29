@@ -182,6 +182,10 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
         !isEnabledSpecificSettings &&
         appdata.settings.isDeviceSpecificSettingsEnabled();
 
+    final gallery = _usesMode((mode) => mode.startsWith('gallery'));
+    final verticalFlow = _isVerticalFlowMode;
+    final scrollStyle = _value(ReaderPreferences.autoScrollStyle);
+
     return protectSettings(
       SmoothCustomScrollView(
         slivers: [
@@ -190,8 +194,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
           if (AppProfile.current.isTv)
             SwitchSetting.preference(
               title: 'TV low-memory mode'.tl,
-              subtitle: 'Device-only: single page, one-page preloading, 64 MiB image cache and limited image decoding. Long strips and zoom may lose detail. Original files are not changed.'
-                  .tl,
+              subtitle:
+                  'Device-only: single page, one-page preloading, 64 MiB image cache and limited image decoding. Long strips and zoom may lose detail. Original files are not changed.'
+                      .tl,
               preference: TvReaderPolicy.lowMemory,
               onChanged: () => widget.onChanged?.call('readerMode'),
             ).toSliver(),
@@ -314,8 +319,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
             ).toSliver(),
             SwitchSetting.reader(
               title: "E-Ink display refresh".tl,
-              subtitle: "Flash the screen after page changes to reduce ghosting on E-Ink displays. Only applies to Gallery modes."
-                  .tl,
+              subtitle:
+                  "Flash the screen after page changes to reduce ghosting on E-Ink displays. Only applies to Gallery modes."
+                      .tl,
               preference: ReaderPreferences.eInkRefreshEnabled,
               onChanged: () {
                 setState(() {});
@@ -409,7 +415,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                   : null,
               useDeviceSettings: useDeviceSpecificSettings,
             ).toSliver(),
-            if (_value(ReaderPreferences.autoScrollStyle) == 'smooth')
+            if (scrollStyle == 'smooth')
               SliderSetting.reader(
                 title: "Automatic scroll speed".tl,
                 preference: ReaderPreferences.autoScrollSpeed,
@@ -421,7 +427,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                     : null,
                 useDeviceSettings: useDeviceSpecificSettings,
               ).toSliver(),
-            if (_value(ReaderPreferences.autoScrollStyle) == 'stepped') ...[
+            if (scrollStyle == 'stepped') ...[
               SliderSetting.reader(
                 title: "Scroll steps per second".tl,
                 preference: ReaderPreferences.autoScrollFrequency,
@@ -458,8 +464,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
             ).toSliver(),
             SwitchSetting.reader(
               title: 'Skip unavailable images during automatic reading'.tl,
-              subtitle: 'Skip failed images at the normal pace; wait for loading images before continuing.'
-                  .tl,
+              subtitle:
+                  'Skip failed images at the normal pace; wait for loading images before continuing.'
+                      .tl,
               preference: ReaderPreferences.autoReadingSkipUnavailableImages,
               onChanged: () {
                 setState(() {});
@@ -497,10 +504,11 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
                 useDeviceSettings: useDeviceSpecificSettings,
               ).toSliver(),
             SliverAnimatedVisibility(
-              visible: _usesMode((mode) => mode.startsWith('gallery')),
+              visible: gallery,
               child: SliderSetting.reader(
-                title: "The number of pic in screen for landscape (Only Gallery Mode)"
-                    .tl,
+                title:
+                    "The number of pic in screen for landscape (Only Gallery Mode)"
+                        .tl,
                 preference: ReaderPreferences.readerScreenPicNumberForLandscape,
                 onChanged: () {
                   setState(() {});
@@ -514,10 +522,11 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               ),
             ),
             SliverAnimatedVisibility(
-              visible: _usesMode((mode) => mode.startsWith('gallery')),
+              visible: gallery,
               child: SliderSetting.reader(
-                title: "The number of pic in screen for portrait (Only Gallery Mode)"
-                    .tl,
+                title:
+                    "The number of pic in screen for portrait (Only Gallery Mode)"
+                        .tl,
                 preference: ReaderPreferences.readerScreenPicNumberForPortrait,
                 onChanged: () {
                   widget.onChanged?.call("readerScreenPicNumberForPortrait");
@@ -531,7 +540,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
             ),
             SliverAnimatedVisibility(
               visible:
-                  _usesMode((mode) => mode.startsWith('gallery')) &&
+                  gallery &&
                   (_value(ReaderPreferences.readerScreenPicNumberForLandscape) >
                           1 ||
                       _value(
@@ -634,7 +643,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               useDeviceSettings: useDeviceSpecificSettings,
             ).toSliver(),
             SliverAnimatedVisibility(
-              visible: _isVerticalFlowMode,
+              visible: verticalFlow,
               child: SliderSetting.reader(
                 title: 'Shrink strip comics (margin per side)'.tl,
                 preference: ReaderPreferences.readerSideMargin,
@@ -648,11 +657,12 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               ),
             ),
             SliverAnimatedVisibility(
-              visible: _isVerticalFlowMode,
+              visible: verticalFlow,
               child: SwitchSetting.reader(
                 title: 'Crop white side borders'.tl,
-                subtitle: 'Only changes Continuous and Waterfall display. Original images are kept.'
-                    .tl,
+                subtitle:
+                    'Only changes Continuous and Waterfall display. Original images are kept.'
+                        .tl,
                 preference: ReaderPreferences.cropWhiteBorders,
                 onChanged: () => widget.onChanged?.call('cropWhiteBorders'),
                 comicId: isEnabledSpecificSettings ? widget.comicId : null,
@@ -663,11 +673,12 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               ),
             ),
             SliverAnimatedVisibility(
-              visible: _isVerticalFlowMode,
+              visible: verticalFlow,
               child: SwitchSetting.reader(
                 title: 'Split dual pages'.tl,
-                subtitle: 'Only applies to Continuous and Waterfall (Top to Bottom) modes'
-                    .tl,
+                subtitle:
+                    'Only applies to Continuous and Waterfall (Top to Bottom) modes'
+                        .tl,
                 preference: ReaderPreferences.splitDualPage,
                 onChanged: () {
                   setState(() {});
@@ -682,12 +693,13 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
             ),
             SliverAnimatedVisibility(
               visible:
-                  _isVerticalFlowMode &&
+                  verticalFlow &&
                   _value(ReaderPreferences.splitDualPage) == true,
               child: SwitchSetting.reader(
                 title: 'Swap split dual page order'.tl,
-                subtitle: 'Turn this on when the split page order does not match the reading direction'
-                    .tl,
+                subtitle:
+                    'Turn this on when the split page order does not match the reading direction'
+                        .tl,
                 preference: ReaderPreferences.splitDualPageInvert,
                 onChanged: () {
                   widget.onChanged?.call('splitDualPageInvert');
@@ -750,8 +762,9 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               onChanged: () {
                 widget.onChanged?.call("quickCollectImage");
               },
-              help: "On the image browsing page, you can quickly collect images by sliding horizontally or vertically according to your reading mode"
-                  .tl,
+              help:
+                  "On the image browsing page, you can quickly collect images by sliding horizontally or vertically according to your reading mode"
+                      .tl,
               comicId: isEnabledSpecificSettings ? widget.comicId : null,
               comicSource: isEnabledSpecificSettings
                   ? widget.comicSource
@@ -840,8 +853,9 @@ class __CustomImageProcessingState
   @override
   void initState() {
     super.initState();
-    current = GlobalPreferenceStore(appdata.settings)
-        .read(ImageProcessingPreferences.script);
+    current = GlobalPreferenceStore(
+      appdata.settings,
+    ).read(ImageProcessingPreferences.script);
   }
 
   void _saveCode(String value) {
@@ -850,8 +864,9 @@ class __CustomImageProcessingState
     saveSetting(
       ImageProcessingPreferences.script.key,
       () => appdata.updateSettings((draft) {
-        GlobalPreferenceStore(draft)
-            .write(ImageProcessingPreferences.script, value);
+        GlobalPreferenceStore(
+          draft,
+        ).write(ImageProcessingPreferences.script, value);
       }),
     );
   }

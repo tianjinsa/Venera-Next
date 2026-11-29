@@ -2301,6 +2301,94 @@ void main() {
     }
   });
 
+  for (final mobile in [false, true]) {
+    testWidgets(
+      'gear shows populated settings on entry and reopen mobile=$mobile',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = mobile
+            ? const Size(390, 800)
+            : const Size(800, 600);
+        addTearDown(tester.view.reset);
+        final fixture = await _ReaderFixture.create(tester);
+        try {
+          appdata.settings['readerBrightnessEnabled'] = true;
+          final observer = _GearObserver();
+          await fixture.mount(
+            tester,
+            pushed: false,
+            withWindow: false,
+            observer: observer,
+            mobile: mobile,
+          );
+          final reader = fixture.readerKey.currentState!;
+          final shell = reader.scaffoldKey.currentState!;
+          shell.openOrClose();
+          await tester.pumpAndSettle();
+          for (var opening = 0; opening < 2; opening++) {
+            final expanded = !mobile && opening == 1;
+            if (expanded) {
+              await tester.tap(find.byTooltip('Adjust picture'));
+              await tester.pumpAndSettle();
+              expect(
+                find.byType(ReaderBrightnessControl).hitTestable(),
+                findsWidgets,
+              );
+            }
+            var shellBuilds = 0, formBuilds = 0;
+            debugOnRebuildDirtyWidget = (element, _) {
+              if (element.widget is ReaderScaffold) shellBuilds++;
+              if (element.widget is ReaderSettings) formBuilds++;
+            };
+            observer.pushed = false;
+            await tester.tap(find.byIcon(Icons.settings));
+            await tester.idle();
+            int? pushed = observer.pushed ? 0 : null;
+            int? visible, titleVisible;
+            final title = find.text('Reading mode for this comic');
+            for (var tick = 1; tick <= 40; tick++) {
+              await tester.pump(const Duration(milliseconds: 8));
+              if (observer.pushed) pushed ??= tick;
+              final viewport =
+                  Offset.zero & tester.getSize(find.byType(Navigator).first);
+              final panel = find.byType(ReaderSettingsPanel);
+              if (visible == null &&
+                  panel.evaluate().isNotEmpty &&
+                  tester.getRect(panel).overlaps(viewport)) {
+                visible = tick;
+                expect(title, findsOneWidget);
+              }
+              if (titleVisible == null &&
+                  title.evaluate().isNotEmpty &&
+                  tester.getRect(title).overlaps(viewport)) {
+                titleVisible = tick;
+              }
+            }
+            debugOnRebuildDirtyWidget = null;
+            debugPrint(
+              'gear mobile=$mobile expanded=$expanded push=$pushed visible=$visible title=$titleVisible shell=$shellBuilds form=$formBuilds',
+            );
+            expect(pushed, 0);
+            expect(visible, lessThanOrEqualTo(mobile ? 2 : 15));
+            expect(titleVisible, isNotNull);
+            expect(shellBuilds, 1);
+            expect(formBuilds, 1);
+            expect(title, findsOneWidget);
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            expect(find.byType(ReaderSettingsPanel), findsNothing);
+            expect(
+              find.byType(ReaderBrightnessControl).hitTestable(),
+              findsNothing,
+            );
+          }
+        } finally {
+          debugOnRebuildDirtyWidget = null;
+          await fixture.dispose(tester);
+        }
+      },
+    );
+  }
   testWidgets('settings panel applies mode to its original reader', (
     tester,
   ) async {
@@ -5538,6 +5626,14 @@ Future<ApplicationHost> _readerHost(void Function() close) async {
   );
 }
 
+class _GearObserver extends NavigatorObserver {
+  bool pushed = false;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    pushed = true;
+  }
+}
+
 class _ReaderFixture {
   _ReaderFixture()
     : previousSettings = Map<String, dynamic>.from(
@@ -5642,6 +5738,7 @@ class _ReaderFixture {
     bool expectContent = true,
     bool withWindow = true,
     bool useAppPageRoute = false,
+    NavigatorObserver? observer,
     SelectionTaskRegistry? registry,
     ValueNotifier<SelectionTaskRegistry>? registries,
     WindowFinalizer? finalize,
@@ -5691,6 +5788,7 @@ class _ReaderFixture {
                 : 'WindowOwnerQA',
           ),
           navigatorKey: appNavigation.rootNavigatorKey,
+          navigatorObservers: [if (observer != null) observer],
           builder: (context, child) {
             Widget content = ReaderPlatformEffectsScope(
               child: OverlayWidget(child!),
