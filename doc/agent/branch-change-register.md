@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-11-30 [上游 v1.18.6 选择性同步、分支保留项和验证记录](upstream-v1.18.6-sync.md)。保留 A01–A16、O01–O10、R00–R12、C01–C06 和 M01–M02 的分支约束。
+
 - 工作分支：`codex/agent-center-tab`；`main` 仅用于 fork 同步，开发改动不提交或合入 `main`。
 - Next 迁移基线：`5eccbc7fa3361c2385d670ba9c54161bcb3cf95b`。
 - Prime 参考：`2e287566c6fad11b0085bbdf4a528e507021ec61`，只迁移行为，沿用 Next 架构、类型化设置、存储与退出队列。
