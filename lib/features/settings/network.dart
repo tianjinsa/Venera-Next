@@ -50,8 +50,9 @@ class _NetworkSettingsState extends State<NetworkSettings> {
           ).toSliver(),
           SwitchSetting.preference(
             title: 'Continue past unavailable images by default'.tl,
-            subtitle: 'Applies only to new image download tasks. Existing tasks keep their own setting.'
-                .tl,
+            subtitle:
+                'Applies only to new image download tasks. Existing tasks keep their own setting.'
+                    .tl,
             preference: NetworkPreferences.skipUnavailableDownloadImages,
           ).toSliver(),
         ]),
@@ -102,7 +103,7 @@ class _ProxySettingViewState extends SettingsSaveState<_ProxySettingView> {
       PopUpWidgetScaffold(
         title: "Proxy".tl,
         onBack: leaveSettings,
-        tailing: [settingsSaveStatus],
+        tailing: [?settingsSaveError],
         body: SingleChildScrollView(
           child: MobileUi.enabledOf(context)
               ? Column(
@@ -267,8 +268,9 @@ class __DNSOverridesState extends SettingsSaveState<_DNSOverrides> {
     final engine = JsEngine();
     saveSetting('dnsOverrides', () async {
       await appdata.updateSettings((draft) {
-        GlobalPreferenceStore(draft)
-            .write(NetworkPreferences.dnsOverrides, map);
+        GlobalPreferenceStore(
+          draft,
+        ).write(NetworkPreferences.dnsOverrides, map);
       });
       engine.resetDio();
     });
@@ -301,7 +303,7 @@ class __DNSOverridesState extends SettingsSaveState<_DNSOverrides> {
       PopUpWidgetScaffold(
         title: "DNS Overrides".tl,
         onBack: leaveSettings,
-        tailing: [settingsSaveStatus],
+        tailing: [?settingsSaveError],
         body: SingleChildScrollView(
           child: Column(
             children: [

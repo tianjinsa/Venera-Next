@@ -280,6 +280,15 @@ abstract class SettingsSaveState<W extends StatefulWidget> extends State<W> {
     }
   }
 
+  Widget? get settingsSaveError => hasSettingsSaveError
+      ? TextButton(
+          onPressed: acceptsSettingsChanges && _canRetry
+              ? retrySettingsSave
+              : null,
+          child: Text('Retry'.tl),
+        )
+      : null;
+
   Widget get settingsSaveStatus => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -294,13 +303,7 @@ abstract class SettingsSaveState<W extends StatefulWidget> extends State<W> {
             ),
           ),
         ),
-      if (hasSettingsSaveError)
-        TextButton(
-          onPressed: acceptsSettingsChanges && _canRetry
-              ? retrySettingsSave
-              : null,
-          child: Text('Retry'.tl),
-        ),
+      ?settingsSaveError,
     ],
   );
 

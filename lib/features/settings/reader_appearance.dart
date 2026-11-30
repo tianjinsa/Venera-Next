@@ -206,11 +206,8 @@ class _PictureColorSettingState
           showValueLabel: widget.showValueLabel,
           commit: _commit,
         ),
-        if (hasSettingsSaveError)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: settingsSaveStatus,
-          ),
+        if (settingsSaveError case final retry?)
+          Align(alignment: AlignmentDirectional.centerEnd, child: retry),
       ],
     ),
   );

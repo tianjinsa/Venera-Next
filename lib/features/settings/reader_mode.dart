@@ -200,7 +200,7 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
     if (cid == null || source == null) {
       return Column(
         children: [
-          settingsSaveStatus,
+          ?settingsSaveError,
           ...settingGroup(context, [
             SettingSwitchRow(
               title: Text('Choose reading mode automatically'.tl),
@@ -244,7 +244,7 @@ class _ReaderModeSettingsState extends SettingsSaveState<ReaderModeSettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        settingsSaveStatus,
+        ?settingsSaveError,
         _modeField(
           title: 'Reading mode for this comic'.tl,
           value: override ?? 'default',

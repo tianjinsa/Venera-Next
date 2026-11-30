@@ -193,7 +193,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
       SmoothCustomScrollView(
         slivers: [
           SliverAppbar(title: Text("Reading".tl)),
-          settingsSaveStatus.toSliver(),
+          ?settingsSaveError?.toSliver(),
           if (comicId == null) const ReaderImageSaveSetting().toSliver(),
           if (AppProfile.current.isTv)
             SwitchSetting.preference(
@@ -891,7 +891,7 @@ class __CustomImageProcessingState
         appBar: Appbar(
           title: Text("Custom Image Processing".tl),
           actions: [
-            settingsSaveStatus,
+            ?settingsSaveError,
             TextButton(
               onPressed: () {
                 if (!acceptsSettingsChanges) return;

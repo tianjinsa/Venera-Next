@@ -147,7 +147,7 @@ class _ReaderBrightnessSettingState
 
               previewBrightness: _draftBrightness,
               commitBrightness: _commitBrightness,
-              status: hasSettingsSaveError ? settingsSaveStatus : null,
+              status: settingsSaveError,
               additionalSettings: ReaderAppearanceSettings(
                 comicId: widget.comicId,
                 sourceKey: widget.sourceKey,
@@ -169,7 +169,7 @@ class _ReaderBrightnessSettingState
                   commitBrightness: _commitBrightness,
                   key: ValueKey((widget.comicId, widget.sourceKey)),
                 ),
-                if (hasSettingsSaveError) settingsSaveStatus,
+                ?settingsSaveError,
               ],
             ),
     );

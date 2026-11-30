@@ -152,13 +152,14 @@ class _AuthorBlockingSettingsState
 
   @override
   Widget build(BuildContext context) {
-    final authors = GlobalPreferenceStore(appdata.settings)
-        .read(KeywordPreferences.authors);
+    final authors = GlobalPreferenceStore(
+      appdata.settings,
+    ).read(KeywordPreferences.authors);
     return protectSettings(
       PopUpWidgetScaffold(
         title: 'Author blocking'.tl,
         onBack: leaveSettings,
-        tailing: [settingsSaveStatus],
+        tailing: [?settingsSaveError],
         body: ListView(
           children: [
             Padding(

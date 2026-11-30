@@ -25,11 +25,6 @@ import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
-const _savingIndicator = SizedBox.square(
-  dimension: 10,
-  child: CircularProgressIndicator(strokeWidth: 2),
-);
-
 /// Own the actual save until it finishes, including during forced unmount.
 /// Each edit joins appdata's queue immediately; a later successful snapshot
 /// includes earlier edits and can repair an earlier persistence failure.
@@ -72,7 +67,6 @@ abstract class _SettingState<W extends StatefulWidget, T>
     super.dispose();
   }
 
-  bool get saving => savingSettings;
   T? get currentValue =>
       _preview != null && _previewField?.matches(field) == true
       ? _preview!
@@ -101,34 +95,16 @@ abstract class _SettingState<W extends StatefulWidget, T>
     if (mounted) setState(() {});
   }
 
-  Widget withSaveStatus(Widget child) => protectSettings(
+  Widget withSaveError(Widget child) => protectSettings(
     Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         child,
-        if (hasSettingsSaveError)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: settingsSaveStatus,
-          ),
+        if (settingsSaveError case final retry?)
+          Align(alignment: AlignmentDirectional.centerEnd, child: retry),
       ],
     ),
-  );
-
-  // Keep the control's Element and layout while persistence is pending.
-  // Replacing it with a spinner interrupts gestures and changes text wrapping.
-  Widget pendingControl(Widget child) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      child,
-      if (saving)
-        const Positioned(
-          right: 0,
-          bottom: 0,
-          child: IgnorePointer(child: _savingIndicator),
-        ),
-    ],
   );
 }
 
@@ -216,19 +192,17 @@ class _SwitchSettingState extends _SettingState<SwitchSetting, bool> {
   @override
   Widget build(BuildContext context) {
     final value = currentValue;
-    return withSaveStatus(
+    return withSaveError(
       SettingRow(
         onTap: MobileUi.enabledOf(context) && acceptsSettingsChanges
             ? () => change(!value!)
             : null,
         title: Text(widget.title),
         subtitle: widget.subtitle == null ? null : Text(widget.subtitle!),
-        trailing: pendingControl(
-          SettingInlineSwitch(
-            label: widget.title,
-            value: value!,
-            onChanged: change,
-          ),
+        trailing: SettingInlineSwitch(
+          label: widget.title,
+          value: value!,
+          onChanged: change,
         ),
       ),
     );
@@ -422,7 +396,7 @@ class _DoubleLineSelectSettingsState
   Widget build(BuildContext context) {
     final target = field;
     final value = currentValue;
-    return withSaveStatus(
+    return withSaveError(
       SettingRow(
         title: Row(
           children: [
@@ -438,9 +412,9 @@ class _DoubleLineSelectSettingsState
                     builder: (context) {
                       return ContentDialog(
                         title: "Help".tl,
-                        content: Text(widget.help!)
-                            .paddingHorizontal(16)
-                            .fixWidth(double.infinity),
+                        content: Text(
+                          widget.help!,
+                        ).paddingHorizontal(16).fixWidth(double.infinity),
                         actions: [
                           Button.filled(
                             onPressed: context.pop,
@@ -465,7 +439,7 @@ class _DoubleLineSelectSettingsState
             }) ??
             Text(widget.optionTranslation[value] ?? "None"),
         trailing: widget.selectorBuilder == null
-            ? pendingControl(const Icon(Icons.arrow_drop_down))
+            ? const Icon(Icons.arrow_drop_down)
             : null,
         onTap: widget.selectorBuilder != null
             ? null
@@ -590,9 +564,9 @@ class _EndSelectorSelectSettingState
                 builder: (context) {
                   return ContentDialog(
                     title: "Help".tl,
-                    content: Text(widget.help!)
-                        .paddingHorizontal(16)
-                        .fixWidth(double.infinity),
+                    content: Text(
+                      widget.help!,
+                    ).paddingHorizontal(16).fixWidth(double.infinity),
                     actions: [
                       Button.filled(
                         onPressed: context.pop,
@@ -606,45 +580,44 @@ class _EndSelectorSelectSettingState
           ),
       ],
     );
-    final choice = pendingControl(
-      widget.selectorBuilder?.call(context, value, (selected) {
-            if (mounted &&
-                target.matches(field) &&
-                (selected == null ||
-                    widget.optionTranslation.containsKey(selected))) {
-              unawaited(change(selected));
-            }
-          }) ??
-          (mobile
-              ? MobileChoice<String>(
-                  key: ValueKey((
-                    target.key,
-                    target.comicId,
-                    target.sourceKey,
-                    target.scope,
-                    target.preference,
-                  )),
-                  setting: true,
-                  label: widget.title,
-                  value: value,
-                  options: [
-                    for (final entry in options.entries)
-                      MobileChoiceOption(entry.key, entry.value),
-                  ],
-                  onChanged: acceptsSettingsChanges ? select : null,
-                )
-              : Select(
-                  current: options[value],
-                  values: options.values.toList(),
-                  minWidth: 64,
-                  onTap: (index) {
-                    if (index >= 0 && index < options.length) {
-                      select(options.keys.elementAt(index));
-                    }
-                  },
+    final choice =
+        widget.selectorBuilder?.call(context, value, (selected) {
+          if (mounted &&
+              target.matches(field) &&
+              (selected == null ||
+                  widget.optionTranslation.containsKey(selected))) {
+            unawaited(change(selected));
+          }
+        }) ??
+        (mobile
+            ? MobileChoice<String>(
+                key: ValueKey((
+                  target.key,
+                  target.comicId,
+                  target.sourceKey,
+                  target.scope,
+                  target.preference,
                 )),
-    );
-    return withSaveStatus(
+                setting: true,
+                label: widget.title,
+                value: value,
+                options: [
+                  for (final entry in options.entries)
+                    MobileChoiceOption(entry.key, entry.value),
+                ],
+                onChanged: acceptsSettingsChanges ? select : null,
+              )
+            : Select(
+                current: options[value],
+                values: options.values.toList(),
+                minWidth: 64,
+                onTap: (index) {
+                  if (index >= 0 && index < options.length) {
+                    select(options.keys.elementAt(index));
+                  }
+                },
+              ));
+    return withSaveError(
       mobile
           ? SettingChoiceRow(
               title: title,
@@ -755,7 +728,7 @@ class _SliderSettingState extends _SettingState<SliderSetting, num> {
   @override
   Widget build(BuildContext context) {
     final value = currentValue!.toDouble();
-    return withSaveStatus(
+    return withSaveError(
       SettingRow(
         title: Text(widget.title, softWrap: true, maxLines: 2),
         trailing: Text(
@@ -900,7 +873,7 @@ class _MultiPagesFilterState
         title: widget.title,
         onBack: leaveSettings,
         tailing: [
-          settingsSaveStatus,
+          ?settingsSaveError,
           if (keys.length < widget.pages.length)
             TextButton.icon(
               label: Text("Add".tl),

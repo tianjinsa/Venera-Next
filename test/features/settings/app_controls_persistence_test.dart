@@ -248,6 +248,8 @@ void main() {
       _toggle(tester, true);
       await tester.pump();
       expect(appdata.settings['authorizationRequired'], isFalse);
+      expect(owner.savingSettings, isTrue);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       update(() => showing = false);
       await tester.pump();
       (tester.state(find.byType(WindowFrame)) as WindowListener)

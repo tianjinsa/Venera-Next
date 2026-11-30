@@ -162,7 +162,7 @@ class _WindowHotkeySettingState extends _HotkeySaveState<WindowHotkeySetting> {
               ),
             ),
             errorLabel(errorText ?? controller.error?.message.tl),
-            if (savingSettings || hasSettingsSaveError) settingsSaveStatus,
+            ?settingsSaveError,
           ],
         ),
       );

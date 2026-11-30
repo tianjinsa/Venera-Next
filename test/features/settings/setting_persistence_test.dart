@@ -83,8 +83,9 @@ void main() {
       MaterialApp(
         localizationsDelegates: const [MobileUiLocalizations.delegate],
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(2)),
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(2)),
           child: MobileUiTheme(glass: 'off', child: child!),
         ),
         home: Scaffold(
@@ -170,15 +171,12 @@ void main() {
     (tester) async {
       final root = _prepare();
       var callbacks = 0;
-      await tester.pumpWidget(
-        _host(
-          SwitchSetting.reader(
-            title: 'Page number',
-            preference: ReaderPreferences.showPageNumberInReader,
-            onChanged: () => callbacks++,
-          ),
-        ),
+      final setting = SwitchSetting.reader(
+        title: 'Page number',
+        preference: ReaderPreferences.showPageNumberInReader,
+        onChanged: () => callbacks++,
       );
+      await tester.pumpWidget(_host(setting));
       final release = Completer<void>();
       final exclusive = AppDataOperations.instance.run(() => release.future);
       final originalSwitch = tester.element(find.byType(Switch));
@@ -190,7 +188,9 @@ void main() {
       expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
       expect(appdata.settings['showPageNumberInReader'], isTrue);
       expect(callbacks, 0);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tester.pumpAndSettle();
+      expect(callbacks, 0);
       release.complete();
       await _flush(tester, Future.wait([exclusive, appdata.saveData(false)]));
       expect(callbacks, 1);
@@ -201,6 +201,9 @@ void main() {
         isFalse,
       );
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_host(setting));
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -254,6 +257,7 @@ void main() {
       await tester.pump();
       expect(tester.widget<Slider>(find.byType(Slider)).value, 20);
       expect(appdata.settings['readerSideMargin'], 0);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       updateHost(() => showing = false);
       await tester.pump();
       (tester.state(find.byType(WindowFrame)) as WindowListener)
@@ -359,26 +363,24 @@ void main() {
     );
     await tester.tap(find.byType(Switch));
     await tester.pump();
-    for (
-      var i = 0;
-      i < 500 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
-      i++
-    ) {
+    for (var i = 0; i < 500 && find.text('Retry').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump();
     }
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
     expect(callbacks, 0);
     expect(find.textContaining('appdata.json'), findsWidgets);
     expect(tester.takeException(), isNull);
     blockedFile.deleteSync();
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.text('Retry'));
     await tester.pump();
     await _flush(tester, appdata.saveData(false));
     expect(callbacks, 1);
     expect(File('${root.path}/appdata.json').existsSync(), isTrue);
+    expect(find.text('Retry'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -180,7 +180,7 @@ class _KeywordBlockingSettingsState
                 .tl,
         onBack: leaveSettings,
         tailing: [
-          settingsSaveStatus,
+          ?settingsSaveError,
           TextButton.icon(
             onPressed: _add,
             icon: const Icon(Icons.add),
