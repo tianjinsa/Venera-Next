@@ -12,13 +12,17 @@ void main() {
   testWidgets('mobile home layout saves order and visibility independently', (
     tester,
   ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(375, 812);
+    addTearDown(tester.view.reset);
     final directory = Directory.systemTemp.createTempSync('home-layout-');
     final previousSettings = {
       for (final preference in HomePreferences.all)
         preference.key: appdata.settings[preference.key],
       'language': appdata.settings['language'],
     };
-    App.dataPath = directory.path;
+    App.dataPath = App.cachePath = directory.path;
     addTearDown(() {
       for (final entry in previousSettings.entries) {
         appdata.settings[entry.key] = entry.value;
@@ -37,9 +41,10 @@ void main() {
 
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
-      MobileUiTheme(
-        glass: 'off',
-        child: MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      MaterialApp(
+        navigatorKey: navigator,
+        builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+        home: const Scaffold(),
       ),
     );
     navigator.currentState!.push<void>(

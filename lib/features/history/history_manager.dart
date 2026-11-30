@@ -204,7 +204,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     }
   }
 
-  static Future<void> _addHistoryAsync(
+  static Future<bool> _addHistoryAsync(
     String dbPath,
     History newItem,
     bool replaceMetadata, {
@@ -216,11 +216,13 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
         final repository = HistoryRepository(db);
         if (restoreSnapshot) {
           repository.restoreHistory(newItem);
+          return db.updatedRows != 0;
         } else if (replaceMetadata) {
           repository.importHistory(newItem);
         } else {
           repository.writeProgress(newItem);
         }
+        return true;
       } finally {
         db.dispose();
       }
@@ -427,14 +429,14 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
       final generation = _generation;
       return () async {
         if (shouldWrite?.call() == false) return;
-        await _addHistoryAsync(
+        final applied = await _addHistoryAsync(
           path,
           snapshot,
           replaceMetadata,
           restoreSnapshot: restoreSnapshot,
         );
         if (isInitialized && generation == _generation) {
-          if (restoreSnapshot) {
+          if (restoreSnapshot && applied) {
             final key = (snapshot.id, snapshot.type.value);
             _retireReaders((reader) => reader._key == key);
           }

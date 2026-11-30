@@ -159,7 +159,7 @@ void main() {
         () => !appNavigation.rootNavigatorKey.currentState!.canPop(),
       );
       await exit;
-      await tester.pumpAndSettle();
+      await _pumpUntil(tester, () => find.byType(Reader).evaluate().isEmpty);
       expect(find.byType(SimpleComicTile), findsOneWidget);
       expect(fixture.notifications, 1);
       expect(tester.takeException(), isNull);
