@@ -261,8 +261,7 @@ class _HomeLayoutPageState extends SettingsSaveState<HomeLayoutPage> {
                             padding: listPadding,
                             header: header,
                             itemCount: _draft.order.length,
-                            onReorder: (from, to) =>
-                                _move(from, to > from ? to - 1 : to),
+                            onReorderItem: _move,
                             itemBuilder: (_, index) =>
                                 _buildRow(index, isTv: false),
                           ),
