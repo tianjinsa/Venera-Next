@@ -162,7 +162,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
         ? splitTerms(OpenCC.traditionalToSimplified(query))
         : null;
     final caseSensitive = _uppercaseSearch.hasMatch(query);
-    final translateTags = appLocale.languageCode != 'en';
+    final translateTags = appLocale.languageCode == 'zh';
     String fold(String text) => caseSensitive ? text : text.toLowerCase();
 
     bool matchesTag(String term, String tag) {

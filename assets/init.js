@@ -1520,7 +1520,7 @@ let APP = {
 
     /**
      * Get current app locale
-     * @returns {string} - The app locale, in the format of [languageCode]_[countryCode]
+     * @returns {string} - The app locale, such as "zh_CN", "en_US", "de_DE", or "ja_JP".
      */
     get locale() {
         return sendMessage({
