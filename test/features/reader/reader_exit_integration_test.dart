@@ -2351,7 +2351,7 @@ void main() {
   });
 
   testWidgets(
-    'phone chrome samples the settled artwork and its settings route owns its glass',
+    'phone chrome and gear settings sample glass only while stationary',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 800);
@@ -2372,7 +2372,7 @@ void main() {
         shell.openOrClose();
         await tester.pumpAndSettle();
         final gear = find.byIcon(Icons.settings);
-        bool chromeGlass() => prism.LiquidGlassScope.of(tester.element(gear));
+        bool chromeGlass() => _hasGlass(tester.element(gear));
         expect(chromeGlass(), isTrue);
         final gallery = find.byType(ReaderGalleryView);
         final viewport = tester.element(gallery);
@@ -2423,17 +2423,60 @@ void main() {
         );
         await press.up();
         await tester.pump();
-        await settleTurn();
         final panel = find.byType(ReaderSettingsPanel);
+        final form = find.descendant(
+          of: panel,
+          matching: find.byType(ReaderSettings),
+        );
+        final back = find.descendant(
+          of: panel,
+          matching: find.byTooltip('Back'),
+        );
         expect(panel, findsOneWidget);
-        expect(prism.LiquidGlassScope.of(tester.element(panel)), isTrue);
+        final formElement = tester.element(form);
+        bool settingsGlass() => _hasGlass(tester.element(form));
+        final route = ModalRoute.of(formElement)!;
+        expect(route.transitionDuration, const Duration(milliseconds: 300));
+        expect(settingsGlass(), isFalse);
         expect(chromeGlass(), isFalse);
-        await tester.binding.handlePopRoute();
+        await tester.pump(const Duration(milliseconds: 8));
+        await tester.pump(const Duration(milliseconds: 245));
+        expect(route.animation!.isCompleted, isFalse);
+        expect(settingsGlass(), isFalse);
+        final movingCapture = prism.LiquidGlassHost.debugLastCapture!;
+        expect(movingCapture.snapshots, 0);
+        expect(movingCapture.panes, isEmpty);
+
+        expect(back.hitTestable(), findsOneWidget);
+        final backPress = await tester.startGesture(tester.getCenter(back));
+        await tester.pump(const Duration(milliseconds: 70));
+        expect(route.animation!.isCompleted, isTrue);
+        expect(tester.element(form), same(formElement));
+        expect(settingsGlass(), isFalse);
+        expect(chromeGlass(), isFalse);
+
+        // A press starting before the glass returns still dismisses the route.
+        await backPress.up();
+        await tester.idle();
         await tester.pump(const Duration(milliseconds: 8));
         expect(panel, findsOneWidget);
+        expect(route.animation!.status, AnimationStatus.reverse);
+        expect(settingsGlass(), isFalse);
         expect(chromeGlass(), isFalse);
         await tester.pumpAndSettle();
         expect(panel, findsNothing);
+        expect(chromeGlass(), isTrue);
+        await settleTurn();
+
+        final page = reader.page;
+        volume.send(2);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 8));
+        expect(chromeGlass(), isFalse);
+        await settleTurn();
+        expect(reader.page, page + 1);
+        expect(shell.isOpen, isTrue);
+        expect(tester.element(gallery), same(viewport));
         expect(chromeGlass(), isTrue);
         expect(tester.takeException(), isNull);
       } finally {
@@ -2486,24 +2529,36 @@ void main() {
             await tester.idle();
             int? pushed = observer.pushed ? 0 : null;
             int? visible, titleVisible;
+            Rect? movingBack;
             final title = find.text('Reading mode for this comic');
+            final panel = find.byType(ReaderSettingsPanel);
+            final back = find.descendant(
+              of: panel,
+              matching: find.byTooltip('Back'),
+            );
+            Rect backInPanel() =>
+                tester.getRect(back).shift(-tester.getTopLeft(panel));
             for (var tick = 1; tick <= 40; tick++) {
               await tester.pump(const Duration(milliseconds: 8));
               if (observer.pushed) pushed ??= tick;
               final viewport =
                   Offset.zero & tester.getSize(find.byType(Navigator).first);
-              final panel = find.byType(ReaderSettingsPanel);
               if (visible == null &&
                   panel.evaluate().isNotEmpty &&
                   tester.getRect(panel).overlaps(viewport)) {
                 visible = tick;
                 expect(title, findsOneWidget);
+                expect(
+                  _hasGlass(tester.element(find.byType(ReaderSettings))),
+                  isFalse,
+                );
               }
               if (titleVisible == null &&
                   title.evaluate().isNotEmpty &&
                   tester.getRect(title).overlaps(viewport)) {
                 titleVisible = tick;
               }
+              if (mobile && tick == 31) movingBack = backInPanel();
             }
             debugOnRebuildDirtyWidget = null;
             debugPrint(
@@ -2515,6 +2570,17 @@ void main() {
             expect(shellBuilds, 1);
             expect(formBuilds, 1);
             expect(title, findsOneWidget);
+            expect(
+              _hasGlass(tester.element(find.byType(ReaderSettings))),
+              mobile,
+            );
+            if (movingBack != null) {
+              expect(
+                backInPanel().topLeft,
+                offsetMoreOrLessEquals(movingBack.topLeft),
+              );
+              expect(backInPanel().size, movingBack.size);
+            }
             if (opening == 0) {
               final form = find.byType(ReaderSettingsPanel);
               final dimmer = find.descendant(
@@ -5637,6 +5703,10 @@ void _commitDimmer(WidgetTester tester, int value, {bool last = false}) {
   slider.onChanged!(value.toDouble());
   slider.onChangeEnd!(value.toDouble());
 }
+
+bool _hasGlass(Element element) =>
+    element.getInheritedWidgetOfExactType<prism.LiquidGlassScope>()?.enabled ??
+    false;
 
 Future<void> _pumpUntil(WidgetTester tester, bool Function() finished) async {
   // Filesystem/native completion needs a real-time budget under coverage;
