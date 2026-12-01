@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/sheet_header.dart' show SheetDragHandle;
 import 'package:prism_ui/snap_sheet.dart' show SnapSheetRoute;
 import 'package:venera_next/features/agent/agent_controller.dart';
 import 'package:venera_next/features/agent/agent_integration.dart';
@@ -165,13 +166,32 @@ void main() {
       await tapAgentSetting(tester, 'agent-picker-model-second');
       await tester.pumpAndSettle();
       expect(controllers.first.model?.id, 'second');
+      // Selection may leave the content scrolled. A downward gesture that
+      // starts inside that list returns it to its edge. The fixed handle owns
+      // dismissal regardless of the selected model's scroll position.
+      final scroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: panel, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+      if (scroll.extentBefore > 0) {
+        await tester.flingFrom(
+          tester.getCenter(panel),
+          const Offset(0, 500),
+          2000,
+        );
+        await tester.pumpAndSettle();
+        expect(scroll.extentBefore, 0);
+      }
+      final handle = tester.getRect(find.byType(SheetDragHandle));
       await tester.flingFrom(
-        tester.getTopLeft(panel) + const Offset(160, 16),
+        Offset(handle.center.dx, handle.bottom - 2),
         const Offset(0, 500),
         2000,
       );
       await tester.pumpAndSettle();
       expect(panel, findsNothing);
+      expect(controllers.first.model?.id, 'second');
       expect(header, findsOneWidget);
       expect(tester.takeException(), isNull);
     },

@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/card.dart' as prism show Card;
+import 'package:prism_ui/chip.dart' as prism show Chip;
+import 'package:prism_ui/common_button.dart' as prism show OutlinedButton;
+import 'package:prism_ui/list_row.dart' as prism show ListRow;
+import 'package:venera_next/foundation/app_page_route.dart';
 import 'package:prism_ui/search_field.dart' as prism show SearchField;
 import 'package:venera_next/components/mobile_large_sheet.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/foundation/consts.dart';
 
 import 'agent_controller.dart';
+import 'agent_action_button.dart';
 import 'agent_models.dart';
 import 'agent_settings_page.dart';
 
@@ -171,10 +177,11 @@ Future<void> _showModelSelection(
   if (manage != true || !context.mounted) return;
   final controller = bridge.controller;
   if (controller == null || controller.busy) return;
+  Widget models(BuildContext _) => AgentModelsPage(store: controller.store);
   await Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => AgentModelsPage(store: controller.store),
-    ),
+    MobileUi.enabledOf(context)
+        ? AppPageRoute<void>(mobile: true, builder: models)
+        : MaterialPageRoute<void>(builder: models),
   );
   if (context.mounted && identical(bridge.controller, controller)) {
     controller.reload();
@@ -207,35 +214,40 @@ class _AgentModelPickerButtonState extends State<AgentModelPickerButton> {
   @override
   Widget build(BuildContext context) {
     final model = widget.controller.model;
+    final content = Row(
+      children: [
+        const Icon(Icons.auto_awesome_outlined, size: 20),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            model?.name ?? '选择模型',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            model?.thinking(widget.controller.thinkingId).label ?? '',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+        ),
+        const SizedBox(width: 8),
+        const Icon(Icons.expand_more_rounded, size: 20),
+      ],
+    );
+    const key = ValueKey('agent-model-picker-button');
+    if (MobileUi.enabledOf(context)) {
+      return prism.OutlinedButton(key: key, onPressed: _show, child: content);
+    }
     return OutlinedButton(
-      key: const ValueKey('agent-model-picker-button'),
+      key: key,
       onPressed: _show,
       style: OutlinedButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
-      child: Row(
-        children: [
-          const Icon(Icons.auto_awesome_outlined, size: 20),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              model?.name ?? '选择模型',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Flexible(
-            child: Text(
-              model?.thinking(widget.controller.thinkingId).label ?? '',
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Icon(Icons.expand_more_rounded, size: 20),
-        ],
-      ),
+      child: content,
     );
   }
 }
@@ -315,11 +327,18 @@ class _ModelSelectionPanelState extends State<_ModelSelectionPanel> {
                                 ),
                               ),
                             ),
-                            IconButton(
-                              tooltip: '关闭',
-                              onPressed: () => Navigator.pop(context),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
+                            if (widget.mobile)
+                              MobileToolbarButton(
+                                label: '关闭',
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () => Navigator.pop(context),
+                              )
+                            else
+                              IconButton(
+                                tooltip: '关闭',
+                                onPressed: () => Navigator.pop(context),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
                           ],
                         ),
                         if (controller == null)
@@ -360,22 +379,45 @@ class _ModelSelectionPanelState extends State<_ModelSelectionPanel> {
                                   runSpacing: 8,
                                   children: [
                                     for (final level in model.thinkingLevels)
-                                      ChoiceChip(
-                                        key: ValueKey(
-                                          'agent-picker-thinking-${level.id}',
+                                      if (widget.mobile)
+                                        Semantics(
+                                          selected:
+                                              controller.thinkingId == level.id,
+                                          enabled: !busy,
+                                          child: prism.Chip(
+                                            key: ValueKey(
+                                              'agent-picker-thinking-${level.id}',
+                                            ),
+                                            label: level.label,
+                                            selected:
+                                                controller.thinkingId ==
+                                                level.id,
+                                            onPressed: busy
+                                                ? null
+                                                : () => _select(
+                                                    controller,
+                                                    model.id,
+                                                    thinking: level.id,
+                                                  ),
+                                          ),
+                                        )
+                                      else
+                                        ChoiceChip(
+                                          key: ValueKey(
+                                            'agent-picker-thinking-${level.id}',
+                                          ),
+                                          label: Text(level.label),
+                                          selected:
+                                              controller.thinkingId == level.id,
+                                          onSelected: busy
+                                              ? null
+                                              : (_) => _select(
+                                                  controller,
+                                                  model.id,
+                                                  thinking: level.id,
+                                                ),
+                                          visualDensity: VisualDensity.standard,
                                         ),
-                                        label: Text(level.label),
-                                        selected:
-                                            controller.thinkingId == level.id,
-                                        onSelected: busy
-                                            ? null
-                                            : (_) => _select(
-                                                controller,
-                                                model.id,
-                                                thinking: level.id,
-                                              ),
-                                        visualDensity: VisualDensity.standard,
-                                      ),
                                   ],
                                 ),
                               ],
@@ -435,43 +477,64 @@ class _ModelSelectionPanelState extends State<_ModelSelectionPanel> {
                     itemBuilder: (context, index) {
                       final item = models[index];
                       final selected = item.id == model?.id;
+                      final key = ValueKey('agent-picker-model-${item.id}');
+                      final VoidCallback? select = busy || controller == null
+                          ? null
+                          : () => _select(controller, item.id);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 4),
-                        child: Material(
-                          color: selected
-                              ? theme.colorScheme.secondaryContainer
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(16),
-                          child: ListTile(
-                            key: ValueKey('agent-picker-model-${item.id}'),
-                            selected: selected,
-                            enabled: !busy,
-                            selectedColor:
-                                theme.colorScheme.onSecondaryContainer,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            leading: Icon(
-                              selected
-                                  ? Icons.check_circle_rounded
-                                  : Icons.circle_outlined,
-                            ),
-                            title: Text(
-                              item.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
+                        child: widget.mobile
+                            ? Semantics(
+                                selected: selected,
+                                enabled: select != null,
+                                child: prism.Card(
+                                  key: key,
+                                  padding: EdgeInsets.zero,
+                                  isSelected: selected,
+                                  fillsSelection: true,
+                                  onPressed: select,
+                                  child: prism.ListRow(
+                                    title: Text(item.name),
+                                    subtitle: Text(item.model),
+                                    trailing: selected
+                                        ? const Icon(Icons.check_rounded)
+                                        : null,
+                                  ),
+                                ),
+                              )
+                            : Material(
+                                color: selected
+                                    ? theme.colorScheme.secondaryContainer
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(16),
+                                child: ListTile(
+                                  key: key,
+                                  selected: selected,
+                                  enabled: !busy,
+                                  selectedColor:
+                                      theme.colorScheme.onSecondaryContainer,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  leading: Icon(
+                                    selected
+                                        ? Icons.check_circle_rounded
+                                        : Icons.circle_outlined,
+                                  ),
+                                  title: Text(
+                                    item.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(item.model),
+                                  onTap: select,
+                                ),
                               ),
-                            ),
-                            subtitle: Text(item.model),
-                            onTap: busy || controller == null
-                                ? null
-                                : () => _select(controller, item.id),
-                          ),
-                        ),
                       );
                     },
                   ),
@@ -479,13 +542,13 @@ class _ModelSelectionPanelState extends State<_ModelSelectionPanel> {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                    child: TextButton.icon(
+                    child: AgentActionButton(
                       key: const ValueKey('agent-picker-manage-models'),
                       onPressed: controller == null || busy
                           ? null
                           : () => Navigator.pop(context, true),
-                      icon: const Icon(Icons.tune_rounded),
-                      label: const Text('管理模型'),
+                      icon: Icons.tune_rounded,
+                      label: '管理模型',
                     ),
                   ),
                 ),
