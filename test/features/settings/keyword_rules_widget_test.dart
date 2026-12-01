@@ -251,6 +251,8 @@ void main() {
     'phone reason notice opens an expandable diagnostic sheet; cover and rule have distinct actions',
     (tester) async {
       _prepare();
+      appdata.settings['comicDisplayMode'] = 'detailed';
+      appdata.settings['comicTileScale'] = 1;
       tester.view
         ..physicalSize = const Size(390, 844)
         ..devicePixelRatio = 1;
@@ -274,13 +276,23 @@ void main() {
           localizationsDelegates: const [MobileUiLocalizations.delegate],
           builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
           home: Scaffold(
-            body: KeywordHiddenNotice(
-              count: comics.length,
-              comics: () => comics,
+            body: Column(
+              children: [
+                KeywordHiddenNotice(count: comics.length, comics: () => comics),
+                Expanded(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverGridComics(comics: [_comic('Visible comic')]),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      final detailedCover = tester.getSize(find.byType(AnimatedImage));
       await tester.tap(find.text('View reasons'));
       await tester.pumpAndSettle();
       final sheet = find.byKey(const ValueKey('mobile-large-sheet-surface'));
@@ -296,7 +308,21 @@ void main() {
         matching: find.byType(AnimatedImage),
       );
       final coverSize = tester.getSize(image);
+      final card = find
+          .ancestor(of: image, matching: find.byType(MobileContentSurface))
+          .first;
+      expect(coverSize.width, closeTo(detailedCover.width, 1));
+      expect(coverSize.width, greaterThan(38.08));
       expect(coverSize.width / coverSize.height, closeTo(0.68, 0.001));
+      final coverBounds = tester.getRect(image);
+      final cardBounds = tester.getRect(card);
+      final expectedInset = 8 * coverBounds.height / coverSize.height;
+      expect(tester.getSize(card).height - coverSize.height, closeTo(16, .01));
+      expect(coverBounds.top - cardBounds.top, closeTo(expectedInset, .01));
+      expect(
+        cardBounds.bottom - coverBounds.bottom,
+        closeTo(expectedInset, .01),
+      );
       await tester.tap(find.byType(KeywordMatchPreview).first);
       await tester.pumpAndSettle();
       expect(edits, ['alpha']);
@@ -315,7 +341,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getRect(sheet).top, lessThan(initial.top - 100));
-      expect(find.byType(MobileContentRow), findsWidgets);
+      expect(find.byTooltip('Details').hitTestable(), findsWidgets);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
@@ -323,6 +349,98 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('reason cover fits a narrow phone independently of long text', (
+    tester,
+  ) async {
+    _prepare();
+    tester.view
+      ..physicalSize = const Size(238, 676)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final edits = <String>[];
+    final opened = <String>[];
+    configureComicWidgets(
+      tileImageProviderResolver: (_) => const AssetImage('assets/app_icon.png'),
+      keywordRuleEditor: (_, rule) async => edits.add(rule.keyword),
+      comicPageBuilder:
+          ({required id, required sourceKey, cover, title, heroID}) {
+            opened.add(id);
+            return const Scaffold(body: Text('Details page'));
+          },
+    );
+    addTearDown(configureComicWidgets);
+    const comic = Comic(
+      'A much longer alpha comic title with several words for the layout',
+      '',
+      'long',
+      null,
+      null,
+      'An extended description where the rule finds alpha in a long caption.',
+      'webdav_library',
+      null,
+      null,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [MobileUiLocalizations.delegate],
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(1.8)),
+          child: MobileUiTheme(glass: 'off', child: child!),
+        ),
+        home: Scaffold(
+          body: KeywordHiddenNotice(count: 1, comics: () => [comic]),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('View reasons'));
+    final sheet = find.byKey(const ValueKey('mobile-large-sheet-surface'));
+    final initial = tester.getRect(sheet);
+    await tester.dragFrom(
+      Offset(initial.center.dx, initial.top + 12),
+      const Offset(0, -300),
+    );
+    await tester.pumpAndSettle();
+    final cover = find.byTooltip('Details');
+    final scrollable = find
+        .descendant(of: sheet, matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(cover, 80, scrollable: scrollable);
+    await tester.pumpAndSettle();
+    expect(cover, findsOneWidget);
+    final image = find.descendant(
+      of: cover,
+      matching: find.byType(AnimatedImage),
+    );
+    final card = find
+        .ancestor(of: cover, matching: find.byType(MobileContentSurface))
+        .first;
+    final preview = find.byType(KeywordMatchPreview);
+    final imageBounds = tester.getRect(image);
+    final cardBounds = tester.getRect(card);
+    expect(imageBounds.width, greaterThan(38.08));
+    expect(imageBounds.width, lessThan(90));
+    expect(imageBounds.width / imageBounds.height, closeTo(.68, .001));
+    expect(cardBounds.height, greaterThan(imageBounds.height + 16));
+    expect(tester.getRect(preview).left, greaterThan(imageBounds.right));
+    expect(tester.getRect(preview).right, lessThanOrEqualTo(cardBounds.right));
+    await _tap(tester, cover);
+    expect(opened, ['long']);
+    expect(edits, isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(preview);
+    await tester.pumpAndSettle();
+    expect(preview.hitTestable(), findsOneWidget);
+    await tester.tap(preview);
+    await tester.pumpAndSettle();
+    expect(edits, ['alpha']);
+    expect(opened, ['long']);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'phone reason opens the native keyword form and preserves validation, cancel and save',

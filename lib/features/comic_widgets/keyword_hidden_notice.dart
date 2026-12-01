@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/list_row.dart' as prism;
+import 'package:venera_next/components/gesture.dart';
 import 'package:venera_next/components/keyword_match_preview.dart';
 import 'package:venera_next/components/keyword_rule_labels.dart';
 import 'package:venera_next/components/message.dart';
@@ -231,12 +233,39 @@ class _KeywordReviewState extends State<_KeywordReview> {
       ],
     );
     if (widget.sheet) {
-      return MobileContentRow(
+      const style = MobileContentStyle.row;
+      return MobileContentSurface(
         key: ValueKey((comic.sourceKey, comic.id)),
-        title: title,
-        leading: cover,
-        subtitle: explanation,
-        onTap: edit,
+        style: style,
+        child: ClickInkWell(
+          onTap: edit,
+          customBorder: MobileContentSurface.inkShapeOf(context, style),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                spacing: 12,
+                children: [
+                  // Match the width of a standard detailed comic cover while
+                  // leaving room for the explanation on narrow sheets.
+                  SizedBox(
+                    width: math.min(90, constraints.maxWidth / 3),
+                    child: cover,
+                  ),
+                  Expanded(
+                    child: prism.ListRow(
+                      padding: EdgeInsets.zero,
+                      minHeight: 0,
+                      minVerticalPadding: 0,
+                      title: title,
+                      subtitle: explanation,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
     return InkWell(
