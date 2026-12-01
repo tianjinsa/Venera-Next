@@ -247,7 +247,6 @@ class _AgentModelPickerState extends State<AgentModelPicker> {
                   child: prism.Card(
                     padding: EdgeInsets.zero,
                     isSelected: selected,
-                    fillsSelection: true,
                     onPressed: () => Navigator.pop(context, model),
                     child: prism.ListRow(
                       title: Text(model.name ?? model.id),

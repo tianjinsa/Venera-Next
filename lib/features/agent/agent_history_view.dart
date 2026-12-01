@@ -231,7 +231,6 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
           child: prism.Card(
             padding: EdgeInsets.zero,
             isSelected: selected,
-            fillsSelection: true,
             onPressed: _deleting
                 ? null
                 : () => _selecting
@@ -239,7 +238,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                       : widget.onSelect(conversation),
             child: prism.ListRow(
               minVerticalPadding: 8,
-              leading: !_selecting
+              leading: !_selecting && !selected
                   ? null
                   : Icon(
                       selected

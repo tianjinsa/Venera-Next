@@ -491,7 +491,6 @@ class _ModelSelectionPanelState extends State<_ModelSelectionPanel> {
                                   key: key,
                                   padding: EdgeInsets.zero,
                                   isSelected: selected,
-                                  fillsSelection: true,
                                   onPressed: select,
                                   child: prism.ListRow(
                                     title: Text(item.name),
