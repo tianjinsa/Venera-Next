@@ -1027,6 +1027,134 @@ void main() {
   }
 
   testWidgets(
+    'phone reason and author settings open the shared form for the original author rule',
+    (tester) async {
+      final root = _prepare();
+      appdata.settings['blockedAuthors'] = ['Excluded', 'Other'];
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      configureComicWidgets(
+        authorRuleEditor: showAuthorRuleEditor,
+        tileImageProviderResolver: (_) =>
+            const AssetImage('assets/app_icon.png'),
+      );
+      addTearDown(configureComicWidgets);
+      final showSettings = ValueNotifier(false);
+      addTearDown(showSettings.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (context, child) =>
+              MobileUiTheme(glass: 'off', child: child!),
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: showSettings,
+              builder: (_, settings, _) => settings
+                  ? const AuthorBlockingSettings()
+                  : KeywordHiddenNotice(
+                      count: 1,
+                      comics: () => const [
+                        Comic(
+                          'Story',
+                          '',
+                          'story',
+                          'Excluded',
+                          null,
+                          '',
+                          'webdav_library',
+                          null,
+                          null,
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      );
+
+      final word = find.byKey(_wordKey);
+      final save = find.widgetWithText(prism.FilledButton, 'Save');
+      final editor = find.byType(KeywordRuleEditor);
+      final close = find.byKey(const ValueKey('keyword-editor-close'));
+      void expectAuthorForm(String value) {
+        expect(
+          ModalRoute.of(tester.element(editor)),
+          isA<prism.FormSheetRoute<void>>(),
+        );
+        expect(
+          tester.widget<prism.TextFormField>(word).controller!.text,
+          value,
+        );
+        expect(find.text('Author'), findsOneWidget);
+        expect(find.text('Matching method'), findsNothing);
+        expect(save, findsOneWidget);
+      }
+
+      await _tap(tester, find.text('View reasons'));
+      final reason = find.text('Keyword filter reasons');
+      await _tap(tester, find.text('Author: Excluded'));
+      expectAuthorForm('Excluded');
+      await tester.enterText(word, ' ');
+      await tester.pumpAndSettle();
+      expect(find.text('Author cannot be blank'), findsOneWidget);
+      await tester.enterText(word, 'Other');
+      await _tap(tester, save);
+      expect(find.text('Author already exists'), findsOneWidget);
+      await _tap(tester, close);
+      expect(reason, findsOneWidget);
+      expect(appdata.settings['blockedAuthors'], ['Excluded', 'Other']);
+
+      await _tap(tester, find.text('Author: Excluded'));
+      expectAuthorForm('Excluded');
+      await tester.enterText(word, '  Renamed  ');
+      final blocked = Directory('${root.path}/appdata.json')..createSync();
+      await tester.tap(save);
+      await tester.pump();
+      final retry = find.widgetWithText(TextButton, 'Retry');
+      for (var i = 0; i < 500 && retry.evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(retry, findsOneWidget);
+      expect(tester.widget<prism.TextFormField>(word).enabled, isFalse);
+      expect(editor, findsOneWidget);
+      blocked.deleteSync();
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      for (var i = 0; i < 500 && editor.evaluate().isNotEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      expect(editor, findsNothing);
+      expect(reason, findsOneWidget);
+      expect(
+        find.text('No comics in this list are hidden by keywords.'),
+        findsOneWidget,
+      );
+      expect(_saved(root)['blockedAuthors'], ['Renamed', 'Other']);
+      expect(_saved(root)['blockedWords'], ['alpha']);
+      expect(_saved(root)['blockedWordRules'], isEmpty);
+      await _flush(tester, appdata.loadDataForTesting(root.path));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      showSettings.value = true;
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Renamed'));
+      expectAuthorForm('Renamed');
+      await _tap(tester, close);
+      expect(find.text('Renamed'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'reason rows show covers and edit or delete keyword and author rules',
     (tester) async {
       final root = _prepare();
@@ -1071,10 +1199,16 @@ void main() {
       expect(find.text('Edit rule'), findsNothing);
       await _tap(tester, find.text('Author: Excluded'));
       expect(
-        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        tester.widget<TextFormField>(find.byKey(_wordKey)).controller!.text,
         'Excluded',
       );
-      await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+      await _tap(tester, find.widgetWithText(TextButton, 'Delete'));
+      await _tap(tester, find.widgetWithText(TextButton, 'Cancel'));
+      expect(appdata.settings['blockedAuthors'], ['Excluded']);
+      await _tap(tester, find.widgetWithText(TextButton, 'Delete'));
+      await tester.tap(
+        find.byKey(const ValueKey('keyword-rule-delete-confirm')),
+      );
       await tester.pump();
       await _flush(tester, appdata.saveData(false));
       expect(_saved(root)['blockedAuthors'], isEmpty);

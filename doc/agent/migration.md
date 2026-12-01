@@ -606,3 +606,10 @@
 ### 验证结果
 
 本轮代码点为 `36aef4a49c043d1253ecdafb902e8e02ead966a7`。29 个定向 Flutter 测试文件通过 463 项，23 项按原条件跳过。覆盖 `reader_exit_integration_test.dart`、画廊预取和内存压力、`background_save_test.dart`、菜单与搜索路由、`mobile_search_results_test.dart`、`home_layout_test.dart`、`keyword_rules_widget_test.dart` 及设置写入失败/重试。此前独立无头 Impeller 的实际齿轮与返回回归也通过。27 个变更 Dart 文件格式、严格 Flutter 静态分析、结构和架构边界、Git 依赖及许可证清单、`v1.18.6` 版本一致性和差异检查均通过。Android 真机的帧节奏和覆盖安装留待设备复测。
+
+## 作者屏蔽规则编辑（2026-12-01）
+
+- 基线 `4d0ead6344b6b48705d859f01b12e65ca71ec10b`。Linux 390 × 844 手机控件夹具从发现列表的实际屏蔽原因行打开作者编辑，复现旧 Material 弹窗和 `IntrinsicWidth` 布局断言。
+- `showAuthorRuleEditor` 与 `showKeywordRuleEditor` 共用根导航器上的 Prism 表单和桌面 `ContentDialog`，复用字段、校验、取消、删除确认、保存状态和重试。作者规则继续只存入 `blockedAuthors`，匹配依旧以去掉两端空白的作者名区分大小写精确匹配，适用列表和来源范围沿用现有规则。原规则被移除或被恢复时，已打开的编辑器不会覆盖后来写入的规则。
+- 使用锁定 Flutter 3.47.9 和依赖执行 `keyword_rules_widget_test.dart`、`keyword_display_persistence_test.dart`、`tag_navigation_test.dart` 和 `translations_test.dart`，43 项通过。实际入口覆盖校验、取消、写入失败后重试、从磁盘加载并重新打开、原因刷新、删除确认和竖版封面独立点击。Flutter 全仓静态分析和结构检查通过。Python 检查以常规打包权限运行 353 项，其中 7 项按条件跳过。
+- Android 复测路径为「发现／搜索 → 查看原因 → 作者」。取消后应返回同一原因列表。改名保存后，原作者原因立即刷新。然后从「设置 → 发现 → 作者屏蔽」打开改名后的规则，检查初值、删除确认与取消。再回到有命中项的原因列表，点击竖版封面进详情，返回后点击原因文字进编辑。云端结果与真机复测分开记录。

@@ -22,7 +22,9 @@ import 'package:venera_next/features/favorites/favorites_scope.dart';
 import 'package:venera_next/features/comic_widgets/keyword_hidden_notice.dart';
 import 'package:venera_next/foundation/selection_operation.dart';
 import 'package:venera_next/foundation/appdata.dart';
+import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/context.dart';
+import 'package:venera_next/foundation/global_preference_store.dart';
 import 'package:venera_next/foundation/translations.dart';
 
 final _keywordSettings = KeywordSettingsStore(
@@ -34,15 +36,26 @@ Future<void> showKeywordRuleEditor(
   BuildContext context, {
   required BlockedKeywordList target,
   KeywordRule? rule,
-}) {
+}) => _showRuleEditor(
+  context,
+  (mobile) =>
+      KeywordRuleEditor(target: target, initialRule: rule, mobile: mobile),
+);
+
+Future<void> showAuthorRuleEditor(BuildContext context, String author) =>
+    _showRuleEditor(
+      context,
+      (mobile) => KeywordRuleEditor._author(author: author, mobile: mobile),
+    );
+
+Future<void> _showRuleEditor(
+  BuildContext context,
+  KeywordRuleEditor Function(bool mobile) buildEditor,
+) {
   final work = context.getInheritedWidgetOfExactType<SettingsSaveScope>()?.work;
   final mobile = MobileUi.enabledOf(context);
   Widget editor(BuildContext _) {
-    final body = KeywordRuleEditor(
-      target: target,
-      initialRule: rule,
-      mobile: mobile,
-    );
+    final body = buildEditor(mobile);
     return work == null ? body : SettingsSaveScope(work: work, child: body);
   }
 
@@ -243,12 +256,20 @@ class _KeywordBlockingSettingsState
 class KeywordRuleEditor extends StatefulWidget {
   const KeywordRuleEditor({
     super.key,
-    required this.target,
+    required BlockedKeywordList this.target,
     this.initialRule,
     this.mobile = false,
-  });
-  final BlockedKeywordList target;
+  }) : initialAuthor = null;
+  const KeywordRuleEditor._author({
+    required String author,
+    required this.mobile,
+  }) : initialAuthor = author,
+       target = null,
+       initialRule = null;
+
+  final BlockedKeywordList? target;
   final KeywordRule? initialRule;
+  final String? initialAuthor;
   final bool mobile;
 
   @override
@@ -258,7 +279,7 @@ class KeywordRuleEditor extends StatefulWidget {
 class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   final _form = GlobalKey<FormState>();
   late final _controller = TextEditingController(
-    text: widget.initialRule?.keyword,
+    text: widget.initialAuthor?.trim() ?? widget.initialRule?.keyword,
   );
   final _sample = TextEditingController();
   late KeywordMatchMode _mode =
@@ -272,7 +293,13 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   bool _deleteAuthorityLost = false;
   String? _error;
 
+  bool get _author => widget.initialAuthor != null;
   bool get _comments => widget.target == BlockedKeywordList.comments;
+  String? get _originalWord =>
+      widget.initialAuthor ?? widget.initialRule?.keyword;
+  String get _fieldLabel => (_author ? 'Author' : 'Keyword').tl;
+  String get _duplicate =>
+      (_author ? 'Author already exists' : 'Keyword already exists').tl;
   bool get _editable =>
       !savingSettings && !hasSettingsSaveError && !_stale && !_deleteAccepted;
   bool get _shortAbbreviation =>
@@ -293,7 +320,7 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   void _wordChanged(String value) {
     setState(() {
       _error = null;
-      if (widget.initialRule == null && !_modeChosen) {
+      if (_originalWord == null && !_modeChosen) {
         _mode = _shortAbbreviation
             ? KeywordMatchMode.wholeWord
             : KeywordMatchMode.contains;
@@ -307,17 +334,27 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
     }
     if (_stale || !_form.currentState!.validate()) return;
     final target = widget.target;
-    final candidate = _candidate;
+    final author = widget.initialAuthor;
+    final name = _controller.text.trim();
+    final candidate = author == null ? _candidate : null;
     final original = widget.initialRule;
     var result = KeywordRuleSaveResult.changed;
+    var authorPublished = false;
     await saveSetting(
-      (target, original?.keyword ?? candidate.keyword),
+      (target, _originalWord ?? candidate!.keyword),
       () async {
-        result = await _keywordSettings.saveRule(
-          target,
-          candidate,
-          replacing: original,
-        );
+        result = author == null
+            ? await _keywordSettings.saveRule(
+                target!,
+                candidate!,
+                replacing: original,
+              )
+            : await _editAuthor(
+                author,
+                name,
+                alreadyPublished: authorPublished,
+                onPublished: () => authorPublished = true,
+              );
       },
       onSaved: () {
         if (!mounted) return;
@@ -331,7 +368,7 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
             _stale = result == KeywordRuleSaveResult.changed;
             _error = _stale
                 ? 'The rule changed. Close and reopen the editor.'.tl
-                : 'Keyword already exists'.tl;
+                : _duplicate;
           });
         }
       },
@@ -339,8 +376,10 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   }
 
   Future<void> _delete() async {
+    final word = _originalWord;
+    final target = widget.target;
     final original = widget.initialRule;
-    if (original == null || !_editable || !acceptsSettingsChanges) return;
+    if (word == null || !_editable || !acceptsSettingsChanges) return;
     final confirmed = await showDialog<bool>(
       context: context,
       animationStyle: MediaQuery.disableAnimationsOf(context)
@@ -349,7 +388,10 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
       builder: (context) => AlertDialog(
         title: Text('Delete rule'.tl),
         content: Text(
-          'Delete the keyword rule "@a"?'.tlParams({'a': original.keyword}),
+          (_author
+                  ? 'Delete the author rule "@a"?'
+                  : 'Delete the keyword rule "@a"?')
+              .tlParams({'a': word}),
         ),
         actions: [
           TextButton(
@@ -376,15 +418,23 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
     setState(() => _deleteAccepted = true);
     var removed = false;
     await saveSetting(
-      (widget.target, original.keyword, 'delete'),
+      (target, word, 'delete'),
       () async {
-        removed = await _keywordSettings.removeRule(
-          widget.target,
-          original,
-          isOriginal: () => !_deleteAuthorityLost,
-          alreadyPublished: _deletePublished,
-          onRemoved: () => _deletePublished = true,
-        );
+        removed = original == null
+            ? await _editAuthor(
+                    word,
+                    null,
+                    alreadyPublished: _deletePublished,
+                    onPublished: () => _deletePublished = true,
+                  ) ==
+                  KeywordRuleSaveResult.saved
+            : await _keywordSettings.removeRule(
+                target!,
+                original,
+                isOriginal: () => !_deleteAuthorityLost,
+                alreadyPublished: _deletePublished,
+                onRemoved: () => _deletePublished = true,
+              );
       },
       onSaved: () {
         if (!removed) {
@@ -402,10 +452,46 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
     );
   }
 
+  Future<KeywordRuleSaveResult> _editAuthor(
+    String original,
+    String? name, {
+    required bool alreadyPublished,
+    required VoidCallback onPublished,
+  }) => appdata.updateSettings((draft) {
+    final preferences = GlobalPreferenceStore(draft);
+    final authors = preferences.read(KeywordPreferences.authors);
+    final index = authors.indexOf(original);
+    // Appdata publishes its draft even if writing to disk fails. Retry only
+    // the captured assignment and leave a subsequently restored rule alone.
+    if (alreadyPublished) {
+      return (index < 0 && (name == null || authors.contains(name)))
+          ? KeywordRuleSaveResult.saved
+          : KeywordRuleSaveResult.changed;
+    }
+    if (_deleteAuthorityLost || index < 0) return KeywordRuleSaveResult.changed;
+    if (name == original) return KeywordRuleSaveResult.saved;
+    if (name != null && authors.contains(name)) {
+      return KeywordRuleSaveResult.duplicate;
+    }
+    final edited = authors.toList()..removeAt(index);
+    if (name != null) edited.insert(index, name);
+    preferences.write(KeywordPreferences.authors, edited);
+    onPublished();
+    return KeywordRuleSaveResult.saved;
+  });
+
+  bool _containsAuthor(String author) => GlobalPreferenceStore(
+    appdata.settings,
+  ).read(KeywordPreferences.authors).contains(author);
+
   void _observeRuleForDeletion() {
-    final original = widget.initialRule;
+    final original = _originalWord;
     if (original == null || _deletePublished) return;
-    if (_keywordSettings.ruleFor(widget.target, original.keyword) != original) {
+    final exists = _author
+        ? _containsAuthor(original)
+        : _keywordSettings.ruleFor(widget.target!, original) ==
+              widget.initialRule;
+    if (!exists) {
       _deleteAuthorityLost = true;
     }
   }
@@ -483,10 +569,13 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
     _mode = mode;
   });
 
-  String get _title =>
-      widget.initialRule == null ? 'Add keyword'.tl : 'Edit keyword'.tl;
+  String get _title => _author
+      ? 'Author blocking'.tl
+      : widget.initialRule == null
+      ? 'Add keyword'.tl
+      : 'Edit keyword'.tl;
 
-  String get _saveLabel => widget.initialRule == null ? 'Add'.tl : 'Save'.tl;
+  String get _saveLabel => _originalWord == null ? 'Add'.tl : 'Save'.tl;
 
   String get _sampleLabel => _comments
       ? 'Sample comment'.tl
@@ -510,11 +599,18 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   );
 
   String? _validateWord(String? _) {
+    if (_author) {
+      final name = _controller.text.trim();
+      if (name.isEmpty) return 'Author cannot be blank'.tl;
+      return name != widget.initialAuthor && _containsAuthor(name)
+          ? _duplicate
+          : null;
+    }
     final word = _candidate.keyword;
     if (word.trim().isEmpty) return 'Keyword cannot be blank'.tl;
     if (word != widget.initialRule?.keyword &&
-        _keywordSettings.contains(widget.target, word)) {
-      return 'Keyword already exists'.tl;
+        _keywordSettings.contains(widget.target!, word)) {
+      return _duplicate;
     }
     return null;
   }
@@ -591,7 +687,7 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
               const SizedBox(height: 8),
               _mobileField(
                 context,
-                label: 'Keyword'.tl,
+                label: _fieldLabel,
                 child: prism.TextFormField(
                   key: const ValueKey('keyword-rule-word'),
                   controller: _controller,
@@ -605,46 +701,48 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
                   onChanged: _wordChanged,
                 ),
               ),
-              const SizedBox(height: 16),
-              ...settingGroup(context, [
-                SettingChoiceRow(
-                  title: Text('Matching method'.tl),
-                  enabled: _editable,
-                  choice: MobileChoice<KeywordMatchMode>(
-                    label: 'Matching method'.tl,
-                    value: _mode,
-                    setting: true,
-                    options: [
-                      for (final mode in _modes)
-                        MobileChoiceOption(mode, mode.label),
-                    ],
-                    onChanged: _editable ? _chooseMode : null,
-                  ),
-                ),
-                _ignoreCase(),
-              ]),
-              SettingFootnote(_modeHelp),
-              if (_abbreviationHint case final hint?) SettingFootnote(hint),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: prism.TextButton.icon(
-                    onPressed: _togglePreview,
-                    icon: RotatedBox(
-                      quarterTurns: _showPreview ? 2 : 0,
-                      child: const prism.GlyphIcon(prism.Glyphs.chevronDown),
-                    ),
-                    label: Text(
-                      _showPreview ? 'Hide test'.tl : 'Test match'.tl,
+              if (!_author) ...[
+                const SizedBox(height: 16),
+                ...settingGroup(context, [
+                  SettingChoiceRow(
+                    title: Text('Matching method'.tl),
+                    enabled: _editable,
+                    choice: MobileChoice<KeywordMatchMode>(
+                      label: 'Matching method'.tl,
+                      value: _mode,
+                      setting: true,
+                      options: [
+                        for (final mode in _modes)
+                          MobileChoiceOption(mode, mode.label),
+                      ],
+                      onChanged: _editable ? _chooseMode : null,
                     ),
                   ),
+                  _ignoreCase(),
+                ]),
+                SettingFootnote(_modeHelp),
+                if (_abbreviationHint case final hint?) SettingFootnote(hint),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: prism.TextButton.icon(
+                      onPressed: _togglePreview,
+                      icon: RotatedBox(
+                        quarterTurns: _showPreview ? 2 : 0,
+                        child: const prism.GlyphIcon(prism.Glyphs.chevronDown),
+                      ),
+                      label: Text(
+                        _showPreview ? 'Hide test'.tl : 'Test match'.tl,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              if (_showPreview) _preview(),
+                if (_showPreview) _preview(),
+              ],
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 0),
                 child: Wrap(
@@ -655,7 +753,7 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
                   children: [
                     if (savingSettings || hasSettingsSaveError)
                       settingsSaveStatus,
-                    if (widget.initialRule != null)
+                    if (_originalWord != null)
                       prism.TextButton(
                         key: ValueKey(('keyword-rule-delete', _editable)),
                         style: prism.ButtonStyle.from(
@@ -700,53 +798,55 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
               autovalidateMode: AutovalidateMode.onUserInteraction,
               decoration: InputDecoration(
                 border: const OutlineInputBorder(),
-                labelText: 'Keyword'.tl,
+                labelText: _fieldLabel,
                 errorText: _error,
                 errorMaxLines: 4,
               ),
               validator: _validateWord,
               onChanged: _wordChanged,
             ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<KeywordMatchMode>(
-              key: ValueKey(_mode),
-              initialValue: _mode,
-              isExpanded: true,
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                labelText: 'Matching method'.tl,
-              ),
-              items: [
-                for (final mode in _modes)
-                  DropdownMenuItem(value: mode, child: Text(mode.label)),
-              ],
-              onChanged: _editable ? (mode) => _chooseMode(mode!) : null,
-            ),
-            const SizedBox(height: 8),
-            Text(_modeHelp),
-            if (_abbreviationHint case final hint?) ...[
-              const SizedBox(height: 8),
-              Text(hint),
-            ],
-            _ignoreCase(contentPadding: EdgeInsets.zero),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: _togglePreview,
-                icon: Icon(
-                  _showPreview ? Icons.expand_less : Icons.expand_more,
+            if (!_author) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<KeywordMatchMode>(
+                key: ValueKey(_mode),
+                initialValue: _mode,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  labelText: 'Matching method'.tl,
                 ),
-                label: Text(_showPreview ? 'Hide test'.tl : 'Test match'.tl),
+                items: [
+                  for (final mode in _modes)
+                    DropdownMenuItem(value: mode, child: Text(mode.label)),
+                ],
+                onChanged: _editable ? (mode) => _chooseMode(mode!) : null,
               ),
-            ),
-            if (_showPreview) _preview(),
+              const SizedBox(height: 8),
+              Text(_modeHelp),
+              if (_abbreviationHint case final hint?) ...[
+                const SizedBox(height: 8),
+                Text(hint),
+              ],
+              _ignoreCase(contentPadding: EdgeInsets.zero),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _togglePreview,
+                  icon: Icon(
+                    _showPreview ? Icons.expand_less : Icons.expand_more,
+                  ),
+                  label: Text(_showPreview ? 'Hide test'.tl : 'Test match'.tl),
+                ),
+              ),
+              if (_showPreview) _preview(),
+            ],
           ],
         ),
       ),
     ),
     actions: [
       settingsSaveStatus,
-      if (widget.initialRule != null)
+      if (_originalWord != null)
         TextButton(
           onPressed: _editable ? _delete : null,
           child: Text(
