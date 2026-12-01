@@ -48,8 +48,9 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   void didUpdateWidget(covariant AgentHistoryPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_selected.isEmpty ||
-        identical(oldWidget.conversations, widget.conversations))
+        identical(oldWidget.conversations, widget.conversations)) {
       return;
+    }
     final visible = widget.conversations.map((c) => c.id).toSet();
     _selected.removeWhere((id) => !visible.contains(id));
   }

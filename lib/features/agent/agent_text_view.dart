@@ -110,8 +110,9 @@ class AgentMarkdownChunker {
     if (_fence != null ||
         !_previousBlank ||
         _lineStart - _start < size ||
-        _lineStart == end)
+        _lineStart == end) {
       return false;
+    }
     final first = text.codeUnitAt(_lineStart);
     // Nine digits, delimiter and whitespace suffice to recognize a list.
     return first != 32 &&

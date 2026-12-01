@@ -143,7 +143,7 @@ class _AgentDisclosureState extends State<AgentDisclosure> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
-                            children: [label, if (detail != null) detail],
+                            children: [label, ?detail],
                           ),
                         ),
                         const SizedBox(width: 4),
