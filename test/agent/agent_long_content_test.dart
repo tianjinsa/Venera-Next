@@ -67,6 +67,24 @@ void main() {
     }
   });
 
+  test('incremental splits match fresh splits at every partial line', () {
+    final chunker = AgentMarkdownChunker(size: 12);
+    const text =
+        'long paragraph\r\n\r\n1. list\n\n'
+        '~~~dart\ncode\n\ncode again\n~~~\n\n'
+        '123456789) item\n\n  continued\n\n末段🪐';
+    for (var end = 0; end <= text.length; end++) {
+      final prefix = text.substring(0, end);
+      expect(chunker.split(prefix), agentMarkdownChunks(prefix, size: 12));
+    }
+    for (final replacement in [text.substring(0, 19), '', 'new\n\n$text']) {
+      expect(
+        chunker.split(replacement),
+        agentMarkdownChunks(replacement, size: 12),
+      );
+    }
+  });
+
   test('plain text chunks keep every character and line break', () {
     final text = List.generate(400, (i) => '第$i行\r\n').join();
     final chunks = agentTextChunks(text);

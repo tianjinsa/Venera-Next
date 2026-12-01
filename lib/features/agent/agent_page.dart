@@ -605,20 +605,32 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     );
   }
 
+  // Reload replaces the list. During a run the controller appends user and
+  // assistant records. Retrying a tool can replace its assistant at the same
+  // index, so visible rows always read from the current list.
+  List<AgentMessage>? _indexedMessages;
+  int _indexedCount = 0;
+  final _turnStarts = <int>[];
+
+  bool _startsTurn(AgentMessage message) =>
+      message.role == 'user' && !message.isFollowUp;
+
   Widget _chat() {
     final controller = _controller!;
     final model = controller.model;
-    final entries = <List<AgentMessage>>[];
-    for (final message in controller.messages) {
-      final startsTurn = message.role == 'user' && !message.isFollowUp;
-      if (startsTurn ||
-          entries.isEmpty ||
-          entries.last.first.role == 'user' && !entries.last.first.isFollowUp) {
-        entries.add([message]);
-      } else {
-        entries.last.add(message);
+    final messages = controller.messages;
+    if (!identical(_indexedMessages, messages) ||
+        messages.length < _indexedCount) {
+      _indexedMessages = messages;
+      _indexedCount = 0;
+      _turnStarts.clear();
+    }
+    for (var i = _indexedCount; i < messages.length; i++) {
+      if (i == 0 || _startsTurn(messages[i]) || _startsTurn(messages[i - 1])) {
+        _turnStarts.add(i);
       }
     }
+    _indexedCount = messages.length;
     return Column(
       children: [
         if (MobileUi.enabledOf(context))
@@ -733,9 +745,16 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                         key: const ValueKey('agent-messages'),
                         controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                        itemCount: entries.length,
+                        itemCount: _turnStarts.length,
                         itemBuilder: (_, index) {
-                          final messages = entries[index];
+                          final start = _turnStarts[index];
+                          final end = index + 1 < _turnStarts.length
+                              ? _turnStarts[index + 1]
+                              : controller.messages.length;
+                          final messages = controller.messages.sublist(
+                            start,
+                            end,
+                          );
                           final message = messages.first;
                           if (message.role == 'user' && !message.isFollowUp) {
                             return Align(
@@ -777,7 +796,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                               ),
                             );
                           }
-                          final current = index == entries.length - 1;
+                          final current = index == _turnStarts.length - 1;
                           Widget turn(BuildContext context) => AgentTurnView(
                             messages: messages,
                             imageLoader: (message, image) => controller.store
@@ -1033,8 +1052,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                           child: Text(
                             label,
                             key: const ValueKey('agent-context-status'),
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: color),
+                            style: Theme.of(
+                              context,
+                            ).textTheme.bodySmall?.copyWith(color: color),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1209,9 +1229,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                             decoration: prism.InputDecoration(
                               hintText: '输入消息…',
                               filled: true,
-                              fillColor: Theme.of(context)
-                                  .colorScheme
-                                  .surfaceContainerHigh,
+                              fillColor: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHigh,
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 12,
@@ -1228,9 +1248,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                             decoration: InputDecoration(
                               hintText: '输入消息…',
                               filled: true,
-                              fillColor: Theme.of(context)
-                                  .colorScheme
-                                  .surfaceContainerHigh,
+                              fillColor: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHigh,
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(24),
                                 borderSide: BorderSide.none,
@@ -1373,8 +1393,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     return Container(
       margin: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer
-            .withValues(alpha: .36),
+        color: Theme.of(
+          context,
+        ).colorScheme.primaryContainer.withValues(alpha: .36),
         border: Border.all(
           color: Theme.of(context).colorScheme.outlineVariant,
           width: .6,

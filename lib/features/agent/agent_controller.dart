@@ -91,7 +91,7 @@ class AgentController extends ChangeNotifier {
 
   void checkpoint() {
     if (!_disposed && _activeMessage != null) {
-      store.saveMessage(_activeMessage!);
+      store.checkpointMessage(_activeMessage!);
     }
   }
 
@@ -520,25 +520,22 @@ class AgentController extends ChangeNotifier {
   }
 
   int _compactionBoundary() {
-    final previous = messages.indexWhere(
-      (m) => m.id == contextState.throughMessageId,
-    );
-    final candidates = <int>[];
-    for (var i = previous + 1; i < messages.length; i++) {
+    int? newest;
+    for (var i = messages.length - 1; i >= 0; i--) {
       final message = messages[i];
+      if (message.id == contextState.throughMessageId) break;
       if (message.role == 'assistant' &&
           message.state != 'running' &&
           !message.needsNativeContinuation &&
           !message.tools.any(
             (call) => ['pending', 'running'].contains(call['state']),
           )) {
-        candidates.add(i);
+        // Keep the newest eligible response with its receipts when possible.
+        if (newest != null) return i;
+        newest = i;
       }
     }
-    // Keep the newest response and its tool receipts when possible.
-    return candidates.isEmpty
-        ? -1
-        : candidates[candidates.length > 1 ? candidates.length - 2 : 0];
+    return newest ?? -1;
   }
 
   bool _shouldCompact(AgentModel selected) =>

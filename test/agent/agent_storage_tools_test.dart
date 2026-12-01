@@ -114,6 +114,66 @@ void main() {
     ),
   );
 
+  test('history summaries follow writes on both SQLite connections', () {
+    final initial = store.conversations().single;
+    initial.title = '只修改了返回的对象';
+    expect(store.conversations().single.title, isNot(initial.title));
+    final message = AgentMessage(
+      id: 'cache',
+      conversationId: conversation.id,
+      role: 'assistant',
+      parts: [
+        {'type': 'text', 'text': 'Mixed CASE'},
+      ],
+      createdAt: 1,
+    );
+    store.saveMessage(message);
+    final summary = store.conversations().single;
+    expect(store.conversations('  m_x%d  ').single.id, summary.id);
+    expect(summary.messageCount, 1);
+    final other = sqlite3.open('${store.directory.path}/agent.db');
+    try {
+      other.execute('UPDATE messages SET search_text=? WHERE id=?', [
+        'changed needle',
+        message.id,
+      ]);
+      expect(store.conversations('mixed'), isEmpty);
+      expect(
+        store.conversations('needle').single.storageBytes,
+        greaterThan(summary.storageBytes),
+      );
+    } finally {
+      other.dispose();
+    }
+  });
+
+  test(
+    'checkpoints preserve escaped text, replacements and structured parts',
+    () {
+      final message = AgentMessage(
+        id: 'stream',
+        conversationId: conversation.id,
+        role: 'assistant',
+        parts: [],
+        createdAt: 1,
+        state: 'running',
+      );
+      for (final delta in ['引号 " ', '\uD83E', '\uDE90', '\\\n\u0000']) {
+        message.appendText('text', delta);
+        store.checkpointMessage(message);
+        expect(store.messages(conversation.id).single.parts, message.parts);
+      }
+      message.parts.single['text'] = 'replacement';
+      store.checkpointMessage(message);
+      expect(store.conversations('replacement').single.id, conversation.id);
+      message.parts.single['display_text'] = 'display only';
+      message.appendText('reasoning', 'thinking');
+      store.checkpointMessage(message);
+      expect(store.messages(conversation.id).single.parts, message.parts);
+      expect(store.conversations('引号'), isEmpty);
+    },
+  );
+
   test(
     'folder deletion protects children and undo restores a leaf parent and timestamp',
     () async {

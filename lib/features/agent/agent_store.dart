@@ -16,6 +16,12 @@ class AgentStore {
   Map<String, String> secrets;
   Future<void> _saving = Future.value();
   bool _closed = false;
+  // Rows are immutable snapshots. Callers receive their own mutable models.
+  Map<String, Row> _historyRows = {};
+  (int, int)? _historyVersion;
+  String? _checkpointId;
+  String _checkpointText = '';
+  String _escapedPrefix = '';
 
   AgentStore._(this.directory, this._db, this.settings, this.secrets);
 
@@ -125,6 +131,7 @@ class AgentStore {
       CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation, seq);
       CREATE INDEX IF NOT EXISTS message_images_message ON message_images(message);
       CREATE INDEX IF NOT EXISTS message_text_files_message ON message_text_files(message);
+      CREATE INDEX IF NOT EXISTS undo_records_conversation ON undo_records(conversation);
       CREATE INDEX IF NOT EXISTS showcases_conversation ON showcases(conversation, created_at);
     ''');
     _db.execute(
@@ -285,10 +292,35 @@ class AgentStore {
   }
 
   List<AgentConversation> conversations([String keyword = '']) {
-    final pattern = '%${keyword.trim()}%';
-    return _db
-        .select(
-          '''
+    final term = keyword.trim();
+    final pattern = '%$term%';
+    _db.execute('BEGIN;');
+    try {
+      // total_changes tracks writes on this connection, data_version commits
+      // by other connections. Read the version, matching IDs and sizes from
+      // one SQLite snapshot, including during streaming checkpoints.
+      final version = _db
+          .select(
+            'SELECT total_changes() AS writes, data_version FROM pragma_data_version;',
+          )
+          .single;
+      final stamp = (version['writes'] as int, version['data_version'] as int);
+      if (_historyVersion != stamp) {
+        _historyRows = {};
+        _historyVersion = null;
+      }
+      final Iterable<Row> rows;
+      if (_historyVersion == stamp) {
+        rows = term.isEmpty
+            ? _historyRows.values
+            : _db
+                  .select(
+                    'SELECT c.id FROM conversations c $_historyFilter $_historyOrder',
+                    [pattern, pattern],
+                  )
+                  .map((match) => _historyRows[match['id']]!);
+      } else {
+        final result = _db.select('''
       SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.conversation=c.id) AS count,
         length(CAST(c.title AS BLOB)) +
         coalesce((SELECT sum(length(CAST(m.parts AS BLOB)) +
@@ -312,27 +344,42 @@ class AgentStore {
         coalesce((SELECT length(CAST(summary AS BLOB)) + length(CAST(coalesce(usage,'') AS BLOB))
           FROM conversation_context WHERE conversation=c.id), 0) AS storage_bytes
       FROM conversations c
-      WHERE c.title LIKE ? OR EXISTS(
-        SELECT 1 FROM messages m WHERE m.conversation=c.id AND m.search_text LIKE ?
-      )
-      ORDER BY c.updated_at DESC, c.rowid DESC;
-    ''',
-          [pattern, pattern],
-        )
-        .map(
-          (row) => AgentConversation(
-            id: row['id'] as String,
-            title: row['title'] as String,
-            modelId: row['model_id'] as String?,
-            thinkingId: row['thinking_id'] as String?,
-            createdAt: row['created_at'] as int,
-            updatedAt: row['updated_at'] as int,
-            messageCount: row['count'] as int,
-            storageBytes: row['storage_bytes'] as int,
-          ),
-        )
-        .toList();
+      ${term.isEmpty ? '' : _historyFilter}
+      $_historyOrder
+    ''', term.isEmpty ? [] : [pattern, pattern]);
+        rows = result;
+        if (term.isEmpty) {
+          _historyRows = {for (final row in result) row['id'] as String: row};
+          _historyVersion = stamp;
+        }
+      }
+      final conversations = rows
+          .map(
+            (row) => AgentConversation(
+              id: row['id'] as String,
+              title: row['title'] as String,
+              modelId: row['model_id'] as String?,
+              thinkingId: row['thinking_id'] as String?,
+              createdAt: row['created_at'] as int,
+              updatedAt: row['updated_at'] as int,
+              messageCount: row['count'] as int,
+              storageBytes: row['storage_bytes'] as int,
+            ),
+          )
+          .toList();
+      _db.execute('COMMIT;');
+      return conversations;
+    } catch (_) {
+      _db.execute('ROLLBACK;');
+      rethrow;
+    }
   }
+
+  static const _historyFilter = '''
+    WHERE c.title LIKE ? OR EXISTS(
+      SELECT 1 FROM messages m WHERE m.conversation=c.id AND m.search_text LIKE ?
+    )''';
+  static const _historyOrder = 'ORDER BY c.updated_at DESC, c.rowid DESC';
 
   void deleteConversation(String id) => deleteConversations([id]);
 
@@ -512,6 +559,50 @@ class AgentStore {
       );
 
   void saveMessage(AgentMessage message) {
+    if (_checkpointId == message.id) _clearCheckpoint();
+    _writeMessage(message, jsonEncode(message.parts), message.text);
+  }
+
+  void _clearCheckpoint() {
+    _checkpointId = null;
+    _checkpointText = _escapedPrefix = '';
+  }
+
+  /// The common single text stream only needs JSON escaping for newly
+  /// appended text. Keep the same on-disk JSON and searchable text. Other
+  /// part shapes (including provider metadata) use the general encoder.
+  void checkpointMessage(AgentMessage message) {
+    final part = message.parts.length == 1 ? message.parts.single : null;
+    final text = part?['text'];
+    late String encoded;
+    if (part?.length == 2 && part?['type'] == 'text' && text is String) {
+      if (_checkpointId != message.id || !text.startsWith(_checkpointText)) {
+        _clearCheckpoint();
+      }
+      final suffix = jsonEncode(text.substring(_checkpointText.length));
+      _escapedPrefix += suffix.substring(1, suffix.length - 1);
+      _checkpointId = message.id;
+      _checkpointText = text;
+      encoded = '[{"type":"text","text":"$_escapedPrefix"}]';
+    } else {
+      _clearCheckpoint();
+      encoded = jsonEncode(message.parts);
+    }
+    _db.execute('BEGIN;');
+    try {
+      _writeMessage(
+        message,
+        encoded,
+        _checkpointId == message.id ? _checkpointText : message.text,
+      );
+      _db.execute('COMMIT;');
+    } catch (_) {
+      _db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  void _writeMessage(AgentMessage message, String encoded, String searchText) {
     _db.execute(
       '''
       INSERT INTO messages(id,conversation,role,parts,search_text,model_id,
@@ -524,8 +615,8 @@ class AgentStore {
         message.id,
         message.conversationId,
         message.role,
-        jsonEncode(message.parts),
-        message.text,
+        encoded,
+        searchText,
         message.modelId,
         message.thinkingId,
         message.state,

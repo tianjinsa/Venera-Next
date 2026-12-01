@@ -507,21 +507,28 @@ String agentToolCaption(AgentJson part) {
   return '';
 }
 
-class _CachedMarkdown extends StatelessWidget {
+class _CachedMarkdown extends StatefulWidget {
   final String text;
   final Future<void> Function(String?) onLink;
   const _CachedMarkdown({super.key, required this.text, required this.onLink});
 
   @override
+  State<_CachedMarkdown> createState() => _CachedMarkdownState();
+}
+
+class _CachedMarkdownState extends State<_CachedMarkdown> {
+  final _chunker = AgentMarkdownChunker();
+
+  @override
   Widget build(BuildContext context) {
-    final chunks = agentMarkdownChunks(text);
+    final chunks = _chunker.split(widget.text);
     // A shared selection region avoids a separate scrollable EditableText for
     // every paragraph, while preserving long-press selection and link taps.
     // Long responses are parsed in stable chunks: while streaming, only the
     // last chunk changes and is parsed again.
     return SelectionArea(
       child: chunks.length == 1
-          ? _MarkdownChunk(text: text, onLink: onLink)
+          ? _MarkdownChunk(text: widget.text, onLink: widget.onLink)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -529,7 +536,10 @@ class _CachedMarkdown extends StatelessWidget {
                   Padding(
                     key: ValueKey(i),
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 14),
-                    child: _MarkdownChunk(text: chunks[i], onLink: onLink),
+                    child: _MarkdownChunk(
+                      text: chunks[i],
+                      onLink: widget.onLink,
+                    ),
                   ),
               ],
             ),

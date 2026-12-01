@@ -85,38 +85,70 @@ final _listItem = RegExp(r'^([-*+]|\d{1,9}[.)])(\s|$)');
 /// a list. Boundaries depend only on the text before them, so a streamed
 /// response keeps its earlier chunks and only the last one is parsed again.
 List<String> agentMarkdownChunks(String text, {int size = 1500}) {
-  if (text.length <= size) return [text];
-  final chunks = <String>[];
-  var start = 0;
-  var lineStart = 0;
-  String? fence;
-  var previousBlank = false;
-  while (lineStart < text.length) {
-    final newline = text.indexOf('\n', lineStart);
-    final lineEnd = newline < 0 ? text.length : newline;
-    final line = text.substring(lineStart, lineEnd);
-    final first = line.isEmpty ? 0 : line.codeUnitAt(0);
-    if (fence == null &&
-        previousBlank &&
-        lineStart - start >= size &&
-        line.isNotEmpty &&
-        first != 32 &&
+  return AgentMarkdownChunker(size: size).split(text);
+}
+
+/// Keep the fence and paragraph state at the last complete line. An unfinished
+/// line may still turn into a list marker or a fence on the next update.
+class AgentMarkdownChunker {
+  AgentMarkdownChunker({this.size = 1500});
+  final int size;
+  final _complete = <String>[];
+  String _previous = '';
+  List<String> _chunks = const [''];
+  int _start = 0;
+  int _lineStart = 0;
+  String? _fence;
+  bool _previousBlank = false;
+
+  bool _boundary(String text, int end) {
+    if (_fence != null ||
+        !_previousBlank ||
+        _lineStart - _start < size ||
+        _lineStart == end)
+      return false;
+    final first = text.codeUnitAt(_lineStart);
+    // Nine digits, delimiter and whitespace suffice to recognize a list.
+    return first != 32 &&
         first != 9 &&
-        !_listItem.hasMatch(line)) {
-      chunks.add(text.substring(start, lineStart));
-      start = lineStart;
-    }
-    final trimmed = line.trimLeft();
-    if (fence == null) {
-      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-        fence = trimmed.substring(0, 3);
-      }
-    } else if (trimmed.startsWith(fence)) {
-      fence = null;
-    }
-    previousBlank = line.trim().isEmpty;
-    lineStart = newline < 0 ? text.length : newline + 1;
+        !_listItem.hasMatch(
+          text.substring(_lineStart, math.min(end, _lineStart + 12)),
+        );
   }
-  chunks.add(text.substring(start));
-  return chunks;
+
+  List<String> split(String text) {
+    if (text == _previous) return _chunks;
+    var searchFrom = _previous.length;
+    if (!text.startsWith(_previous)) {
+      _complete.clear();
+      _start = _lineStart = searchFrom = 0;
+      _fence = null;
+      _previousBlank = false;
+    }
+    _previous = text;
+    var newline = text.indexOf('\n', searchFrom);
+    while (newline >= 0) {
+      if (_boundary(text, newline)) {
+        _complete.add(text.substring(_start, _lineStart));
+        _start = _lineStart;
+      }
+      final line = text.substring(_lineStart, newline).trimLeft();
+      if (_fence == null) {
+        if (line.startsWith('```') || line.startsWith('~~~')) {
+          _fence = line.substring(0, 3);
+        }
+      } else if (line.startsWith(_fence!)) {
+        _fence = null;
+      }
+      _previousBlank = line.isEmpty;
+      _lineStart = newline + 1;
+      newline = text.indexOf('\n', _lineStart);
+    }
+    final provisional = _boundary(text, text.length);
+    return _chunks = [
+      ..._complete,
+      if (provisional) text.substring(_start, _lineStart),
+      text.substring(provisional ? _lineStart : _start),
+    ];
+  }
 }
