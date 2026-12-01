@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-01 [Android 手机六项回归](migration.md#android-手机六项回归2026-12-01)。阅读器齿轮侧栏仅在移动期间暂停取样，R11 自动保存保持布局，首页布局、搜索浮层、漫画菜单与屏蔽原因封面均有定向回归。
+
 - 2026-11-30 [上游 v1.18.6 选择性同步、分支保留项和验证记录](upstream-v1.18.6-sync.md)。保留 A01–A16、O01–O10、R00–R12、C01–C06 和 M01–M02 的分支约束。
 
 - 工作分支：`codex/agent-center-tab`；`main` 仅用于 fork 同步，开发改动不提交或合入 `main`。
@@ -77,7 +79,7 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 | R08 | 被屏蔽项原因可查看封面；点击封面进入对应漫画详情，传递原 ID、来源、封面和标题，返回后保留原因列表；作者/关键词共用可点击文字原因区域，进入编辑后均可删除，封面点击不触发规则编辑；发现列表和收藏扫描结果行为一致；从原因窗口进入的详情中，标签和作者搜索使用详情所在导航器，推荐/搜索结果卡片继续沿用所在导航器，返回顺序为搜索→详情→原因窗口，不向下层页面暗中推入搜索；异步分批计算，过期弹窗/规则不能覆盖新状态 | `lib/features/comic_widgets/keyword_hidden_notice.dart`、`comic_tile.dart`、`lib/features/settings/keyword_blocking.dart`、`lib/features/settings/author_blocking.dart`；`test/features/settings/keyword_rules_widget_test.dart` 的封面导航/规则编辑分离回归、`keyword_display_persistence_test.dart`、`test/features/comic_details/tag_navigation_test.dart` |
 | R09 | 关键词管理独立扫描本地收藏以检查误伤；扫描只读，不隐藏/删除收藏；原页面查询结束后再打开结果，窗口及 generation 门禁有效 | `lib/features/settings/keyword_blocking.dart`、`lib/features/comic_widgets/keyword_hidden_notice.dart`；`test/features/settings/keyword_rules_widget_test.dart` |
 | R10 | 线条增强、夜览和调光位于阅读设置前部，并在「调节画面」快捷菜单共同提供；共享组件遵守全局/设备/单漫画作用域；亮度预览只刷新遮罩，结束后由真实宿主显式提供当前作用域的已提交值，独立外壳遵循传入快照；面板已卸载的晚到保存同样更新遮罩，不等待翻页；保存状态不反复改变菜单高度 | `lib/features/settings/reader_appearance.dart`、`lib/features/settings/reader_brightness.dart`、`lib/features/reader/scaffold.dart`、`shell_host.dart`、`settings_effects.dart`；`test/features/settings/reader_settings_persistence_test.dart`、`test/features/reader/brightness_test.dart`、`settings_effects_test.dart`、`shell_presentation_test.dart`、`reader_exit_integration_test.dart` 的快捷/侧栏三种作用域及面板卸载回归 |
-| R11 | 开关/选择器保存期间保留原 Element 和占位宽度；只按相关字段订阅，作用域变化才重建设置表单；持久化失败/重试、窗口退出等待仍有效 | `lib/features/settings/setting_components.dart`、`lib/features/settings/setting_field.dart`；`test/features/settings/setting_persistence_test.dart` 的原 Element/文字矩形断言、`reader_settings_persistence_test.dart`、`test/components/settings_save_host_test.dart` |
+| R11 | 主设置和阅读设置的开关、选择器和滑杆在自动保存期间保持原 Element、布局和输入反馈；只按相关字段订阅，作用域变化才重建设置表单；失败提示、重试和窗口退出等待均保留 | `lib/features/settings/setting_components.dart`、`lib/features/settings/setting_field.dart`；`test/features/settings/setting_persistence_test.dart` 的原 Element/文字矩形断言、`reader_settings_persistence_test.dart`、`test/components/settings_save_host_test.dart` |
 | R12 | 瀑布流同章节同页滚动不反复通知外壳；图片分块进度按 100 毫秒合并，连续图像使用双线性采样；异步解码改变前方尺寸时在布局内补偿可见锚点，不产生中间跳帧或取消拖动；前章晚到先等待滚动停止，再保留最新可见页及局部偏移，换章/退出取消等待；画廊预取按内容/布局/页码去重并在命令／拖动初期交接，保留 PhotoView、缩放及已有图像生命周期；分页避免整套设置重复解析和隐藏控件重建／动画；连续命令避免重复重启动画，保留空闲动画、合法输入与视觉页刷新；隐藏工具栏的收藏读完成不重建外壳，快捷收藏与失效重绑仍有效，保持实时设置与菜单功能 | `lib/features/reader/continuous_view.dart`、`gallery_view.dart`、`reader_page.dart`、`scaffold.dart`；`test/features/reader/continuous_owner_test.dart`、`waterfall_loading_stability_test.dart`、`comic_image_progress_test.dart`、`waterfall_controller_test.dart`、`gallery_page_continuity_test.dart`、`gallery_rotation_test.dart`、`reader_exit_integration_test.dart`、`page_layout_settings_test.dart`、`shell_presentation_test.dart`；滚动锚点实现在 `continuous_scroll.dart` |
 
 表内省略目录的阅读实现文件位于 `lib/features/reader/`，`comic_tile.dart` 位于 `lib/features/comic_widgets/`。来源及上游归因详见[候选表](upstream-issue-candidates.md)，不得把 R02 的导航调整直接写成已证实的上游 Navigator 缺陷。
