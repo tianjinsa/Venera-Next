@@ -2,6 +2,7 @@ import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:prism_ui/common_button.dart' as prism;
@@ -96,11 +97,18 @@ class _SearchResultPageState extends State<SearchResultPage> {
     } else if (suggestionsController.suggestions.isNotEmpty) {
       suggestionsController.entry = OverlayEntry(
         builder: (context) {
+          final media = MediaQuery.of(context);
+          final top = SliverSearchBar.extentOf(context);
+          final bottom = math.max(
+            media.padding.bottom,
+            media.viewInsets.bottom,
+          );
+          if (top + bottom >= media.size.height) return const SizedBox.shrink();
           return Positioned(
-            top: context.padding.top + 56,
+            top: top,
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: bottom,
             child: Material(
               child: _Suggestions(controller: suggestionsController),
             ),

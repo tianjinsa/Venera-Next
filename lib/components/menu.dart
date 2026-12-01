@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:venera_next/foundation/navigation_admission.dart';
 
+import 'mobile_dock_inset.dart';
+import 'mobile_ui.dart';
+
 /// One mounted UI owner retains its pending/open context menu.
 class MenuRouteController {
   MenuRouteController({this.ownerIdentity});
@@ -49,6 +52,8 @@ class MenuRouteController {
     final position = overlayBox.globalToLocal(location);
     final theme = InheritedTheme.capture(from: context, to: navigator.context);
     final items = List<MenuEntry>.unmodifiable(entries);
+    final dockClearance = MobileDockInset.of(context);
+    final mobile = MobileUi.enabledOf(context);
     final dismissLabel = MaterialLocalizations.of(
       context,
     ).modalBarrierDismissLabel;
@@ -79,6 +84,8 @@ class MenuRouteController {
         dismissLabel: dismissLabel,
         theme: theme,
         duration: duration,
+        dockClearance: dockClearance,
+        mobile: mobile,
         canSelect: alive,
         onSelect: (entry) {
           if (!alive() || operation.route?.isCurrent != true) return;
@@ -217,6 +224,8 @@ class _ContextMenuRoute extends PopupRoute<void> {
     required this.entries,
     required this.theme,
     required this.duration,
+    required this.dockClearance,
+    required this.mobile,
     required this.canSelect,
     required this.onSelect,
     required this.dismissLabel,
@@ -226,6 +235,8 @@ class _ContextMenuRoute extends PopupRoute<void> {
   final List<MenuEntry> entries;
   final CapturedThemes theme;
   final Duration duration;
+  final double dockClearance;
+  final bool mobile;
   final bool Function() canSelect;
   final ValueChanged<MenuEntry> onSelect;
   @override
@@ -243,21 +254,27 @@ class _ContextMenuRoute extends PopupRoute<void> {
     Animation<double> secondaryAnimation,
   ) {
     final media = MediaQuery.of(context);
+    final bottom = math.max(media.padding.bottom, media.viewInsets.bottom);
     final inset = EdgeInsets.fromLTRB(
       math.max(media.padding.left, media.viewInsets.left) + 8,
       math.max(media.padding.top, media.viewInsets.top) + 8,
       math.max(media.padding.right, media.viewInsets.right) + 8,
-      math.max(media.padding.bottom, media.viewInsets.bottom) + 8,
+      // The source tab's dock clearance already includes the system inset.
+      math.max(dockClearance, bottom) + 8,
     );
+    final width = entries.any((e) => e.icon != null) ? 242.0 : 216.0;
+    final scale = mobile ? math.max(1.0, media.textScaler.scale(14) / 14) : 1.0;
     return theme.wrap(
       CustomSingleChildLayout(
         delegate: _MenuLayout(
           position,
           inset,
-          entries.any((e) => e.icon != null) ? 242 : 216,
+          math.min(360, width * scale),
+          preferAbove: mobile,
         ),
         child: _MenuContents(
           entries: entries,
+          showScrollThumb: mobile,
           onSelect: (entry) {
             if (isCurrent && canSelect()) onSelect(entry);
           },
@@ -279,10 +296,16 @@ class _ContextMenuRoute extends PopupRoute<void> {
 }
 
 class _MenuLayout extends SingleChildLayoutDelegate {
-  const _MenuLayout(this.position, this.insets, this.width);
+  const _MenuLayout(
+    this.position,
+    this.insets,
+    this.width, {
+    required this.preferAbove,
+  });
   final Offset position;
   final EdgeInsets insets;
   final double width;
+  final bool preferAbove;
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
       BoxConstraints(
@@ -293,36 +316,39 @@ class _MenuLayout extends SingleChildLayoutDelegate {
         maxHeight: math.max(0, constraints.maxHeight - insets.vertical),
       );
   @override
-  Offset getPositionForChild(Size size, Size childSize) => Offset(
-    position.dx.clamp(
-      math.min(insets.left, size.width),
-      math.max(
-        math.min(insets.left, size.width),
-        size.width - insets.right - childSize.width,
-      ),
-    ),
-    position.dy.clamp(
-      math.min(insets.top, size.height),
-      math.max(
-        math.min(insets.top, size.height),
-        size.height - insets.bottom - childSize.height,
-      ),
-    ),
-  );
+  Offset getPositionForChild(Size size, Size childSize) {
+    final left = math.min(insets.left, size.width);
+    final right = math.max(left, size.width - insets.right - childSize.width);
+    final top = math.min(insets.top, size.height);
+    final bottom = math.max(top, size.height - insets.bottom);
+    final anchor = position.dy.clamp(top, bottom);
+    final above = anchor - childSize.height;
+    final y = preferAbove && anchor + childSize.height > bottom && above >= top
+        ? above
+        : anchor;
+    return Offset(
+      position.dx.clamp(left, right),
+      y.clamp(top, math.max(top, bottom - childSize.height)),
+    );
+  }
+
   @override
   bool shouldRelayout(_MenuLayout oldDelegate) =>
       position != oldDelegate.position ||
       insets != oldDelegate.insets ||
-      width != oldDelegate.width;
+      width != oldDelegate.width ||
+      preferAbove != oldDelegate.preferAbove;
 }
 
 class _MenuContents extends StatefulWidget {
   const _MenuContents({
     required this.entries,
+    required this.showScrollThumb,
     required this.onSelect,
     required this.onDismiss,
   });
   final List<MenuEntry> entries;
+  final bool showScrollThumb;
   final ValueChanged<MenuEntry> onSelect;
   final VoidCallback onDismiss;
   @override
@@ -364,72 +390,85 @@ class _MenuContentsState extends State<_MenuContents> {
         color: Theme.of(context).colorScheme.surfaceContainer,
         borderRadius: BorderRadius.circular(4),
         clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          controller: _scroll,
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < widget.entries.length; i++)
-                Builder(
-                  builder: (context) {
-                    final entry = widget.entries[i];
-                    return Semantics(
-                      button: true,
-                      child: InkWell(
-                        focusNode: _focus[i],
-                        autofocus: i == 0,
-                        onFocusChange: (focused) {
-                          if (focused) {
-                            Scrollable.ensureVisible(
-                              context,
-                              alignmentPolicy:
-                                  ScrollPositionAlignmentPolicy.explicit,
-                            );
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(4),
-                        onTap: () => widget.onSelect(entry),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 48),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (entry.icon != null) ...[
-                                  ExcludeSemantics(
-                                    child: Icon(
-                                      entry.icon,
-                                      size: 18,
-                                      color: entry.color,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                ],
-                                Expanded(
-                                  child: Text(
-                                    entry.text,
-                                    style: TextStyle(color: entry.color),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
-        ),
+        child: _scrollView(context),
       ),
     ),
   );
+
+  Widget _scrollView(BuildContext context) {
+    final scrollView = SingleChildScrollView(
+      controller: _scroll,
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < widget.entries.length; i++)
+            Builder(
+              builder: (context) {
+                final entry = widget.entries[i];
+                return Semantics(
+                  button: true,
+                  child: InkWell(
+                    focusNode: _focus[i],
+                    autofocus: i == 0,
+                    onFocusChange: (focused) {
+                      if (focused) {
+                        Scrollable.ensureVisible(
+                          context,
+                          alignmentPolicy:
+                              ScrollPositionAlignmentPolicy.explicit,
+                        );
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => widget.onSelect(entry),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (entry.icon != null) ...[
+                              ExcludeSemantics(
+                                child: Icon(
+                                  entry.icon,
+                                  size: 18,
+                                  color: entry.color,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: Text(
+                                entry.text,
+                                style: TextStyle(color: entry.color),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+    if (!widget.showScrollThumb) return scrollView;
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: Scrollbar(
+        controller: _scroll,
+        thumbVisibility: true,
+        child: scrollView,
+      ),
+    );
+  }
 }
 
 class MenuEntry {

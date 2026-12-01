@@ -1,10 +1,14 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderEditable;
+import 'package:prism_ui/button.dart' as prism show TonalButtonTheme;
 import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/shape.dart' as prism;
 import 'package:prism_ui/text_field.dart' as prism;
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:prism_ui/theme_data.dart' as prism show ColorScheme;
+import 'package:prism_ui/typography.dart' as prism;
 import 'package:venera_next/foundation/translations.dart';
 
 import 'mobile_search_route.dart';
@@ -35,6 +39,15 @@ class MobileGlobalSearchBar extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final FocusNode? focusNode;
   final Widget? action;
+
+  static double heightOf(BuildContext context) {
+    const body = prism.AppTextStyle.body;
+    final textHeight =
+        MediaQuery.textScalerOf(context).scale(body.size) *
+        body.leading /
+        body.size;
+    return math.max(52, textHeight + 16);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -93,24 +106,34 @@ class MobileGlobalSearchBar extends StatelessWidget {
     }
 
     final anchoredSubmit = onSubmitFrom;
+    final height = heightOf(context);
+    final insets = MediaQuery.paddingOf(context);
     return Material(
-      color: Theme.of(context).colorScheme.surface,
+      type: MaterialType.transparency,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(8, topPadding, 8, 0),
+        padding: EdgeInsets.fromLTRB(
+          8 + insets.left,
+          topPadding,
+          8 + insets.right,
+          0,
+        ),
         child: SizedBox(
-          height: 52,
+          height: height,
           child: Row(
             spacing: 8,
             children: [
-              MobileToolbarButton(
-                label: 'Back'.tl,
-                icon: const prism.GlyphIcon(prism.Glyphs.chevronBack),
-                onPressed: () => Navigator.maybePop(context),
+              prism.TonalButtonTheme(
+                glass: glass,
+                child: MobileToolbarButton(
+                  label: 'Back'.tl,
+                  icon: const prism.GlyphIcon(prism.Glyphs.chevronBack),
+                  onPressed: () => Navigator.maybePop(context),
+                ),
               ),
               Expanded(
                 child: SizedBox(
                   key: const ValueKey('mobile-global-search-field'),
-                  height: 46,
+                  height: height - 6,
                   child: anchoredSubmit == null
                       ? field(onSubmit)
                       : MobileSearchAnchor(
@@ -121,7 +144,8 @@ class MobileGlobalSearchBar extends StatelessWidget {
                         ),
                 ),
               ),
-              ?action,
+              if (action case final button?)
+                prism.TonalButtonTheme(glass: glass, child: button),
             ],
           ),
         ),

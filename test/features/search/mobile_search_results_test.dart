@@ -1,0 +1,393 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/mobile_dock_inset.dart';
+import 'package:venera_next/components/mobile_global_search_bar.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/features/comic_source/comic_source_api.dart';
+import 'package:venera_next/features/comic_widgets/comic_tile.dart';
+import 'package:venera_next/features/history/history_manager.dart';
+import 'package:venera_next/features/history/history_model.dart';
+import 'package:venera_next/features/history/history_page.dart';
+import 'package:venera_next/features/history/history_paging.dart';
+import 'package:venera_next/features/search/search.dart';
+import 'package:venera_next/foundation/app.dart';
+import 'package:venera_next/foundation/appdata.dart';
+import 'package:venera_next/foundation/app_data_operations.dart';
+import 'package:venera_next/foundation/comic_type.dart';
+import 'package:venera_next/foundation/res.dart';
+
+const _author = 'An Author With a Long Name';
+
+class _SearchSource extends Fake implements ComicSource {
+  _SearchSource(this.enableTagsSuggestions);
+
+  @override
+  String get key => 'fixture';
+
+  @override
+  String get name => 'Fixture source';
+
+  @override
+  RegExp? get idMatcher => null;
+
+  @override
+  bool get enableTagsTranslate => false;
+
+  @override
+  final bool enableTagsSuggestions;
+
+  @override
+  SearchPageData get searchPageData => SearchPageData(
+    null,
+    (_, _, _) async => Res([
+      for (var i = 0; i < 8; i++)
+        Comic(
+          'Result ${i + 1}',
+          '',
+          '$i',
+          i == 1 ? _author : null,
+          null,
+          '',
+          key,
+          null,
+          null,
+        ),
+    ], subData: 1),
+    null,
+  );
+}
+
+class _History extends HistoryManager {
+  _History() : super.create();
+
+  @override
+  Future<HistoryPageResult> getPage({
+    HistoryCursor? cursor,
+    int limit = 60,
+    String query = '',
+  }) async => HistoryPageResult([
+    for (var index = 0; index < 8; index++)
+      History(
+        id: '$index',
+        type: ComicType.local,
+        title: 'History ${index + 1}',
+        subtitle: index == 1 ? _author : '',
+        cover: '',
+        time: DateTime(2026),
+        ep: 1,
+        page: 1,
+        readEpisode: const {},
+        maxPage: 4,
+        readDurationMs: 0,
+      ),
+  ]);
+}
+
+void _configureSource({bool suggestions = false}) {
+  final source = _SearchSource(suggestions);
+  configureComicSourceRegistry(
+    all: () => [source],
+    find: (key) => key == source.key ? source : null,
+    fromIntKey: (_) => null,
+    isEmpty: () => false,
+  );
+  addTearDown(
+    () => configureComicSourceRegistry(
+      all: () => [],
+      find: (_) => null,
+      fromIntKey: (_) => null,
+      isEmpty: () => true,
+    ),
+  );
+}
+
+Future<void> _mount(
+  WidgetTester tester,
+  Widget page, {
+  required Size size,
+  double keyboard = 0,
+  double dock = 0,
+  double textScale = 1,
+}) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = size;
+  addTearDown(tester.view.reset);
+  final navigator = GlobalKey<NavigatorState>();
+  await tester.pumpWidget(
+    MaterialApp(
+      navigatorKey: navigator,
+      localizationsDelegates: const [MobileUiLocalizations.delegate],
+      theme: ThemeData(platform: TargetPlatform.android),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          padding: EdgeInsets.fromLTRB(14, 24, 12, keyboard == 0 ? 20 : 0),
+          viewPadding: const EdgeInsets.fromLTRB(14, 24, 12, 20),
+          viewInsets: EdgeInsets.only(bottom: keyboard),
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: MobileUiTheme(glass: 'off', child: child!),
+      ),
+      home: Scaffold(
+        body: MobileDockInset(clearance: dock, child: page),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _waitFor(WidgetTester tester, bool Function() ready) async {
+  final deadline = Stopwatch()..start();
+  while (!ready() && deadline.elapsed.inSeconds < 5) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 5)),
+    );
+    await tester.pump();
+  }
+  expect(ready(), isTrue);
+}
+
+Future<void> _finishWrites(WidgetTester tester) async {
+  var done = false;
+  final barrier = AppDataOperations.instance
+      .run(() {})
+      .then((_) => done = true);
+  await _waitFor(tester, () => done);
+  await barrier;
+}
+
+void main() {
+  setUpAll(() => App.dataPath = App.cachePath = Directory.systemTemp.path);
+  late Directory directory;
+  setUp(() {
+    directory = Directory.systemTemp.createTempSync('mobile-search-results-');
+    final oldPath = App.dataPath;
+    final values = <String, Object>{
+      'language': 'en-US',
+      'searchSources': ['fixture'],
+      'defaultSearchTarget': 'fixture',
+      'comicDisplayMode': 'detailed',
+      'comicTileScale': 1,
+      'comicListDisplayMode': 'continuous',
+      'blockedAuthors': <String>[],
+      'blockedWords': <String>[],
+      'disableSyncFields': '',
+    };
+    final oldValues = {
+      for (final key in values.keys) key: appdata.settings[key],
+    };
+    final previousHistory = List.of(appdata.searchHistory);
+    App.dataPath = directory.path;
+    values.forEach((key, value) => appdata.settings[key] = value);
+    configureComicWidgets(
+      tileImageProviderResolver: (_) => const AssetImage('assets/app_icon.png'),
+    );
+    addTearDown(() {
+      App.dataPath = oldPath;
+      appdata.searchHistory = previousHistory;
+      oldValues.forEach((key, value) => appdata.settings[key] = value);
+      configureComicWidgets();
+      directory.deleteSync(recursive: true);
+    });
+  });
+
+  for (final history in [false, true]) {
+    testWidgets(
+      'bottom comic long press can block its author in ${history ? 'history' : 'source results'}',
+      (tester) async {
+        final manager = history ? _History() : null;
+        if (manager != null) addTearDown(manager.dispose);
+        if (!history) _configureSource();
+        final size = history ? const Size(580, 380) : const Size(360, 435);
+        final keyboard = history ? 0.0 : 132.0;
+        final dock = history ? 73.0 : 0.0;
+        await _mount(
+          tester,
+          history
+              ? HistoryPage(manager: manager)
+              : const SearchResultPage(text: 'fixture', sourceKey: 'fixture'),
+          size: size,
+          keyboard: keyboard,
+          dock: dock,
+          textScale: 1.8,
+        );
+        final availableBottom = size.height - math.max(dock, keyboard);
+        final tile = find.byWidgetPredicate(
+          (widget) => widget is ComicTile && widget.comic.id == '1',
+        );
+        expect(tile, findsOneWidget);
+        final bounds = tester.getRect(tile);
+        final y = math.min(bounds.bottom, availableBottom) - 18;
+        expect(y, greaterThan(bounds.top + 8));
+        await tester.longPressAt(Offset(bounds.center.dx, y));
+        await tester.pumpAndSettle();
+
+        final author = find.text('Author: $_author');
+        expect(author, findsOneWidget);
+        final scroller = find
+            .ancestor(of: author, matching: find.byType(SingleChildScrollView))
+            .first;
+        final menu = tester.getRect(scroller);
+        expect(menu.bottom, closeTo(availableBottom - 8, .01));
+        expect(menu.width, greaterThan(242));
+        expect(
+          find.ancestor(of: scroller, matching: find.byType(Scrollbar)),
+          findsOneWidget,
+        );
+        bool wholeActionVisible() {
+          final bounds = tester.getRect(author);
+          return menu.intersect(bounds).height >= bounds.height - .01;
+        }
+
+        for (var swipe = 0; swipe < 5 && !wholeActionVisible(); swipe++) {
+          await tester.drag(scroller, Offset(0, -menu.height * .65));
+          await tester.pumpAndSettle();
+        }
+        expect(wholeActionVisible(), isTrue);
+        await tester.tap(author);
+        await tester.pumpAndSettle();
+        expect(author, findsNothing);
+        await _finishWrites(tester);
+        expect(appdata.settings['blockedAuthors'], [_author]);
+        final saved = jsonDecode(
+          File('${directory.path}/appdata.json').readAsStringSync(),
+        );
+        expect(saved['settings']['blockedAuthors'], [_author]);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets(
+    'source result starts below the bar and can be tapped through its gap',
+    (tester) async {
+      _configureSource();
+      final opened = <String>[];
+      configureComicWidgets(
+        tileImageProviderResolver: (_) =>
+            const AssetImage('assets/app_icon.png'),
+        comicPageBuilder:
+            ({required id, required sourceKey, cover, title, heroID}) {
+              opened.add(id);
+              return const Scaffold(body: Text('Comic details'));
+            },
+      );
+      await _mount(
+        tester,
+        const SearchResultPage(text: 'entry', sourceKey: 'fixture'),
+        size: const Size(390, 844),
+        textScale: 2.2,
+      );
+      final bar = find.byType(MobileGlobalSearchBar);
+      final field = find.byKey(const ValueKey('mobile-global-search-field'));
+      final first = find.byType(ComicTile).first;
+      final barBounds = tester.getRect(bar);
+      expect(tester.getTopLeft(find.byType(EditableText)).dy, greaterThan(24));
+      expect(tester.getRect(field).left, greaterThan(14));
+      expect(tester.getRect(field).right, lessThan(390 - 12));
+      expect(tester.getRect(first).top, greaterThanOrEqualTo(barBounds.bottom));
+      await tester.tap(find.text('Result 1'));
+      await tester.pumpAndSettle();
+      expect(opened, ['0']);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position
+          .jumpTo(75);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(bar), barBounds);
+      final gap = Offset(6, barBounds.bottom - 10);
+      expect(tester.getRect(first).contains(gap), isTrue);
+      await tester.tapAt(gap);
+      await tester.pumpAndSettle();
+      expect(opened, ['0', '0']);
+      await _finishWrites(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'source suggestions align below the scaled field and above the keyboard',
+    (tester) async {
+      _configureSource(suggestions: true);
+      await tester.runAsync(TagsTranslation.readData);
+      await _mount(
+        tester,
+        const SearchResultPage(text: 'initial', sourceKey: 'fixture'),
+        size: const Size(390, 620),
+        keyboard: 184,
+        textScale: 2.2,
+      );
+      await tester.enterText(find.byType(EditableText), 'big breasts');
+      await tester.pumpAndSettle();
+      final list = find.byType(ListView);
+      expect(list, findsOneWidget);
+      final panel = find
+          .ancestor(of: list, matching: find.byType(Material))
+          .first;
+      expect(
+        tester.getRect(panel).top,
+        closeTo(tester.getRect(find.byType(MobileGlobalSearchBar)).bottom, .01),
+      );
+      expect(tester.getRect(list).bottom, closeTo(620 - 184, .01));
+      await _finishWrites(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'the global entry keeps keyboard handoff and opens aggregate results',
+    (tester) async {
+      _configureSource();
+      appdata.settings['defaultSearchTarget'] = '_aggregated_';
+      await _mount(
+        tester,
+        const CustomScrollView(slivers: [SearchEntry()]),
+        size: const Size(390, 844),
+      );
+      await tester.tap(find.text('Search'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchPage), findsOneWidget);
+      final editor = find.byType(EditableText);
+      expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+      await tester.enterText(editor, 'query');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.byType(AggregatedSearchPage), findsOneWidget);
+      final source = find.text('Fixture source');
+      expect(
+        tester.getRect(source).top,
+        greaterThanOrEqualTo(
+          tester.getRect(find.byType(MobileGlobalSearchBar)).bottom,
+        ),
+      );
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+      expect(find.byType(SearchResultPage), findsOneWidget);
+      expect(find.text('Result 1'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AggregatedSearchPage), findsOneWidget);
+      await _finishWrites(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}
