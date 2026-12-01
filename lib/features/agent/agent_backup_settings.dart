@@ -42,22 +42,14 @@ class _AgentBackupSettingsPageState extends State<_AgentBackupSettingsPage>
   Future<void> _delete(Iterable<AgentSourceBackup> items) async {
     final list = items.toList();
     if (list.isEmpty || _deleting) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAgentDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除备份？'),
-        content: Text('将删除 ${list.length} 个备份，删除后无法用它们还原漫画源。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除备份？',
+      content: Text('将删除 ${list.length} 个备份，删除后无法用它们还原漫画源。'),
+      cancelLabel: '取消',
+      confirmLabel: '删除',
+      destructive: true,
+      confirm: () => true,
     );
     if (confirmed != true || !mounted) return;
     setState(() => _deleting = true);

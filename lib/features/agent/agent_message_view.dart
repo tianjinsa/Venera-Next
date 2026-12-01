@@ -5,6 +5,8 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:venera_next/routing/app_links.dart';
 import 'agent_attachment_view.dart';
+import 'agent_action_button.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 import 'agent_disclosure.dart';
 import 'agent_image_view.dart';
 import 'agent_models.dart';
@@ -118,14 +120,20 @@ class AgentMessageActions extends StatelessWidget {
     String label,
     IconData icon,
     VoidCallback? action,
-  ) => IconButton(
-    tooltip: label,
-    onPressed: action,
-    icon: Icon(icon, size: 15),
-    color: Theme.of(context).colorScheme.onSurfaceVariant,
-    visualDensity: VisualDensity.compact,
-    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-  );
+  ) => MobileUi.enabledOf(context)
+      ? MobileToolbarButton(
+          label: label,
+          icon: Icon(icon, size: 18),
+          onPressed: action,
+        )
+      : IconButton(
+          tooltip: label,
+          onPressed: action,
+          icon: Icon(icon, size: 15),
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+        );
 }
 
 bool agentToolHasFailure(AgentJson part) {
@@ -339,22 +347,22 @@ class AgentMessageParts extends StatelessWidget {
               spacing: 4,
               children: [
                 if (showcaseId != null)
-                  TextButton.icon(
+                  AgentActionButton(
                     onPressed: () => onShowcase(showcaseId),
-                    icon: const Icon(Icons.view_sidebar_outlined, size: 14),
-                    label: const Text('查看漫画'),
+                    icon: Icons.view_sidebar_outlined,
+                    label: '查看漫画',
                   ),
                 if (undoId != null && hasUndo(undoId))
-                  TextButton.icon(
+                  AgentActionButton(
                     onPressed: busy ? null : () => onUndo(undoId),
-                    icon: const Icon(Icons.undo, size: 14),
-                    label: const Text('撤销移除'),
+                    icon: Icons.undo,
+                    label: '撤销移除',
                   ),
                 if (canRetry(part))
-                  TextButton.icon(
+                  AgentActionButton(
                     onPressed: busy ? null : () => onRetry(part),
-                    icon: const Icon(Icons.refresh, size: 14),
-                    label: const Text('重试工具'),
+                    icon: Icons.refresh,
+                    label: '重试工具',
                   ),
               ],
             ),

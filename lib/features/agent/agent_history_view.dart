@@ -47,6 +47,9 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   @override
   void didUpdateWidget(covariant AgentHistoryPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_selected.isEmpty ||
+        identical(oldWidget.conversations, widget.conversations))
+      return;
     final visible = widget.conversations.map((c) => c.id).toSet();
     _selected.removeWhere((id) => !visible.contains(id));
   }
@@ -282,9 +285,11 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     final all =
         widget.conversations.isNotEmpty &&
         _selected.length == widget.conversations.length;
-    final selectedBytes = widget.conversations
-        .where((c) => _selected.contains(c.id))
-        .fold<int>(0, (total, c) => total + c.storageBytes);
+    final selectedBytes = _selected.isEmpty
+        ? 0
+        : widget.conversations
+              .where((c) => _selected.contains(c.id))
+              .fold<int>(0, (total, c) => total + c.storageBytes);
     if (widget.mobile) return _mobileContent(context, all, selectedBytes);
     return Column(
       children: [

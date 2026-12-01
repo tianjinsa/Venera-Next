@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/common_button.dart' as prism;
+import 'package:venera_next/components/mobile_ui.dart';
 
 /// Compact, independently expandable activity. Explicit storage identifiers
 /// keep expansion state separate from the scroll positions of selectable text.
@@ -82,63 +84,103 @@ class _AgentDisclosureState extends State<AgentDisclosure> {
   Widget build(BuildContext context) {
     final color =
         widget.color ?? Theme.of(context).colorScheme.onSurfaceVariant;
+    void toggle() {
+      setState(() => _expanded = !_expanded);
+      _remember();
+    }
+
+    final mobile = MobileUi.enabledOf(context);
+    final leading = IconTheme(
+      data: IconThemeData(color: color, size: mobile ? 18 : 15),
+      child: widget.leading,
+    );
+    final chevron = AnimatedRotation(
+      turns: _expanded ? .25 : 0,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 150),
+      child: const Icon(Icons.chevron_right, size: 16),
+    );
+    final label = Text(
+      widget.label,
+      style: mobile
+          ? Theme.of(context).textTheme.labelLarge?.copyWith(color: color)
+          : const TextStyle(fontSize: 13),
+    );
+    final detail = widget.detail?.isNotEmpty == true
+        ? Text(
+            widget.detail!,
+            maxLines: mobile ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: color),
+          )
+        : null;
+    final key = ValueKey('toggle-${widget.storageId}');
     final header = Row(
       children: [
         Expanded(
           child: Semantics(
             expanded: _expanded,
-            child: TextButton(
-              key: ValueKey('toggle-${widget.storageId}'),
-              style: TextButton.styleFrom(
-                foregroundColor: color,
-                minimumSize: const Size(40, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                alignment: Alignment.centerLeft,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              onPressed: () {
-                setState(() => _expanded = !_expanded);
-                _remember();
-              },
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconTheme(
-                    data: IconThemeData(color: color, size: 15),
-                    child: widget.leading,
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      widget.label,
-                      style: const TextStyle(fontSize: 13),
+            child: mobile
+                ? prism.TextButton(
+                    key: key,
+                    onPressed: toggle,
+                    style: prism.ButtonStyle.from(
+                      foregroundColor: color,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(44, 44),
                     ),
-                  ),
-                  if (widget.detail?.isNotEmpty == true) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        widget.detail!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: color.withValues(alpha: .75),
+                    child: Row(
+                      children: [
+                        leading,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [label, if (detail != null) detail],
+                          ),
                         ),
+                        const SizedBox(width: 4),
+                        chevron,
+                      ],
+                    ),
+                  )
+                : TextButton(
+                    key: key,
+                    onPressed: toggle,
+                    style: TextButton.styleFrom(
+                      foregroundColor: color,
+                      minimumSize: const Size(40, 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 8,
+                      ),
+                      alignment: Alignment.centerLeft,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                  ],
-                  const SizedBox(width: 4),
-                  AnimatedRotation(
-                    turns: _expanded ? .25 : 0,
-                    duration: const Duration(milliseconds: 150),
-                    child: const Icon(Icons.chevron_right, size: 16),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        leading,
+                        const SizedBox(width: 8),
+                        Flexible(child: label),
+                        if (detail != null) ...[
+                          const SizedBox(width: 8),
+                          Flexible(child: detail),
+                        ],
+                        const SizedBox(width: 4),
+                        chevron,
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            ),
           ),
         ),
         if (widget.trailing != null) widget.trailing!,

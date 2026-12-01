@@ -11,8 +11,13 @@ List<String> agentTextChunks(String text, {int size = 2048}) {
   while (start < text.length) {
     var end = math.min(start + size, text.length);
     if (end < text.length) {
-      final lineEnd = text.lastIndexOf('\n', end - 1);
-      if (lineEnd >= start + size ~/ 2) {
+      // Search only this window, even for a megabyte-long JSON string.
+      var lineEnd = end - 1;
+      final earliest = start + size ~/ 2;
+      while (lineEnd >= earliest && text.codeUnitAt(lineEnd) != 10) {
+        lineEnd--;
+      }
+      if (lineEnd >= earliest) {
         end = lineEnd + 1;
       } else {
         // A very long line without breaks: only a complete window is final.

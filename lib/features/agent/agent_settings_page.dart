@@ -18,6 +18,7 @@ import 'package:venera_next/foundation/app_page_route.dart';
 import 'package:venera_next/components/appbar.dart';
 
 import 'agent_models.dart';
+import 'agent_dialog.dart';
 import 'agent_model_discovery.dart';
 import 'agent_mobile_sheet.dart';
 import 'agent_model_picker.dart';
@@ -70,8 +71,9 @@ class _AgentSettingsPageState extends State<AgentSettingsPage>
   AgentStore get store => widget.store;
 
   Future<void> _open(Widget page) async {
-    await Navigator.of(context)
-        .push(_agentSettingsRoute<void>(context, (_) => page));
+    await Navigator.of(
+      context,
+    ).push(_agentSettingsRoute<void>(context, (_) => page));
     if (mounted) setState(() {});
   }
 
@@ -187,22 +189,14 @@ class _AgentModelsPageState extends State<AgentModelsPage>
   }
 
   Future<void> _delete(AgentModel model) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showAgentDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('删除“${model.name}”？'),
-        content: const Text('历史消息会保留。以后仍可重新配置该模型。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除“${model.name}”？',
+      content: const Text('历史消息会保留。以后仍可重新配置该模型。'),
+      cancelLabel: '取消',
+      confirmLabel: '删除',
+      destructive: true,
+      confirm: () => true,
     );
     if (confirm != true || !mounted) return;
     final settings = store.settings;

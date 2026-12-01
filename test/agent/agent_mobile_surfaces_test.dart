@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/dialog.dart' as prism show AlertDialog;
+import 'package:prism_ui/text_field.dart' as prism show TextFormField;
 import 'package:prism_ui/search_field.dart' as prism show SearchField;
 import 'package:prism_ui/sheet_header.dart' as prism show SheetDragHandle;
 import 'package:prism_ui/snap_sheet.dart' as prism show SnapSheetRoute;
@@ -63,6 +65,28 @@ void main() {
       );
       expect(tester.widget<CustomScrollView>(historyScroll).primary, isTrue);
       expect(find.byType(prism.SearchField), findsOneWidget);
+      final options = find.descendant(
+        of: find.byKey(ValueKey('history-${earlier.id}')),
+        matching: _toolbarButton('对话选项'),
+      );
+      await tester.tap(options);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重命名'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      final editor = find.descendant(
+        of: find.byType(prism.TextFormField),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(editor, '重命名后的对话');
+      expect(tester.getBottomLeft(find.text('确定')).dy, lessThan(844 - 300));
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(store.conversations('重命名后').single.id, earlier.id);
+      final renamed = '重命名后的对话';
       expect(
         find.byKey(const ValueKey('agent-history-delete-selected')),
         findsNothing,
@@ -77,11 +101,11 @@ void main() {
         const ValueKey('agent-history-delete-selected'),
       );
       expect(delete, findsOneWidget);
-      await tester.tap(find.text(earlier.title));
+      await tester.tap(find.text(renamed));
       await tester.pumpAndSettle();
       await tester.tap(delete);
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(prism.AlertDialog), findsOneWidget);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -100,7 +124,7 @@ void main() {
 
       await tester.tap(_toolbarButton('历史对话'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(earlier.title));
+      await tester.tap(find.text(renamed));
       await tester.pumpAndSettle();
       expect(history, findsNothing);
       expect(controller.conversation.id, earlier.id);
@@ -133,6 +157,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();
       tester.view
+        ..resetViewInsets()
         ..resetPadding()
         ..resetPhysicalSize()
         ..resetDevicePixelRatio();

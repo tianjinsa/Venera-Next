@@ -12,7 +12,7 @@ import 'package:prism_ui/common_button.dart'
 import 'package:prism_ui/popup.dart' as prism show PopupMenuItem;
 import 'package:prism_ui/text_field.dart'
     as prism
-    show InputDecoration, TextField;
+    show InputDecoration, TextField, TextFormField;
 import 'package:venera_next/foundation/app_page_route.dart';
 import 'package:venera_next/components/mobile_dock_inset.dart';
 import 'package:venera_next/components/mobile_ui.dart';
@@ -20,6 +20,8 @@ import 'package:venera_next/features/comic_source/comic_source.dart';
 
 import 'agent_attachment_view.dart';
 import 'agent_controller.dart';
+import 'agent_dialog.dart';
+import 'agent_action_button.dart';
 import 'agent_floating_composer.dart';
 import 'agent_history_view.dart';
 import 'agent_images.dart';
@@ -386,35 +388,33 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     String initial, {
     bool multiline = false,
   }) async {
-    final input = TextEditingController(text: initial);
-    final result = await showDialog<String>(
+    var draft = initial;
+    return showAgentDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: TextField(
-            controller: input,
-            autofocus: true,
-            minLines: multiline ? 3 : 1,
-            maxLines: multiline ? 8 : 1,
-            decoration: const InputDecoration(border: OutlineInputBorder()),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, input.text),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
+      title: title,
+      confirmLabel: '确定',
+      confirm: () => draft,
+      hasFields: true,
+      content: MobileUi.enabledOf(context)
+          ? prism.TextFormField(
+              initialValue: initial,
+              autofocus: true,
+              minLines: multiline ? 3 : 1,
+              maxLines: multiline ? 8 : 1,
+              onChanged: (value) => draft = value,
+            )
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: TextFormField(
+                initialValue: initial,
+                autofocus: true,
+                minLines: multiline ? 3 : 1,
+                maxLines: multiline ? 8 : 1,
+                onChanged: (value) => draft = value,
+                decoration: const InputDecoration(border: OutlineInputBorder()),
+              ),
+            ),
     );
-    input.dispose();
-    return result;
   }
 
   Future<bool> _deleteConversations(
@@ -424,29 +424,18 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       0,
       (total, c) => total + c.storageBytes,
     );
-    final approved = await showDialog<bool>(
+    final approved = await showAgentDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          conversations.length == 1
-              ? '删除这段对话？'
-              : '删除 ${conversations.length} 段对话？',
-        ),
-        content: Text(
-          '将一并删除图片、文件、文字、工具运行记录和展示记录，内容约 ${agentFormatBytes(bytes)}。\n\n已经加入收藏和稍后再看的漫画不受影响。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey('agent-confirm-delete'),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
+      title: conversations.length == 1
+          ? '删除这段对话？'
+          : '删除 ${conversations.length} 段对话？',
+      content: Text(
+        '将一并删除图片、文件、文字、工具运行记录和展示记录，内容约 ${agentFormatBytes(bytes)}。\n\n已经加入收藏和稍后再看的漫画不受影响。',
       ),
+      confirmLabel: '删除',
+      confirm: () => true,
+      destructive: true,
+      confirmKey: const ValueKey('agent-confirm-delete'),
     );
     if (approved != true || !mounted) return false;
     try {
@@ -556,12 +545,13 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                     children: [
                       Text(_loadError!),
                       const SizedBox(height: 12),
-                      FilledButton(
+                      AgentActionButton(
+                        primary: true,
                         onPressed: () {
                           setState(() => _loadError = null);
                           _load();
                         },
-                        child: const Text('重新打开'),
+                        label: '重新打开',
                       ),
                     ],
                   ),
@@ -867,9 +857,11 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  controller.error!,
-                  style: Theme.of(context).textTheme.bodySmall,
+                _boundedNotice(
+                  Text(
+                    controller.error!,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
                 Wrap(
                   spacing: 8,
@@ -991,19 +983,27 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           ),
           if (noModel) ...[
             const SizedBox(height: 20),
-            FilledButton.icon(
+            AgentActionButton(
+              primary: true,
               onPressed: () => _act(_settings),
-              icon: const Icon(Icons.settings_outlined),
-              label: const Text('配置模型'),
+              icon: Icons.settings_outlined,
+              label: '配置模型',
             ),
           ],
           const SizedBox(height: 8),
-          TextButton.icon(
+          AgentActionButton(
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ComicSourcePage()),
+              MobileUi.enabledOf(context)
+                  ? AppPageRoute<void>(
+                      mobile: true,
+                      builder: (_) => const ComicSourcePage(),
+                    )
+                  : MaterialPageRoute<void>(
+                      builder: (_) => const ComicSourcePage(),
+                    ),
             ),
-            icon: const Icon(Icons.extension_outlined),
-            label: const Text('管理漫画源'),
+            icon: Icons.extension_outlined,
+            label: '管理漫画源',
           ),
         ],
       ),
@@ -1025,6 +1025,13 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         ? '等待模型返回 token 使用统计后更新占用量。达到容量90%时自动压缩。'
         : '最近一次响应：输入 ${usage.inputTokens ?? "未知"}（其中缓存 ${usage.cachedTokens ?? "未知"}），输出 ${usage.outputTokens ?? "未知"}。总计 ${usage.totalTokens} tokens。缓存属于输入时不重复计数。';
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    final VoidCallback? compact =
+        controller.compacting ||
+            controller.compactionQueued ||
+            controller.isStopping ||
+            (!controller.busy && !controller.canCompact)
+        ? null
+        : () => _act(controller.requestCompaction);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
       child: Row(
@@ -1033,66 +1040,72 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             // Tapping the status moves to the newest message.
             child: ValueListenableBuilder<bool>(
               valueListenable: _belowBottom,
-              builder: (context, below, _) => InkWell(
-                key: const ValueKey('agent-jump-bottom'),
-                borderRadius: BorderRadius.circular(8),
-                onTap: _jumpToBottom,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.data_usage, size: 14, color: color),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Tooltip(
-                          message: detail,
-                          child: Text(
-                            label,
-                            key: const ValueKey('agent-context-status'),
-                            style: Theme.of(
-                              context,
-                            ).textTheme.bodySmall?.copyWith(color: color),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+              builder: (context, below, _) => Semantics(
+                button: true,
+                label: below ? '跳到最新消息' : null,
+                child: InkWell(
+                  key: const ValueKey('agent-jump-bottom'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _jumpToBottom,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.data_usage, size: 14, color: color),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Tooltip(
+                            message: detail,
+                            child: Text(
+                              label,
+                              key: const ValueKey('agent-context-status'),
+                              style: Theme.of(
+                                context,
+                              ).textTheme.bodySmall?.copyWith(color: color),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
-                      ),
-                      if (below) ...[
-                        const SizedBox(width: 4),
-                        RotatedBox(
-                          key: const ValueKey('agent-jump-bottom-icon'),
-                          quarterTurns: 1,
-                          child: Icon(
-                            Icons.double_arrow_rounded,
-                            size: 14,
-                            color: Theme.of(context).colorScheme.primary,
+                        if (below) ...[
+                          const SizedBox(width: 4),
+                          RotatedBox(
+                            key: const ValueKey('agent-jump-bottom-icon'),
+                            quarterTurns: 1,
+                            child: Icon(
+                              Icons.double_arrow_rounded,
+                              size: 14,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-          IconButton(
-            key: const ValueKey('agent-compact'),
-            tooltip: '压缩上下文',
-            onPressed:
-                controller.compacting ||
-                    controller.compactionQueued ||
-                    controller.isStopping ||
-                    (!controller.busy && !controller.canCompact)
-                ? null
-                : () => _act(controller.requestCompaction),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            padding: EdgeInsets.zero,
-            icon: const Icon(Icons.compress_rounded, size: 18),
-          ),
+          if (MobileUi.enabledOf(context))
+            MobileToolbarButton(
+              key: const ValueKey('agent-compact'),
+              label: '压缩上下文',
+              onPressed: compact,
+              icon: const Icon(Icons.compress_rounded, size: 18),
+            )
+          else
+            IconButton(
+              key: const ValueKey('agent-compact'),
+              tooltip: '压缩上下文',
+              onPressed: compact,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.compress_rounded, size: 18),
+            ),
         ],
       ),
     );
@@ -1380,6 +1393,15 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _boundedNotice(Widget text) => MobileUi.enabledOf(context)
+      ? ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .14,
+          ),
+          child: SingleChildScrollView(primary: false, child: text),
+        )
+      : text;
+
   Widget _confirmation(AgentConfirmation confirmation) {
     final args = confirmation.arguments;
     final count = args['comics'] ?? args['comic_ids'] ?? args['keys'];
@@ -1412,45 +1434,48 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: 6),
-            Text(
-              [
-                if (count is List)
-                  args['keys'] != null
-                      ? '涉及 ${count.length} 个漫画源'
-                      : '涉及 ${count.length} 本漫画',
-                if (args['source_key'] != null) '漫画源：${args['source_key']}',
-                if (args['action'] != null)
-                  '操作：${actions[args['action']] ?? args['action']}',
-                if (args['folder'] != null) '收藏夹：${args['folder']}',
-                if (args['from_folder'] != null)
-                  '从“${args['from_folder']}”移到“${args['to_folder']}”',
-                if (args['name'] != null) '名称：${args['name']}',
-                if (args['names'] is List)
-                  '名称：${(args['names'] as List).join('、')}',
-                if (args['renames'] is List)
-                  '重命名 ${(args['renames'] as List).length} 个收藏夹',
-                if (args['add'] is List && (args['add'] as List).isNotEmpty)
-                  '添加：${(args['add'] as List).join('、')}',
-                if (args['remove'] is List &&
-                    (args['remove'] as List).isNotEmpty)
-                  '移除：${(args['remove'] as List).join('、')}',
-              ].join(' · '),
+            _boundedNotice(
+              Text(
+                [
+                  if (count is List)
+                    args['keys'] != null
+                        ? '涉及 ${count.length} 个漫画源'
+                        : '涉及 ${count.length} 本漫画',
+                  if (args['source_key'] != null) '漫画源：${args['source_key']}',
+                  if (args['action'] != null)
+                    '操作：${actions[args['action']] ?? args['action']}',
+                  if (args['folder'] != null) '收藏夹：${args['folder']}',
+                  if (args['from_folder'] != null)
+                    '从“${args['from_folder']}”移到“${args['to_folder']}”',
+                  if (args['name'] != null) '名称：${args['name']}',
+                  if (args['names'] is List)
+                    '名称：${(args['names'] as List).join('、')}',
+                  if (args['renames'] is List)
+                    '重命名 ${(args['renames'] as List).length} 个收藏夹',
+                  if (args['add'] is List && (args['add'] as List).isNotEmpty)
+                    '添加：${(args['add'] as List).join('、')}',
+                  if (args['remove'] is List &&
+                      (args['remove'] as List).isNotEmpty)
+                    '移除：${(args['remove'] as List).join('、')}',
+                ].join(' · '),
+              ),
             ),
             Wrap(
               spacing: 8,
               children: [
-                FilledButton(
+                AgentActionButton(
+                  primary: true,
                   onPressed: () => _controller!.answerConfirmation(true),
-                  child: const Text('允许'),
+                  label: '允许',
                 ),
-                TextButton(
+                AgentActionButton(
                   onPressed: () => _controller!.answerConfirmation(false),
-                  child: const Text('拒绝'),
+                  label: '拒绝',
                 ),
-                TextButton(
+                AgentActionButton(
                   onPressed: () =>
                       _controller!.answerConfirmation(true, allowSession: true),
-                  child: const Text('本会话允许'),
+                  label: '本会话允许',
                 ),
               ],
             ),

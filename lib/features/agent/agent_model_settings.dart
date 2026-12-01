@@ -99,22 +99,14 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
     if (_saving || _askingToLeave) return;
     _askingToLeave = true;
     try {
-      final discard = await showDialog<bool>(
+      final discard = await showAgentDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('放弃未保存的修改？'),
-          content: const Text('本次模型配置尚未保存，可以返回继续编辑。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('继续编辑'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('放弃修改'),
-            ),
-          ],
-        ),
+        title: '放弃未保存的修改？',
+        content: const Text('本次模型配置尚未保存，可以返回继续编辑。'),
+        cancelLabel: '继续编辑',
+        confirmLabel: '放弃修改',
+        destructive: true,
+        confirm: () => true,
       );
       if (discard == true && mounted) _leave();
     } finally {
@@ -149,10 +141,9 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
 
   bool get _isNative => _protocol != AgentProtocol.chat;
 
-  List<AgentThinkingLevel> get _nativeLevels =>
-      AgentThinkingLevel.native(_protocol)
-          .where((level) => _native.contains(level.id))
-          .toList();
+  List<AgentThinkingLevel> get _nativeLevels => AgentThinkingLevel.native(
+    _protocol,
+  ).where((level) => _native.contains(level.id)).toList();
 
   void _toggleNative(String id, bool selected) {
     if (!selected && _nativeLevels.length == 1 && _native.contains(id)) return;
@@ -240,8 +231,9 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
       // A delayed clipboard response must not replace a newer manual edit.
       if (field.text != previousText) return;
       if (text == null || text.trim().isEmpty) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('剪贴板中没有可粘贴的文本')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('剪贴板中没有可粘贴的文本')));
         return;
       }
       field.value = TextEditingValue(
@@ -250,8 +242,9 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
       );
     } catch (_) {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('无法读取剪贴板，请长按输入框粘贴')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('无法读取剪贴板，请长按输入框粘贴')));
       }
     } finally {
       if (mounted) setState(() => _pastingKey = false);
@@ -371,8 +364,9 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
         setState(() {
           _error = e is FormatException ? e.message : '配置无效或保存失败，请检查各项内容';
         });
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(_error!)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_error!)));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
