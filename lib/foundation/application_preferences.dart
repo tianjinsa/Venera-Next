@@ -108,6 +108,8 @@ abstract final class AppearancePreferences {
 abstract final class HomePreferences {
   static const moduleOrder = StringListPreference('homeModuleOrder');
   static const hiddenModules = StringListPreference('hiddenHomeModules');
+
+  // Retain this key when reading and writing earlier settings and backups.
   static const showLayoutShortcut = BoolPreference(
     'showHomeLayoutShortcut',
     true,

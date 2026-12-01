@@ -34,7 +34,7 @@ enum HomeModule {
 }
 
 class HomeLayout {
-  const HomeLayout._(this.order, this.hidden, {this.showLayoutShortcut = true});
+  const HomeLayout._(this.order, this.hidden);
 
   factory HomeLayout.read() {
     final store = GlobalPreferenceStore(appdata.settings);
@@ -48,28 +48,18 @@ class HomeLayout {
     return HomeLayout._(order.toList(), {
       for (final module in HomeModule.values)
         if (hidden.contains(module.id)) module,
-    }, showLayoutShortcut: store.read(HomePreferences.showLayoutShortcut));
+    });
   }
 
   static const _defaults = HomeLayout._(HomeModule.values, {});
   final List<HomeModule> order;
   final Set<HomeModule> hidden;
-  final bool showLayoutShortcut;
 
   bool sameLayout(HomeLayout other) =>
-      showLayoutShortcut == other.showLayoutShortcut &&
-      listEquals(order, other.order) &&
-      setEquals(hidden, other.hidden);
+      listEquals(order, other.order) && setEquals(hidden, other.hidden);
 
-  HomeLayout _copyWith({
-    List<HomeModule>? order,
-    Set<HomeModule>? hidden,
-    bool? showLayoutShortcut,
-  }) => HomeLayout._(
-    order ?? this.order,
-    hidden ?? this.hidden,
-    showLayoutShortcut: showLayoutShortcut ?? this.showLayoutShortcut,
-  );
+  HomeLayout _copyWith({List<HomeModule>? order, Set<HomeModule>? hidden}) =>
+      HomeLayout._(order ?? this.order, hidden ?? this.hidden);
 
   Future<void> _persist() => appdata.updateSettings<void>((settings) {
     final store = GlobalPreferenceStore(settings);
@@ -80,7 +70,6 @@ class HomeLayout {
       for (final item in order)
         if (hidden.contains(item)) item.id,
     ]);
-    store.write(HomePreferences.showLayoutShortcut, showLayoutShortcut);
   });
 }
 
@@ -154,31 +143,16 @@ class _HomeLayoutPageState extends SettingsSaveState<HomeLayoutPage> {
     );
   }
 
-  Widget _buildHeader({required bool isTv}) {
-    Widget heading(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-      child: Semantics(
-        header: true,
-        child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+  Widget _buildHeader() => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+    child: Semantics(
+      header: true,
+      child: Text(
+        'Home modules'.tl,
+        style: Theme.of(context).textTheme.titleSmall,
       ),
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _visibilitySwitch(
-          'Show home layout shortcut'.tl,
-          _draft.showLayoutShortcut,
-          (shown) => setState(
-            () => _draft = _draft._copyWith(showLayoutShortcut: shown),
-          ),
-          autofocus: isTv,
-        ),
-        const Divider(indent: 12, endIndent: 12),
-        heading('Home modules'.tl),
-      ],
-    );
-  }
+    ),
+  );
 
   Widget _buildRow(int index, {required bool isTv}) {
     final module = _draft.order[index];
@@ -207,6 +181,7 @@ class _HomeLayoutPageState extends SettingsSaveState<HomeLayoutPage> {
             module._label,
             !_draft.hidden.contains(module),
             (shown) => _setShown(module, shown),
+            autofocus: isTv && index == 0,
           ),
         ),
         ExcludeFocus(
@@ -232,7 +207,7 @@ class _HomeLayoutPageState extends SettingsSaveState<HomeLayoutPage> {
   @override
   Widget build(BuildContext context) {
     final isTv = TvNavigation.enabledOf(context);
-    final header = _buildHeader(isTv: isTv);
+    final header = _buildHeader();
     const listPadding = EdgeInsets.symmetric(horizontal: 8);
     return Scaffold(
       appBar: AppBar(title: Text('Customize home'.tl)),
