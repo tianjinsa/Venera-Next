@@ -112,28 +112,29 @@ class Appdata with Init {
   }) => AppDataOperations.instance.access(() {
     final path = App.dataPath;
     return _enqueueWrite(() async {
-      final before = jsonDecode(jsonEncode(toJson())) as Map<String, dynamic>;
+      final original = jsonEncode(toJson());
+      final before = jsonDecode(original) as Map<String, dynamic>;
+      final beforeSettings = before['settings'] as Map<String, dynamic>;
+      final draftData = jsonDecode(original) as Map<String, dynamic>;
       final draft = Settings._create().._batchDepth = 1;
       draft._data
         ..clear()
-        ..addAll(
-          jsonDecode(jsonEncode(before['settings'])) as Map<String, dynamic>,
-        );
-      final history = List<String>.from(before['searchHistory'] as List);
+        ..addAll(draftData['settings'] as Map<String, dynamic>);
+      final history = List<String>.from(draftData['searchHistory'] as List);
       final result = change(draft, history);
       _requireSynchronousEdit(result);
       final snapshot = jsonEncode({
         'settings': draft._data,
         'searchHistory': history,
       });
-      final contents = _appDataContents(snapshot);
+      final published = jsonDecode(snapshot) as Map<String, dynamic>;
+      final contents = _appDataContents(snapshot, decoded: published);
       if (beforePersist != null) {
         _requireSynchronousEdit(beforePersist(Map.unmodifiable(contents)));
       }
-      final published = jsonDecode(snapshot) as Map<String, dynamic>;
       final settingsChanged = _applyChangedFields(
         settings._data,
-        before['settings'] as Map<String, dynamic>,
+        beforeSettings,
         published['settings'] as Map<String, dynamic>,
       );
       final historyChanged = !listEquals(
@@ -328,17 +329,25 @@ class Appdata with Init {
     return next;
   }
 
-  Map<String, String> _appDataContents(String data) {
-    final json = jsonDecode(data) as Map<String, dynamic>;
+  Map<String, String> _appDataContents(
+    String data, {
+    Map<String, dynamic>? decoded,
+  }) {
+    final json = decoded ?? jsonDecode(data) as Map<String, dynamic>;
+    final settings = json['settings'] as Map<String, dynamic>;
     final contents = {'appdata.json': data};
     final disableSyncFields = SyncConfiguration.readExcludedFields(
-      json['settings']['disableSyncFields'],
+      settings['disableSyncFields'],
     );
     if (disableSyncFields.isNotEmpty) {
+      final syncSettings = Map.of(settings);
       for (final field in splitField(disableSyncFields)) {
-        json['settings'].remove(field);
+        syncSettings.remove(field);
       }
-      contents['syncdata.json'] = jsonEncode(json);
+      contents['syncdata.json'] = jsonEncode({
+        ...json,
+        'settings': syncSettings,
+      });
     }
     return contents;
   }
@@ -376,9 +385,9 @@ class Appdata with Init {
       AppDataOperations.instance.access(() {
         final file = File(FilePath.join(App.dataPath, 'implicitData.json'));
         return _enqueueWrite(() async {
-          final before =
-              jsonDecode(jsonEncode(implicitData)) as Map<String, dynamic>;
-          final draft = jsonDecode(jsonEncode(before)) as Map<String, dynamic>;
+          final original = jsonEncode(implicitData);
+          final before = jsonDecode(original) as Map<String, dynamic>;
+          final draft = jsonDecode(original) as Map<String, dynamic>;
           final result = change(draft);
           _requireSynchronousEdit(result);
           final snapshot = jsonEncode(draft);

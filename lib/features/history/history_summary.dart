@@ -27,7 +27,6 @@ class HistorySummary extends StatefulWidget {
 }
 
 class _HistorySummaryState extends State<HistorySummary> {
-  late Listenable _changes;
   List<History> _history = const [];
   int _count = 0;
 
@@ -38,9 +37,14 @@ class _HistorySummaryState extends State<HistorySummary> {
   }
 
   void _bind() {
-    _changes = Listenable.merge([widget.manager, widget.favoriteChanges]);
-    _changes.addListener(_changed);
+    widget.manager?.addListener(_historyChanged);
+    widget.favoriteChanges?.addListener(_favoritesChanged);
     _refresh();
+  }
+
+  void _unbind(HistorySummary owner) {
+    owner.manager?.removeListener(_historyChanged);
+    owner.favoriteChanges?.removeListener(_favoritesChanged);
   }
 
   // Preserve notification-driven queries; theme/layout builds reuse the data.
@@ -57,8 +61,13 @@ class _HistorySummaryState extends State<HistorySummary> {
     _count = count;
   }
 
-  void _changed() {
+  void _historyChanged() {
     if (mounted) setState(_refresh);
+  }
+
+  void _favoritesChanged() {
+    // The tiles still read their latest favorite/update status on rebuild.
+    if (mounted) setState(() {});
   }
 
   @override
@@ -68,13 +77,13 @@ class _HistorySummaryState extends State<HistorySummary> {
         identical(oldWidget.favoriteChanges, widget.favoriteChanges)) {
       return;
     }
-    _changes.removeListener(_changed);
+    _unbind(oldWidget);
     _bind();
   }
 
   @override
   void dispose() {
-    _changes.removeListener(_changed);
+    _unbind(widget);
     super.dispose();
   }
 

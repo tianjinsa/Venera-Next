@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 import 'package:venera_next/features/history/history_manager.dart';
 import 'package:venera_next/features/history/history_model.dart';
@@ -140,8 +141,27 @@ void main() {
     },
   );
   testWidgets(
-    'history summary queries on notifications, not on theme rebuilds',
+    'history summary queries on history changes and reuses rows on favorite changes',
     (tester) async {
+      await tester.runAsync(
+        () => history.addHistory(
+          History.fromMap({
+            'id': 'fixture-comic',
+            'type': 0,
+            'time': 1700000000000,
+            'title': 'Fixture comic',
+            'subtitle': '',
+            'cover': '',
+            'ep': 1,
+            'page': 1,
+          }),
+        ),
+      );
+      var hasUpdate = false;
+      configureComicWidgets(
+        tileStateResolver: (_) => ComicTileState(hasNewUpdate: hasUpdate),
+      );
+      addTearDown(configureComicWidgets);
       Widget view(Brightness brightness) => MaterialApp(
         theme: ThemeData(brightness: brightness),
         home: Scaffold(
@@ -158,9 +178,17 @@ void main() {
       await tester.pumpWidget(view(Brightness.dark));
       await tester.pumpAndSettle();
       expect(history.queries, queries);
-      favorites.notifyListeners();
+      expect(find.byIcon(Icons.update), findsNothing);
+      hasUpdate = true;
+      for (var i = 0; i < 12; i++) {
+        favorites.notifyListeners();
+        await tester.pump();
+      }
+      expect(find.byIcon(Icons.update), findsOneWidget);
+      expect(history.queries - queries, 0, reason: 'favorite-only SQL reads');
+      history.notifyListeners();
       await tester.pump();
-      expect(history.queries, queries + 2);
+      expect(history.queries - queries, 2, reason: 'history-change SQL reads');
       await tester.pumpWidget(const SizedBox());
     },
   );

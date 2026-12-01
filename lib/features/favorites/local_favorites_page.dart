@@ -494,7 +494,6 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
   }) {
     final target = widget;
     final selection = selectedComics.keys.cast<FavoriteItem>().toList();
-    final selectedItems = selection.map((comic) => comic.detached()).toList();
     bool isCurrentSelection() =>
         _canReadObservedFolder &&
         widget.folder == target.folder &&
@@ -739,7 +738,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                 text: 'Deselect'.tl,
                 onClick: _cancel,
               ),
-            if (!isAllFolder && selectedItems.isNotEmpty)
+            if (!isAllFolder && selection.isNotEmpty)
               MenuEntry(
                 icon: Icons.drive_file_move,
                 text: "Move to folder".tl,
@@ -752,14 +751,14 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                     context: context,
                     manager: _observedManager,
                     source: target.folder,
-                    comics: selectedItems,
+                    comics: selection,
                     move: true,
                     isCurrent: isCurrentSelection,
                     onCommitted: _cancel,
                   );
                 },
               ),
-            if (!isAllFolder && selectedItems.isNotEmpty)
+            if (!isAllFolder && selection.isNotEmpty)
               MenuEntry(
                 icon: Icons.copy,
                 text: "Copy to folder".tl,
@@ -772,7 +771,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                     context: context,
                     manager: _observedManager,
                     source: target.folder,
-                    comics: selectedItems,
+                    comics: selection,
                     move: false,
                     isCurrent: isCurrentSelection,
                     onCommitted: _cancel,
@@ -796,7 +795,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                 onClick: invertSelection,
               ),
             ],
-            if (!isAllFolder && selectedItems.isNotEmpty)
+            if (!isAllFolder && selection.isNotEmpty)
               MenuEntry(
                 icon: Icons.delete_outline,
                 text: "Delete Comic".tl,
@@ -806,6 +805,9 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                       !isCurrentSelection()) {
                     return;
                   }
+                  final selectedItems = selection
+                      .map((comic) => comic.detached())
+                      .toList();
                   confirmFavoriteMutation(
                     context: context,
                     manager: _observedManager,
@@ -824,7 +826,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                   );
                 },
               ),
-            if (selectedItems.isNotEmpty)
+            if (selection.isNotEmpty)
               MenuEntry(
                 icon: Icons.download,
                 text: "Download".tl,

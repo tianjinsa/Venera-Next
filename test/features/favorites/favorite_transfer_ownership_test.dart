@@ -58,6 +58,27 @@ FavoriteItem _comic(String id) => FavoriteItem.withTime(
   time: 'legacy original time',
 );
 
+class _CountedComic extends FavoriteItem {
+  _CountedComic(String id, this.onDetach)
+    : super.withTime(
+        id: id,
+        name: id,
+        author: 'original author',
+        coverPath: '',
+        type: ComicType.local,
+        tags: ['original tag'],
+        time: 'legacy original time',
+      );
+
+  final VoidCallback onDetach;
+
+  @override
+  FavoriteItem detached() {
+    onDetach();
+    return _CountedComic(id, onDetach);
+  }
+}
+
 class _History extends Fake with ChangeNotifier implements HistoryManager {
   @override
   History? find(String id, ComicType type) => null;
@@ -312,6 +333,33 @@ void main() {
         null,
       );
     });
+  });
+
+  testWidgets('large selection copies records only when an action opens', (
+    tester,
+  ) async {
+    final host = _Host();
+    var copies = 0;
+    const count = 400;
+    host.manager.contents['Original'] = List.generate(
+      count,
+      (i) => _CountedComic('comic-$i', () => copies++),
+    );
+    await host.mount(tester);
+    copies = 0;
+    host.page.selectAll();
+    await pumpSidebar(tester);
+    for (var i = 0; i < 3; i++) {
+      host.content.value = host.local();
+      await tester.pump();
+    }
+    final duringBuild = copies;
+    await host.open();
+    expect(
+      (duringBuild, copies - duringBuild),
+      (0, count),
+      reason: 'selection-and-rebuild copies, then transfer snapshot copies',
+    );
   });
 
   for (final move in [true, false]) {
