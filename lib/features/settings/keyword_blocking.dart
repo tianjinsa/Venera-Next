@@ -380,35 +380,49 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
     final target = widget.target;
     final original = widget.initialRule;
     if (word == null || !_editable || !acceptsSettingsChanges) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      animationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      builder: (context) => AlertDialog(
-        title: Text('Delete rule'.tl),
-        content: Text(
-          (_author
-                  ? 'Delete the author rule "@a"?'
-                  : 'Delete the keyword rule "@a"?')
-              .tlParams({'a': word}),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text('Cancel'.tl),
-          ),
-          FilledButton(
-            key: const ValueKey('keyword-rule-delete-confirm'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text('Delete'.tl),
-          ),
-        ],
-      ),
+    final title = 'Delete rule'.tl;
+    final description = Text(
+      (_author
+              ? 'Delete the author rule "@a"?'
+              : 'Delete the keyword rule "@a"?')
+          .tlParams({'a': word}),
     );
+    const confirmKey = ValueKey('keyword-rule-delete-confirm');
+    final confirmed = widget.mobile
+        ? await showMobileConfirmDialog<bool>(
+            context: context,
+            title: title,
+            content: description,
+            destructive: true,
+            cancelLabel: 'Cancel'.tl,
+            confirmLabel: 'Delete'.tl,
+            confirmKey: confirmKey,
+            confirm: () => true,
+          )
+        : await showDialog<bool>(
+            context: context,
+            animationStyle: MediaQuery.disableAnimationsOf(context)
+                ? AnimationStyle.noAnimation
+                : null,
+            builder: (context) => AlertDialog(
+              title: Text(title),
+              content: description,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: Text('Cancel'.tl),
+                ),
+                FilledButton(
+                  key: confirmKey,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text('Delete'.tl),
+                ),
+              ],
+            ),
+          );
     if (confirmed != true ||
         !mounted ||
         !_editable ||

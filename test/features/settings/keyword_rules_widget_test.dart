@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/common_button.dart' as prism;
+import 'package:prism_ui/dialog.dart' as prism show AlertDialog;
 import 'package:prism_ui/form_sheet.dart' as prism;
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:prism_ui/switch.dart' as prism;
@@ -501,7 +502,15 @@ void main() {
         tester.widget<prism.TextFormField>(word).controller!.text,
         'alpha',
       );
-      expect(find.widgetWithText(prism.TextButton, 'Delete'), findsOneWidget);
+      await _tap(tester, find.widgetWithText(prism.TextButton, 'Delete'));
+      final alert = find.byType(prism.AlertDialog);
+      expect(tester.widget<prism.AlertDialog>(alert).destructive, isTrue);
+      await _tap(
+        tester,
+        find.descendant(of: alert, matching: find.text('Cancel')),
+      );
+      expect(route.isCurrent, isTrue);
+      expect(appdata.settings['blockedWords'], ['alpha', 'beta']);
 
       await tester.enterText(word, ' ');
       await tester.pumpAndSettle();
@@ -1148,8 +1157,15 @@ void main() {
       await tester.pumpAndSettle();
       await _tap(tester, find.text('Renamed'));
       expectAuthorForm('Renamed');
-      await _tap(tester, close);
-      expect(find.text('Renamed'), findsOneWidget);
+      await _tap(tester, find.widgetWithText(prism.TextButton, 'Delete'));
+      expect(find.byType(prism.AlertDialog), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('keyword-rule-delete-confirm')),
+      );
+      await tester.pump();
+      await _flush(tester, appdata.saveData(false));
+      expect(_saved(root)['blockedAuthors'], ['Other']);
+      expect(editor, findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

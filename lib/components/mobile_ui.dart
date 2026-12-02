@@ -3,7 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:prism_ui/bar_item_presence.dart' as prism;
 import 'package:prism_ui/button.dart' as prism;
 import 'package:prism_ui/color.dart' as prism show ColorStyle;
-import 'package:prism_ui/common_button.dart' as prism show IconButton;
+import 'package:prism_ui/common_button.dart'
+    as prism
+    show IconButton, TextButton;
+import 'package:prism_ui/dialog.dart'
+    as prism
+    show AlertDialog, showFloatingDialog;
 import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/l10n.dart' as prism;
 import 'package:prism_ui/liquid_glass.dart' as prism;
@@ -121,6 +126,39 @@ class MobileUiTheme extends StatelessWidget {
     );
   }
 }
+
+Future<T?> showMobileConfirmDialog<T>({
+  required BuildContext context,
+  required String title,
+  required Widget content,
+  required String cancelLabel,
+  required String confirmLabel,
+  required T Function() confirm,
+  bool destructive = false,
+  bool hasFields = false,
+  Key? confirmKey,
+}) => prism.showFloatingDialog<T>(
+  context: context,
+  child: Builder(
+    builder: (dialogContext) => prism.AlertDialog(
+      title: title,
+      destructive: destructive,
+      hasFields: hasFields,
+      actions: [
+        prism.TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(cancelLabel),
+        ),
+        prism.TextButton(
+          key: confirmKey,
+          onPressed: () => Navigator.pop(dialogContext, confirm()),
+          child: Text(confirmLabel),
+        ),
+      ],
+      child: content,
+    ),
+  ),
+);
 
 class MobileToolbar extends StatelessWidget {
   const MobileToolbar({
