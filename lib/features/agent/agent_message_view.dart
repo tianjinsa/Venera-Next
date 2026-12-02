@@ -554,9 +554,47 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   final _chunker = AgentMarkdownChunker();
 
   static final _seen = Expando<bool>();
+  // Keep one target string (owned by the message) and one visible prefix.
+  // Incoming packets only extend the target while the current slice paints.
+  Widget? _presentation;
+  int _shown = 0;
+  int _stride = 0;
+  String _visible = '';
   String _suffix = '';
-  static String _window(String text, int start) =>
-      text.substring(math.max(start, text.length - 48));
+
+  void _settle() {
+    _presentation = null;
+    _visible = widget.text;
+    _shown = _visible.length;
+    _stride = 0;
+    _suffix = '';
+  }
+
+  void _advance() {
+    _presentation = null;
+    final text = widget.text;
+    final pending = text.length - _shown;
+    // At most four paint intervals to catch up to a stationary target. A
+    // sustained burst can raise the stride, without queuing individual tokens.
+    _stride = math.max(_stride, math.max(8, (pending + 3) ~/ 4));
+    var end = math.min(_shown + _stride, text.length);
+    if (end < text.length &&
+        text.codeUnitAt(end - 1) >= 0xd800 &&
+        text.codeUnitAt(end - 1) <= 0xdbff) {
+      end++;
+    }
+    _suffix = text.substring(math.max(_shown, end - 256), end);
+    _shown = end;
+    _visible = end == text.length ? text : text.substring(0, end);
+  }
+
+  void _painted() {
+    if (_shown == widget.text.length) {
+      _stride = 0;
+      return;
+    }
+    setState(_advance);
+  }
 
   @override
   void initState() {
@@ -564,7 +602,9 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     final part = widget.livePart;
     if (part != null && _seen[part] != true) {
       _seen[part] = true;
-      _suffix = _window(widget.text, 0);
+      _advance();
+    } else {
+      _settle();
     }
   }
 
@@ -575,20 +615,23 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
         identical(widget.livePart, oldWidget.livePart)) {
       return;
     }
-    _chunker.split(widget.text);
-    _suffix =
-        widget.livePart != null &&
-            oldWidget.livePart != null &&
-            widget.text.length > oldWidget.text.length &&
-            _chunker.appendStart == oldWidget.text.length
-        ? _window(widget.text, oldWidget.text.length)
-        : '';
+    if (widget.livePart != null &&
+        identical(widget.livePart, oldWidget.livePart) &&
+        widget.text.length > oldWidget.text.length &&
+        widget.text.startsWith(oldWidget.text)) {
+      if (_stride == 0) _advance();
+    } else {
+      // Cancellation, final display revisions, reduced motion and history
+      // all bypass any remaining presentation work.
+      _settle();
+    }
     if (widget.livePart case final part?) _seen[part] = true;
   }
 
   @override
   Widget build(BuildContext context) {
-    final chunks = _chunker.split(widget.text);
+    if (_presentation case final cached?) return cached;
+    final chunks = _chunker.split(_visible);
     // A shared selection region avoids a separate scrollable EditableText for
     // every paragraph, while preserving long-press selection and link taps.
     // Long responses are parsed in stable chunks: while streaming, only the
@@ -598,12 +641,13 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       if (index != chunks.length - 1 || widget.livePart == null) return body;
       return AgentStreamTail(
         suffix: _suffix,
-        end: widget.text.length,
+        end: _shown,
+        onSettled: _painted,
         child: body,
       );
     }
 
-    return SelectionArea(
+    return _presentation = SelectionArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

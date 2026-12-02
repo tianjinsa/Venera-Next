@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -10,11 +11,13 @@ class AgentStreamTail extends StatefulWidget {
     super.key,
     required this.suffix,
     required this.end,
+    required this.onSettled,
     required this.child,
   });
 
   final String suffix;
   final int end;
+  final VoidCallback onSettled;
   final Widget child;
 
   @override
@@ -25,10 +28,13 @@ typedef _ParagraphEnd = ({Offset origin, int length});
 
 class _AgentStreamTailState extends State<AgentStreamTail>
     with SingleTickerProviderStateMixin {
-  late final _progress = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 140),
-  );
+  late final _progress =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 64),
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.completed) widget.onSettled();
+      });
   final _content = GlobalKey();
   _ParagraphEnd? _previous, _current;
 
@@ -41,8 +47,7 @@ class _AgentStreamTailState extends State<AgentStreamTail>
   @override
   void didUpdateWidget(AgentStreamTail oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // A new packet finishes the previous range immediately. Equal packets
-    // ("哈" + "哈") are distinct appends too.
+    // Equal slices ("哈" + "哈") still advance the source offset.
     if (widget.suffix.isEmpty) {
       _progress.stop();
     } else if (oldWidget.end != widget.end) {
@@ -98,70 +103,87 @@ class _TailPainter extends CustomPainter {
   final String suffix;
   final Color surface;
   final Animation<double> progress;
-  List<Rect>? _boxes;
-  Color? _background;
+  List<({Rect box, Color surface})>? _boxes;
+  double _width = 0;
   Size? _size;
 
-  // Follow the last child in document order. This skips all preceding blocks
-  // even in an unusually long unbroken list or fenced reply.
+  // Walk backwards from the end of the active Markdown chunk only until the
+  // source slice is exhausted. Rich/spatially ambiguous markup stays visible.
   void _measure(RenderBox root) {
-    _boxes = [];
-    RenderObject? node = root;
-    while (node != null && node is! RenderParagraph) {
-      final current = node;
-      if (current is RenderDecoratedBox) {
-        final decoration = current.decoration;
-        if (decoration is BoxDecoration && decoration.color != null) {
-          _background = decoration.color;
+    final reversed = <({Rect box, Color surface})>[];
+    var raw = suffix.trimRight();
+    var budget = 256;
+    var lastParagraph = true;
+    _width = 0;
+
+    void visit(RenderObject node, Color background) {
+      if (raw.isEmpty || --budget < 0) return;
+      if (node is RenderDecoratedBox) {
+        if (node.decoration case BoxDecoration(:final color?))
+          background = color;
+      }
+      if (node is! RenderParagraph) {
+        if (node is ContainerRenderObjectMixin) {
+          var child = node.lastChild;
+          while (child != null && raw.isNotEmpty && budget > 0) {
+            visit(child, background);
+            child = node.childBefore(child);
+          }
+        } else {
+          RenderObject? last;
+          node.visitChildren((child) => last = child);
+          if (last != null) visit(last!, background);
         }
+        return;
       }
-      if (current is ContainerRenderObjectMixin) {
-        node = current.lastChild;
-      } else {
-        RenderObject? last;
-        current.visitChildren((child) => last = child);
-        node = last;
+      if (!node.hasSize) return;
+      var end = 0;
+      String leaf = '';
+      Color? spanBackground;
+      final complete = node.text.visitChildren((span) {
+        if (--budget < 0) return false;
+        if (span is! TextSpan) {
+          end++;
+        } else if (span.text case final String value when value.isNotEmpty) {
+          end += value.length;
+          leaf = value;
+          spanBackground = span.style?.backgroundColor;
+        }
+        return true;
+      });
+      if (!complete) return;
+      final transform = node.getTransformTo(root);
+      final origin = MatrixUtils.transformPoint(transform, Offset.zero);
+      if (lastParagraph) {
+        onMeasured((origin: origin, length: end));
+        lastParagraph = false;
       }
+      final growth = previous?.origin == origin ? end - previous!.length : end;
+      final count = math.min(growth, math.min(raw.length, leaf.length));
+      final tail = count > 0 ? raw.substring(raw.length - count) : '';
+      if (tail.isEmpty ||
+          !(leaf.endsWith(tail) || leaf.endsWith(tail.replaceAll('\n', ' ')))) {
+        raw = '';
+        return;
+      }
+      final selection = TextSelection(
+        baseOffset: end - count,
+        extentOffset: end,
+      );
+      for (final run in node.getBoxesForSelection(selection).reversed) {
+        final box = MatrixUtils.transformRect(transform, run.toRect());
+        reversed.add((box: box, surface: spanBackground ?? background));
+        _width += box.width;
+      }
+      // Cross a paragraph boundary only after accounting for the whole
+      // paragraph. Never apply leftover markup to an earlier visible span.
+      raw = count == end
+          ? raw.substring(0, raw.length - count).trimRight()
+          : '';
     }
-    if (node is! RenderParagraph || !node.hasSize) return;
-    final paragraph = node;
-    var end = 0;
-    String leaf = '';
-    Color? spanBackground;
-    var spans = 0;
-    final complete = paragraph.text.visitChildren((span) {
-      if (++spans > 96) return false;
-      if (span is! TextSpan) {
-        end++;
-      } else if (span.text case final String value when value.isNotEmpty) {
-        end += value.length;
-        leaf = value;
-        spanBackground = span.style?.backgroundColor;
-      }
-      return true;
-    });
-    // Compare at most the trailing window. Soft Markdown line breaks render
-    // as spaces. Unmatched markup has no new glyph to animate.
-    if (!complete) return;
-    final raw = suffix.trimRight();
-    final transform = paragraph.getTransformTo(root);
-    final origin = MatrixUtils.transformPoint(transform, Offset.zero);
-    onMeasured((origin: origin, length: end));
-    // A reference definition or closing delimiter can add source characters
-    // without adding visible glyphs to the last paragraph.
-    final growth = previous?.origin == origin ? end - previous!.length : end;
-    final count = math.min(growth, math.min(raw.length, leaf.length));
-    if (count <= 0) return;
-    final tail = raw.substring(raw.length - count);
-    if (!leaf.endsWith(tail) && !leaf.endsWith(tail.replaceAll('\n', ' '))) {
-      return;
-    }
-    _background = spanBackground ?? _background;
-    final selection = TextSelection(baseOffset: end - count, extentOffset: end);
-    _boxes = [
-      for (final box in paragraph.getBoxesForSelection(selection))
-        MatrixUtils.transformRect(transform, box.toRect()),
-    ];
+
+    visit(root, surface);
+    _boxes = reversed.reversed.toList(growable: false);
   }
 
   @override
@@ -171,15 +193,36 @@ class _TailPainter extends CustomPainter {
       final root = content.currentContext?.findRenderObject();
       if (root is! RenderBox || !root.hasSize) return;
       _size = size;
-      _background = null;
       _measure(root);
     }
-    final paint = Paint()
-      ..color = (_background ?? surface).withValues(
-        alpha: .65 * (1 - progress.value),
-      );
-    for (final box in _boxes!) {
-      canvas.drawRect(box.intersect(Offset.zero & size), paint);
+    if (_width <= 0) return;
+    final feather = math.min(36.0, _width);
+    final front = (_width + feather) * progress.value;
+    var distance = 0.0;
+    final paint = Paint();
+    // Selection boxes are already split at visual line boundaries. Carry
+    // distance across lines so the next line starts at its own left edge.
+    for (final run in _boxes!) {
+      final box = run.box;
+      final ink = run.surface;
+      final start = distance;
+      distance += box.width;
+      if (box.isEmpty || distance <= front - feather) continue;
+      if (start >= front) {
+        paint
+          ..shader = null
+          ..color = ink;
+      } else {
+        final x = box.left + front - start;
+        paint
+          ..color = const Color(0xffffffff)
+          ..shader = ui.Gradient.linear(
+            Offset(x - feather, box.top),
+            Offset(x, box.top),
+            [ink.withValues(alpha: 0), ink],
+          );
+      }
+      canvas.drawRect(box, paint);
     }
   }
 

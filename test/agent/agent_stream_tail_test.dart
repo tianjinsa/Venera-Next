@@ -113,6 +113,10 @@ void main() {
       expect(partial.last, lessThan(first.last));
       part['text'] = '旧字甲甲';
       await tester.pumpWidget(_reply(message));
+      // The next packet waits for the previous sweep, including equal text.
+      expect(await _ink(tester, '旧字甲'), partial);
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump();
       final second = await _ink(tester, '旧字甲甲');
       expect(second.take(2), old);
       expect(second[2], lessThanOrEqualTo(partial.last));
@@ -126,6 +130,8 @@ void main() {
       final beforeRebuild = await _ink(tester, '旧字甲甲');
       await tester.pumpWidget(_reply(message));
       expect(await _ink(tester, '旧字甲甲'), beforeRebuild);
+      part['text'] += '尚在等待的长包' * 32;
+      await tester.pumpWidget(_reply(message));
       part['display_text'] =
           '最终版本\n\n```dart\nfinal n = 1;\n```\n\n[链接](https://example.invalid)';
       await tester.pumpWidget(_reply(message));
@@ -179,6 +185,135 @@ void main() {
     },
   );
 
+  testWidgets('soft wrap continues the writing front on the next visual line', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(50, 480);
+    addTearDown(tester.view.reset);
+    final part = <String, dynamic>{'type': 'text', 'text': '旧'};
+    final message = AgentMessage(
+      id: 'wrap',
+      conversationId: 'c',
+      role: 'assistant',
+      createdAt: 0,
+      parts: [part],
+      state: 'running',
+    );
+    await tester.pumpWidget(_reply(message));
+    await tester.pumpAndSettle();
+    final settled = (await _ink(tester, '旧')).single;
+    const text = '旧甲乙丙丁';
+    part['text'] = text;
+    await tester.pumpWidget(_reply(message));
+    final body = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText() == text,
+      ),
+    );
+    final lines = paragraph.getBoxesForSelection(
+      const TextSelection(baseOffset: 1, extentOffset: 5),
+    );
+    expect(lines.last.top, greaterThan(lines.first.top));
+    expect(lines.last.left, lessThan(lines.first.left));
+    final frames = <List<int>>[];
+    for (var i = 0; i < 5; i++) {
+      frames.add(await _ink(tester, text));
+      expect(
+        tester.widget<MarkdownBody>(find.byType(MarkdownBody)),
+        same(body),
+      );
+      if (i < 4) await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(frames.first.first, settled);
+    expect(frames.last, everyElement(settled));
+    expect(frames[1][1], lessThan(frames[1][2]));
+    expect(frames[2][2], lessThan(frames[2].last));
+    for (var f = 1; f < frames.length; f++) {
+      expect(frames[f].first, settled);
+      for (var i = 1; i < text.length; i++) {
+        expect(frames[f][i], lessThanOrEqualTo(frames[f - 1][i]));
+      }
+    }
+  });
+
+  testWidgets('paragraph breaks carry the same paint front', (tester) async {
+    final part = <String, dynamic>{'type': 'text', 'text': '旧'};
+    final msg = AgentMessage(
+      id: 'hard',
+      conversationId: 'c',
+      role: 'assistant',
+      createdAt: 0,
+      parts: [part],
+      state: 'running',
+    );
+    await tester.pumpWidget(_reply(msg));
+    await tester.pumpAndSettle();
+    final old = (await _ink(tester, '旧')).single;
+    part['text'] += '甲\n\n乙';
+    await tester.pumpWidget(_reply(msg));
+    await tester.pump(const Duration(milliseconds: 30));
+    final first = await _ink(tester, '旧甲');
+    final next = await _ink(tester, '乙');
+    expect(first.first, old);
+    expect(first.last, lessThan(next.first));
+    await tester.pumpAndSettle();
+    expect(await _ink(tester, '乙'), [old]);
+  });
+
+  testWidgets('burst slices stay ordered, accelerate and flush on completion', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 4400);
+    addTearDown(tester.view.reset);
+    final part = <String, dynamic>{'type': 'text', 'text': '起'};
+    final message = AgentMessage(
+      id: 'burst',
+      conversationId: 'c',
+      role: 'assistant',
+      createdAt: 0,
+      parts: [part],
+      state: 'running',
+    );
+    await tester.pumpWidget(_reply(message));
+    await tester.pumpAndSettle();
+    String shown() => tester
+        .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+        .map((b) => b.data)
+        .join();
+    part['text'] += '甲乙丙丁';
+    await tester.pumpWidget(_reply(message));
+    final short = shown();
+    final target = short + List.generate(108, (i) => '第${i}行。').join();
+    part['text'] = target;
+    await tester.pumpWidget(_reply(message));
+    expect(shown(), short);
+    final sizes = <int>[];
+    var previous = short;
+    for (var i = 0; i < 32 && shown() != target; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final now = shown();
+      expect(target.startsWith(now), isTrue);
+      expect(now.startsWith(previous), isTrue);
+      if (now != previous) sizes.add(now.length - previous.length);
+      previous = now;
+    }
+    expect(sizes.length, inInclusiveRange(2, 4));
+    expect(sizes.first, greaterThan(short.length));
+    expect(shown(), target);
+    part['text'] += '收尾' * 400;
+    await tester.pumpWidget(_reply(message));
+    expect(shown(), isNot(part['text']));
+    message.state = 'done';
+    await tester.pumpWidget(_reply(message));
+    expect(shown(), part['text']);
+    expect(find.byType(AgentStreamTail), findsNothing);
+  });
+
   testWidgets('new line, split Unicode, cancellation and reduced motion', (
     tester,
   ) async {
@@ -197,6 +332,7 @@ void main() {
     await tester.pumpWidget(_reply(msg));
     part['text'] += '\uDE80';
     await tester.pumpWidget(_reply(msg));
+    await tester.pumpAndSettle();
     expect(find.textContaining('第二行🚀', findRichText: true), findsOneWidget);
     await tester.pumpWidget(_reply(msg, reduceMotion: true));
     expect(find.byType(AgentStreamTail), findsNothing);
