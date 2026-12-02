@@ -51,3 +51,37 @@ class AgentActionButton extends StatelessWidget {
         : TextButton.icon(onPressed: onPressed, icon: glyph, label: text);
   }
 }
+
+class AgentRemoveAttachmentButton extends StatelessWidget {
+  const AgentRemoveAttachmentButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    const icon = Icon(Icons.close, size: 16);
+    if (MobileUi.enabledOf(context)) {
+      return prism.IconButton(
+        tooltip: label,
+        onPressed: onPressed,
+        icon: icon,
+        style: prism.ButtonStyle.from(
+          minimumSize: const Size.square(44),
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+        ),
+      );
+    }
+    return IconButton.filledTonal(
+      tooltip: label,
+      onPressed: onPressed,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      padding: EdgeInsets.zero,
+      icon: icon,
+    );
+  }
+}

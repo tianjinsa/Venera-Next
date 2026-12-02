@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'agent_models.dart';
 import 'agent_mobile_sheet.dart';
+import 'agent_action_button.dart';
 
 typedef AgentMessageImageLoader =
     Uint8List? Function(AgentMessage message, AgentImageAttachment image);
@@ -138,16 +139,10 @@ class _AgentImageTileState extends State<AgentImageTile> {
                   Positioned(
                     top: 2,
                     right: 2,
-                    child: IconButton.filledTonal(
+                    child: AgentRemoveAttachmentButton(
                       key: ValueKey('remove-image-${widget.image.id}'),
-                      tooltip: '移除图片',
-                      onPressed: widget.onRemove,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.close, size: 16),
+                      label: '移除图片',
+                      onPressed: widget.onRemove!,
                     ),
                   ),
               ],

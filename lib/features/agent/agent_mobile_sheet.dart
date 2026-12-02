@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:venera_next/components/mobile_ui.dart';
+import 'package:prism_ui/list_row.dart' as prism;
 import 'package:venera_next/components/mobile_large_sheet.dart';
 
 Future<T?> showAgentMobileSheet<T>({
@@ -14,27 +15,39 @@ Future<void> showAgentAttachmentPreview({
   required String subtitle,
   required String closeLabel,
   required Widget Function(bool mobile) content,
+  double desktopMaxWidth = double.infinity,
 }) {
-  Widget panel(BuildContext context, bool mobile) => Column(
-    children: [
-      ListTile(
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(subtitle),
-        trailing: mobile
-            ? MobileToolbarButton(
-                label: closeLabel,
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
-              )
-            : IconButton(
-                tooltip: closeLabel,
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.pop(context),
-              ),
-      ),
-      Expanded(child: content(mobile)),
-    ],
-  );
+  Widget panel(BuildContext context, bool mobile) {
+    final name = Text(title, maxLines: 1, overflow: TextOverflow.ellipsis);
+    final size = Text(subtitle);
+    void close() => Navigator.pop(context);
+    return Column(
+      children: [
+        if (mobile)
+          prism.ListRow(
+            title: name,
+            subtitle: size,
+            trailing: MobileToolbarButton(
+              label: closeLabel,
+              icon: const Icon(Icons.close),
+              onPressed: close,
+            ),
+          )
+        else
+          ListTile(
+            title: name,
+            subtitle: size,
+            trailing: IconButton(
+              tooltip: closeLabel,
+              icon: const Icon(Icons.close),
+              onPressed: close,
+            ),
+          ),
+        Expanded(child: content(mobile)),
+      ],
+    );
+  }
+
   if (MobileUi.enabledOf(context)) {
     return showAgentMobileSheet<void>(
       context: context,
@@ -46,7 +59,7 @@ Future<void> showAgentAttachmentPreview({
     builder: (context) => Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880),
+        constraints: BoxConstraints(maxWidth: desktopMaxWidth),
         child: panel(context, false),
       ),
     ),

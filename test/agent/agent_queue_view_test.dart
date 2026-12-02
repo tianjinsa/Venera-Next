@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:prism_ui/snap_sheet.dart' as prism;
 import 'package:venera_next/features/agent/agent_client.dart';
 import 'package:venera_next/features/agent/agent_controller.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
@@ -76,6 +78,7 @@ void main() {
     WidgetTester tester,
     Future<void> Function(_QueueFixture) body, {
     bool applyCancellation = true,
+    bool mobile = false,
     double textScale = 1,
     ScriptedClient? client,
   }) async {
@@ -106,11 +109,14 @@ void main() {
     try {
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,
             ).copyWith(textScaler: TextScaler.linear(textScale)),
-            child: child!,
+            child: mobile
+                ? MobileUiTheme(glass: 'standard', child: child!)
+                : child!,
           ),
           home: Scaffold(
             body: Column(
@@ -227,59 +233,95 @@ void main() {
     },
   );
 
-  testWidgets(
-    'queued images and files preview fully and cancellation only calls its callback',
-    (tester) async {
-      const fileText = '漫画ID\n339981\n1258084\n完整尾部';
-      final bytes = Uint8List.fromList(utf8.encode(fileText));
-      final file = AgentTextDraft(
-        AgentTextAttachment(
-          id: 'ids',
-          name: 'ids.csv',
-          mimeType: 'text/csv',
-          byteLength: bytes.length,
-        ),
-        bytes,
-      );
-      final image = resourceImage('queue-cover');
-      await withQueue(tester, (fixture) async {
-        fixture.add('attachments', '处理这些图片与列表', files: [file], images: [image]);
-        await tester.pumpAndSettle();
-        expect(find.text('ids.csv'), findsNothing);
-        expect(find.text('queue-cover.png'), findsNothing);
-        await tester.tap(find.byKey(open));
-        await tester.pumpAndSettle();
-        expect(find.text('ids.csv'), findsOneWidget);
-        expect(find.text('queue-cover.png'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('file-ids')));
-        await tester.pumpAndSettle();
-        expect(find.text(fileText), findsOneWidget);
-        await tester.tap(find.byTooltip('关闭文件'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('image-queue-cover')));
-        await tester.pumpAndSettle();
-        expect(find.byType(InteractiveViewer), findsOneWidget);
-        await tester.tap(find.byTooltip('关闭图片'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('agent-queue-cancel-attachments')),
-        );
-        await tester.pumpAndSettle();
-        expect(fixture.cancelled, ['attachments']);
-        expect(fixture.controller.pendingMessages.single.id, 'attachments');
-        expect(
-          fixture.controller.store.textFileBytes(
-            fixture.controller.conversation.id,
-            'ids',
+  for (final mobile in [false, true]) {
+    testWidgets(
+      'queued images and files preview fully and cancellation only calls its callback (mobile=$mobile)',
+      (tester) async {
+        const fileText = '漫画ID\n339981\n1258084\n完整尾部';
+        final bytes = Uint8List.fromList(utf8.encode(fileText));
+        final file = AgentTextDraft(
+          AgentTextAttachment(
+            id: 'ids',
+            name: 'ids.csv',
+            mimeType: 'text/csv',
+            byteLength: bytes.length,
           ),
           bytes,
         );
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(fixture.resumeCalls, 0);
-      }, applyCancellation: false);
-    },
-  );
-
+        final image = resourceImage('queue-cover');
+        await withQueue(
+          tester,
+          (fixture) async {
+            fixture.add(
+              'attachments',
+              '处理这些图片与列表',
+              files: [file],
+              images: [image],
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('ids.csv'), findsNothing);
+            expect(find.text('queue-cover.png'), findsNothing);
+            await tester.tap(find.byKey(open));
+            await tester.pumpAndSettle();
+            expect(find.text('ids.csv'), findsOneWidget);
+            expect(find.text('queue-cover.png'), findsOneWidget);
+            await tester.tap(find.byKey(const ValueKey('file-ids')));
+            await tester.pumpAndSettle();
+            expect(find.text(fileText), findsOneWidget);
+            if (mobile) {
+              expect(
+                ModalRoute.of(tester.element(find.text(fileText))),
+                isA<prism.SnapSheetRoute>(),
+              );
+              expect(
+                tester
+                    .widget<ListView>(
+                      find
+                          .ancestor(
+                            of: find.text(fileText),
+                            matching: find.byType(ListView),
+                          )
+                          .first,
+                    )
+                    .primary,
+                isTrue,
+              );
+            }
+            await tester.tap(find.byTooltip('关闭文件'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(const ValueKey('image-queue-cover')));
+            await tester.pumpAndSettle();
+            expect(find.byType(InteractiveViewer), findsOneWidget);
+            if (mobile) {
+              expect(
+                ModalRoute.of(tester.element(find.byType(InteractiveViewer))),
+                isA<prism.SnapSheetRoute>(),
+              );
+            }
+            await tester.tap(find.byTooltip('关闭图片'));
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.byKey(const ValueKey('agent-queue-cancel-attachments')),
+            );
+            await tester.pumpAndSettle();
+            expect(fixture.cancelled, ['attachments']);
+            expect(fixture.controller.pendingMessages.single.id, 'attachments');
+            expect(
+              fixture.controller.store.textFileBytes(
+                fixture.controller.conversation.id,
+                'ids',
+              ),
+              bytes,
+            );
+            expect(find.byType(AlertDialog), findsNothing);
+            expect(fixture.resumeCalls, 0);
+          },
+          applyCancellation: false,
+          mobile: mobile,
+        );
+      },
+    );
+  }
   testWidgets(
     'busy panels show waiting and track promotion without touching the active task',
     (tester) async {

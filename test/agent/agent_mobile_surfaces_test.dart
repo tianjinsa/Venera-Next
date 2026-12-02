@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/button.dart' as prism show TonalButtonGroup;
 import 'package:venera_next/features/agent/agent_models.dart';
+import 'package:venera_next/features/agent/agent_attachment_view.dart';
+import 'agent_images_resources_test.dart' show resourceImage;
 import 'package:prism_ui/dialog.dart' as prism show AlertDialog;
 import 'package:prism_ui/text_field.dart' as prism show TextFormField;
 import 'package:prism_ui/search_field.dart' as prism show SearchField;
@@ -24,171 +26,232 @@ Finder _toolbarButton(String label) => find.byWidgetPredicate(
 );
 
 void main() {
-  testWidgets('phone Agent sheets dismiss, select, and preserve navigation', (
+  testWidgets('phone draft previews and removal have separate tap targets', (
     tester,
   ) async {
-    final root = (await tester.runAsync(
-      () => Directory.systemTemp.createTemp('agent-mobile-sheets-'),
-    ))!;
-    configureAgentTestPaths(root.path);
-    final store = (await tester.runAsync(
-      () => AgentStore.open('${root.path}/agent'),
-    ))!;
-    final earlier = store.createConversation()
-      ..title = '较早的对话'
-      ..updatedAt = 1;
-    store.saveConversation(earlier);
-    store.addShowcase(earlier.id, [
-      const AgentComic(sourceKey: 'local', comicId: 'sample', title: '示例'),
-    ], title: '合成展示');
-    final controller = AgentController(store);
-    await controller.newConversation();
-    final original = controller.conversation.id;
     tester.view
       ..devicePixelRatio = 1
-      ..physicalSize = const Size(390, 844)
-      ..padding = const FakeViewPadding(top: 24, bottom: 34);
-    try {
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [MobileUiLocalizations.delegate],
-          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
-          home: AgentPage(controller: controller),
+      ..physicalSize = const Size(320, 700);
+    addTearDown(tester.view.reset);
+    final image = resourceImage('draft');
+    const file = AgentTextAttachment(
+      id: 'file',
+      name: '说明.txt',
+      mimeType: 'text/plain',
+      byteLength: 0,
+    );
+    final removed = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [MobileUiLocalizations.delegate],
+        builder: (_, child) => MobileUiTheme(glass: 'standard', child: child!),
+        home: Scaffold(
+          body: AgentAttachmentStrip(
+            images: [image.attachment],
+            files: const [file],
+            readImage: (_) => image.bytes,
+            readFile: (_) => null,
+            onRemoveImage: (item) => removed.add(item.id),
+            onRemoveFile: (item) => removed.add(item.id),
+          ),
         ),
-      );
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final key in ['remove-file-file', 'remove-image-draft']) {
+      final button = find.byKey(ValueKey(key));
+      expect(tester.getSize(button).shortestSide, greaterThanOrEqualTo(44));
+      await tester.tap(button);
       await tester.pumpAndSettle();
-
-      await tester.tap(_toolbarButton('历史对话'));
-      await tester.pumpAndSettle();
-      final history = find.byType(AgentHistoryPanel);
-      final historyScroll = find.byKey(
-        const ValueKey('agent-history-mobile-scroll'),
-      );
-      expect(
-        ModalRoute.of(tester.element(history)),
-        isA<prism.SnapSheetRoute>(),
-      );
-      expect(tester.widget<CustomScrollView>(historyScroll).primary, isTrue);
-      expect(find.byType(prism.SearchField), findsOneWidget);
-      final options = find.descendant(
-        of: find.byKey(ValueKey('history-${earlier.id}')),
-        matching: _toolbarButton('对话选项'),
-      );
-      await tester.tap(options);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('重命名'));
-      await tester.pumpAndSettle();
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pumpAndSettle();
-      final editor = find.descendant(
-        of: find.byType(prism.TextFormField),
-        matching: find.byType(EditableText),
-      );
-      await tester.enterText(editor, '重命名后的对话');
-      expect(tester.getBottomLeft(find.text('确定')).dy, lessThan(844 - 300));
-      await tester.tap(find.text('确定'));
-      await tester.pumpAndSettle();
-      tester.view.resetViewInsets();
-      await tester.pumpAndSettle();
-      expect(store.conversations('重命名后').single.id, earlier.id);
-      final renamed = '重命名后的对话';
-      expect(
-        find.byKey(const ValueKey('agent-history-delete-selected')),
-        findsNothing,
-      );
-
-      expect(find.byKey(const ValueKey('agent-history-manage')), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('agent-history-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('管理对话'));
-      await tester.pumpAndSettle();
-      final delete = find.byKey(
-        const ValueKey('agent-history-delete-selected'),
-      );
-      expect(delete, findsOneWidget);
-      await tester.tap(find.text(renamed));
-      await tester.pumpAndSettle();
-      await tester.tap(delete);
-      await tester.pumpAndSettle();
-      expect(find.byType(prism.AlertDialog), findsOneWidget);
-      await tester.tap(find.text('取消'));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const ValueKey('agent-history-manage')));
-      await tester.pumpAndSettle();
-
-      final handle = tester.getRect(find.byType(prism.SheetDragHandle));
-      await tester.flingFrom(
-        Offset(handle.center.dx, handle.bottom - 2),
-        const Offset(0, 575),
-        1600,
-      );
-      await tester.pumpAndSettle();
-      expect(history, findsNothing);
-      expect(controller.conversation.id, original);
-
-      await tester.tap(_toolbarButton('历史对话'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(renamed));
-      await tester.pumpAndSettle();
-      expect(history, findsNothing);
-      expect(controller.conversation.id, earlier.id);
-
-      tester.view.physicalSize = const Size(320, 844);
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await tester.pumpAndSettle();
-      final direct = _toolbarButton('展示漫画');
-      final group = find.ancestor(
-        of: direct,
-        matching: find.byType(prism.TonalButtonGroup),
-      );
-      expect(
-        find.descendant(of: group, matching: _toolbarButton('历史对话')),
-        findsOneWidget,
-      );
-      expect(
-        tester.widget<prism.TonalButtonGroup>(group).children,
-        hasLength(2),
-      );
-      expect(
-        find.descendant(of: direct, matching: find.text('1')),
-        findsOneWidget,
-      );
-      expect(direct.hitTestable(), findsOneWidget);
-      await tester.tap(direct);
-      await tester.pumpAndSettle();
-      final showcase = find.byType(AgentShowcasePanel);
-      expect(
-        ModalRoute.of(tester.element(showcase)),
-        isA<prism.SnapSheetRoute>(),
-      );
-      expect(tester.getBottomLeft(showcase).dy, lessThanOrEqualTo(844 - 34));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(showcase, findsNothing);
-      tester.platformDispatcher.clearTextScaleFactorTestValue();
-      tester.view.physicalSize = const Size(390, 844);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const ValueKey('agent-settings')));
-      await tester.pumpAndSettle();
-      expect(find.byType(AgentSettingsPage), findsOneWidget);
-      expect(find.byType(MobileToolbar), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(AgentSettingsPage), findsNothing);
-      expect(controller.conversation.id, earlier.id);
-      expect(tester.takeException(), isNull);
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      controller.dispose();
-      tester.view
-        ..resetViewInsets()
-        ..resetPadding()
-        ..resetPhysicalSize()
-        ..resetDevicePixelRatio();
-      await tester.runAsync(() => root.delete(recursive: true));
     }
+    expect(removed, ['file', 'draft']);
+    expect(find.byType(InteractiveViewer), findsNothing);
   });
+
+  for (final glass in ['off', 'standard']) {
+    testWidgets(
+      'phone Agent sheets dismiss, select, and preserve navigation ($glass)',
+      (tester) async {
+        final root = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('agent-mobile-sheets-'),
+        ))!;
+        configureAgentTestPaths(root.path);
+        final store = (await tester.runAsync(
+          () => AgentStore.open('${root.path}/agent'),
+        ))!;
+        final earlier = store.createConversation()
+          ..title = '较早的对话'
+          ..updatedAt = 1;
+        store.saveConversation(earlier);
+        store.addShowcase(earlier.id, [
+          const AgentComic(sourceKey: 'local', comicId: 'sample', title: '示例'),
+        ], title: '合成展示');
+        final controller = AgentController(store);
+        await controller.newConversation();
+        final original = controller.conversation.id;
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844)
+          ..padding = const FakeViewPadding(top: 24, bottom: 34);
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              localizationsDelegates: const [MobileUiLocalizations.delegate],
+              builder: (_, child) => MobileUiTheme(glass: glass, child: child!),
+              home: AgentPage(controller: controller),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final emptyBadge = find.descendant(
+            of: _toolbarButton('展示漫画'),
+            matching: find.byType(Badge),
+          );
+          expect(tester.widget<Badge>(emptyBadge).isLabelVisible, isFalse);
+          await tester.tap(_toolbarButton('历史对话'));
+          await tester.pumpAndSettle();
+          final history = find.byType(AgentHistoryPanel);
+          final historyScroll = find.byKey(
+            const ValueKey('agent-history-mobile-scroll'),
+          );
+          expect(
+            ModalRoute.of(tester.element(history)),
+            isA<prism.SnapSheetRoute>(),
+          );
+          expect(
+            tester.widget<CustomScrollView>(historyScroll).primary,
+            isTrue,
+          );
+          expect(find.byType(prism.SearchField), findsOneWidget);
+          final options = find.descendant(
+            of: find.byKey(ValueKey('history-${earlier.id}')),
+            matching: _toolbarButton('对话选项'),
+          );
+          await tester.tap(options);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('重命名'));
+          await tester.pumpAndSettle();
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          await tester.pumpAndSettle();
+          final editor = find.descendant(
+            of: find.byType(prism.TextFormField),
+            matching: find.byType(EditableText),
+          );
+          await tester.enterText(editor, '重命名后的对话');
+          expect(tester.getBottomLeft(find.text('确定')).dy, lessThan(844 - 300));
+          await tester.tap(find.text('确定'));
+          await tester.pumpAndSettle();
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(store.conversations('重命名后').single.id, earlier.id);
+          final renamed = '重命名后的对话';
+          expect(
+            find.byKey(const ValueKey('agent-history-delete-selected')),
+            findsNothing,
+          );
+
+          expect(
+            find.byKey(const ValueKey('agent-history-manage')),
+            findsNothing,
+          );
+          await tester.tap(find.byKey(const ValueKey('agent-history-more')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('管理对话'));
+          await tester.pumpAndSettle();
+          final delete = find.byKey(
+            const ValueKey('agent-history-delete-selected'),
+          );
+          expect(delete, findsOneWidget);
+          await tester.tap(find.text(renamed));
+          await tester.pumpAndSettle();
+          await tester.tap(delete);
+          await tester.pumpAndSettle();
+          expect(find.byType(prism.AlertDialog), findsOneWidget);
+          await tester.tap(find.text('取消'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await tester.tap(find.byKey(const ValueKey('agent-history-manage')));
+          await tester.pumpAndSettle();
+
+          final handle = tester.getRect(find.byType(prism.SheetDragHandle));
+          await tester.flingFrom(
+            Offset(handle.center.dx, handle.bottom - 2),
+            const Offset(0, 575),
+            1600,
+          );
+          await tester.pumpAndSettle();
+          expect(history, findsNothing);
+          expect(controller.conversation.id, original);
+
+          await tester.tap(_toolbarButton('历史对话'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(renamed));
+          await tester.pumpAndSettle();
+          expect(history, findsNothing);
+          expect(controller.conversation.id, earlier.id);
+
+          tester.view.physicalSize = const Size(320, 844);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpAndSettle();
+          final direct = _toolbarButton('展示漫画');
+          final group = find.ancestor(
+            of: direct,
+            matching: find.byType(prism.TonalButtonGroup),
+          );
+          expect(
+            find.descendant(of: group, matching: _toolbarButton('历史对话')),
+            findsOneWidget,
+          );
+          expect(
+            tester.widget<prism.TonalButtonGroup>(group).children,
+            hasLength(2),
+          );
+          expect(
+            find.descendant(of: direct, matching: find.text('1')),
+            findsOneWidget,
+          );
+          for (final label in ['展示漫画', '历史对话', '新对话', 'Agent 设置']) {
+            expect(_toolbarButton(label).hitTestable(), findsOneWidget);
+          }
+          await tester.tap(direct);
+          await tester.pumpAndSettle();
+          final showcase = find.byType(AgentShowcasePanel);
+          expect(
+            ModalRoute.of(tester.element(showcase)),
+            isA<prism.SnapSheetRoute>(),
+          );
+          expect(
+            tester.getBottomLeft(showcase).dy,
+            lessThanOrEqualTo(844 - 34),
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(showcase, findsNothing);
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+          tester.view.physicalSize = const Size(390, 844);
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(const ValueKey('agent-settings')));
+          await tester.pumpAndSettle();
+          expect(find.byType(AgentSettingsPage), findsOneWidget);
+          expect(find.byType(MobileToolbar), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(AgentSettingsPage), findsNothing);
+          expect(controller.conversation.id, earlier.id);
+          expect(tester.takeException(), isNull);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          controller.dispose();
+          tester.view
+            ..resetViewInsets()
+            ..resetPadding()
+            ..resetPhysicalSize()
+            ..resetDevicePixelRatio();
+          await tester.runAsync(() => root.delete(recursive: true));
+        }
+      },
+    );
+  }
 }

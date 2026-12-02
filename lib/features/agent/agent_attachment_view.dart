@@ -5,6 +5,7 @@ import 'agent_files.dart';
 import 'agent_image_view.dart';
 import 'agent_models.dart';
 import 'agent_mobile_sheet.dart';
+import 'agent_action_button.dart';
 
 typedef AgentMessageTextFileLoader =
     Uint8List? Function(AgentMessage message, AgentTextAttachment file);
@@ -80,6 +81,7 @@ class _AgentTextFileTile extends StatelessWidget {
         title: file.name,
         subtitle: agentFormatBytes(file.byteLength),
         closeLabel: '关闭文件',
+        desktopMaxWidth: 880,
         content: (mobile) => _AgentTextFilePreview(mobile: mobile, text: text),
       );
     } catch (error) {
@@ -136,16 +138,10 @@ class _AgentTextFileTile extends StatelessWidget {
                   Positioned(
                     top: 2,
                     right: 2,
-                    child: IconButton.filledTonal(
+                    child: AgentRemoveAttachmentButton(
                       key: ValueKey('remove-file-${file.id}'),
-                      tooltip: '移除文件',
-                      onPressed: onRemove,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.close, size: 16),
+                      label: '移除文件',
+                      onPressed: onRemove!,
                     ),
                   ),
               ],
