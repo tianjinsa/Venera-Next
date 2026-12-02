@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-02 [手机设置与展示角标](migration.md#手机设置与展示角标2026-12-02)。A04、A12 的模型选择和密钥操作位于对应输入框右侧，各占至少 48 × 48 逻辑像素。A15 的展示角标位于按钮右上，数量变化时按钮与「历史对话」保持等宽。
+
 - 2026-12-02 [手机展示入口、附件预览、屏蔽确认和流式字形回归](migration.md#手机展示入口与流式字形2026-12-02)。A07／A14／A15 保留双按钮分组、数量徽标、局部通知、稳定 Markdown 分块、选字与离底滚动。固定分支的源代码比较和设备范围见该记录。
 
 - 2026-12-01 [Android 手机六项回归](migration.md#android-手机六项回归2026-12-01)。阅读器齿轮侧栏仅在移动期间暂停取样，R11 自动保存保持布局，首页布局、搜索浮层、漫画菜单与屏蔽原因封面均有定向回归。
@@ -29,7 +31,7 @@
 | A01 | 手机/宽屏独立 Agent 入口，旧启动索引 0/1/2/3 映射为 0/1/3/4，Agent 惰性初始化。Android/iOS 窄屏浮动底栏松手提交选页，取消保留当前页，Agent 状态仍显示在中央标签 | `lib/app_shell/main_page.dart`、`lib/components/navigation_bar.dart`、`lib/features/agent/agent_integration.dart`，`test/agent/agent_page_test.dart`、`test/components/mobile_ui_test.dart` |
 | A02 | 切换页面后继续运行；运行、待确认、未读提示；应用最终退出先停止任务并等待持久化 | `lib/features/agent/agent_session.dart`、`lib/main.dart`；`test/agent/agent_session_test.dart`、`test/app_runtime/application_host_test.dart` |
 | A03 | Chat Completions、Responses、Messages；流式/非流式、思考、工具续接、取消 | `lib/features/agent/agent_protocol.dart`、`agent_http_adapter.dart`；`test/agent/agent_protocol_test.dart`、`agent_protocols_test.dart`、`agent_http_adapter_test.dart` |
-| A04 | 模型编辑/复制、服务商模型发现、分页搜索、图片能力、请求补丁 | `lib/features/agent/agent_model_settings.dart`、`agent_model_discovery.dart`；`test/agent/agent_model_editor_test.dart`、`agent_model_discovery_test.dart`、`agent_model_picker_test.dart` |
+| A04 | 模型编辑/复制、服务商模型发现、分页搜索、图片能力、请求补丁。手机模型 ID 框可直接选择上游模型，密钥框可切换显示或粘贴 | `lib/features/agent/agent_model_settings.dart`、`agent_model_discovery.dart`；`test/agent/agent_model_editor_test.dart`、`agent_model_discovery_test.dart`、`agent_model_picker_test.dart` |
 | A05 | 多轮任务、停止/重试/重新生成/编辑重发；运行中插入与 FIFO 队列各自保留 | `lib/features/agent/agent_controller.dart`、`agent_queue_view.dart`；`test/agent/agent_controller_test.dart`、`agent_message_queue_test.dart`、`agent_chat_interaction_test.dart` |
 | A06 | 依据实际用量压缩上下文，保留原历史及成对工具调用/结果 | `lib/features/agent/agent_context.dart`、`agent_wire.dart`；`test/agent/agent_context_controller_test.dart` |
 | A07 | 图片/纯文本附件的校验、预览、持久化、清理；Android 原生相册和取消恢复；文件选择令牌正确释放 | `lib/features/agent/agent_images.dart`、`agent_files.dart`、`agent_file_picker.dart`；`test/agent/agent_image_picker_test.dart`、`agent_images_resources_test.dart`、`agent_text_files_test.dart` |
@@ -40,7 +42,7 @@
 | A12 | Bing、Google、Tavily、DeepSeek 独立配置且默认关闭；验证码/限流如实失败；来源去重 | `lib/features/agent/agent_web_search.dart`、`agent_search_browser.dart`；`test/agent/agent_web_search_test.dart`、`agent_web_search_settings_test.dart` |
 | A13 | Responses/Messages 的原生联网、思考和引用续接；按协议真实能力提供功能 | `lib/features/agent/agent_protocol.dart`；`test/agent/agent_native_search_test.dart`、`agent_protocols_test.dart` |
 | A14 | 长流式内容懒渲染、折叠、Markdown 拖动；输入区避让键盘；用户离开底部后不强制跟随 | `lib/features/agent/` 对话和输入组件；`test/agent/agent_long_content_test.dart`、`agent_markdown_scroll_test.dart`、`agent_floating_composer_test.dart` |
-| A15 | 展示懒加载、元数据复用、局部查询、批量通知；完成持久化后才报告写入成功 | `lib/features/agent/agent_app_bridge.dart` 及 Next 数据管理器；`test/agent/agent_showcase_performance_test.dart`、`agent_storage_tools_test.dart` |
+| A15 | 手机顶栏展示按钮右上角显示数量，角标与图标共用点击目标。展示懒加载、元数据复用、局部查询、批量通知；完成持久化后才报告写入成功 | `lib/features/agent/agent_app_bridge.dart` 及 Next 数据管理器；`test/agent/agent_showcase_performance_test.dart`、`agent_storage_tools_test.dart` |
 | A16 | `read_web(pages)` 批量 1–5 页，提取 Markdown、分页、缓存、取消及响应限额；不执行网页脚本或下载图片 | `lib/features/agent/agent_web_reader.dart`、`agent_web_readability.dart`；`test/agent/agent_web_reader_test.dart`、`agent_web_readability_test.dart` |
 
 表内省略目录的 Agent 实现文件位于 `lib/features/agent/`，Agent 测试位于 `test/agent/`。
