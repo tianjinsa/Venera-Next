@@ -107,7 +107,7 @@ void main() {
             of: _toolbarButton('展示漫画'),
             matching: find.byType(Badge),
           );
-          expect(tester.widget<Badge>(emptyBadge).isLabelVisible, isFalse);
+          expect(emptyBadge, findsNothing);
           await tester.tap(_toolbarButton('历史对话'));
           await tester.pumpAndSettle();
           final history = find.byType(AgentHistoryPanel);
@@ -210,6 +210,24 @@ void main() {
           expect(
             find.descendant(of: direct, matching: find.text('1')),
             findsOneWidget,
+          );
+          final badge = tester.getRect(
+            find.descendant(of: direct, matching: find.byType(Badge)),
+          );
+          final button = tester.getRect(direct);
+          expect(badge.right, lessThanOrEqualTo(button.right - 4));
+          expect(
+            badge.left,
+            greaterThan(
+              tester
+                  .getRect(
+                    find.descendant(
+                      of: direct,
+                      matching: find.byIcon(Icons.view_sidebar_outlined),
+                    ),
+                  )
+                  .right,
+            ),
           );
           for (final label in ['展示漫画', '历史对话', '新对话', 'Agent 设置']) {
             expect(_toolbarButton(label).hitTestable(), findsOneWidget);

@@ -636,7 +636,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
               ),
               MobileToolbarButton(
                 label: '展示漫画',
-                icon: _showcaseBadge(const Icon(Icons.view_sidebar_outlined)),
+                icon: const Icon(Icons.view_sidebar_outlined),
+                count: controller.showcases.isEmpty ? null : _showcaseCount,
                 onPressed: _showcase,
               ),
               MobileToolbarButton(
@@ -945,13 +946,14 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     );
   }
 
+  int get _showcaseCount =>
+      _controller!.showcases.fold<int>(0, (n, g) => n + g.comics.length);
+
   Widget _showcaseBadge(Widget button) {
     final groups = _controller!.showcases;
     return Badge(
       isLabelVisible: groups.isNotEmpty,
-      label: Text(
-        groups.fold<int>(0, (n, g) => n + g.comics.length).toString(),
-      ),
+      label: Text('$_showcaseCount'),
       child: button,
     );
   }

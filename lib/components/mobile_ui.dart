@@ -7,7 +7,7 @@ import 'package:prism_ui/color.dart'
     show ColorStyle, ColorSchemeExtension;
 import 'package:prism_ui/common_button.dart'
     as prism
-    show IconButton, TextButton;
+    show ButtonStyle, IconButton, TextButton;
 import 'package:prism_ui/dialog.dart'
     as prism
     show AlertDialog, showFloatingDialog;
@@ -332,10 +332,12 @@ class MobileToolbarButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onPressed,
+    this.count,
   });
 
   final String label;
   final Widget icon;
+  final int? count;
   final VoidCallback? onPressed;
 
   @override
@@ -344,7 +346,22 @@ class MobileToolbarButton extends StatelessWidget {
     // flip. Remount only that small press surface, never its enclosing bar.
     key: ValueKey(onPressed != null),
     tooltip: label,
-    icon: icon,
+    style: count == null
+        ? null
+        : prism.ButtonStyle.from(
+            fixedSize: Size.fromHeight(prism.TonalButtonSize.bar.button),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+          ),
+    icon: count == null
+        ? icon
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              const SizedBox(width: 2),
+              Badge(label: Text('$count')),
+            ],
+          ),
     onPressed: onPressed,
   );
 }
