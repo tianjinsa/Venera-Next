@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-02 [手机聊天逐行显现与贴底跟随](migration.md#手机聊天逐行显现与贴底跟随2026-12-02)。A14 的长回复按顺序绘制，浮动输入区的实际高度计入末尾留白，按住、拖动或离底阅读时保留用户的滚动控制。
+
 - 2026-12-02 [手机设置与展示角标](migration.md#手机设置与展示角标2026-12-02)。A04、A12 的模型选择和密钥操作位于对应输入框右侧，各占至少 48 × 48 逻辑像素。A15 的展示角标位于按钮右上，数量变化时按钮与「历史对话」保持等宽。
 
 - 2026-12-02 [手机展示入口、附件预览、屏蔽确认和流式字形回归](migration.md#手机展示入口与流式字形2026-12-02)。A07／A14／A15 保留双按钮分组、数量徽标、局部通知、稳定 Markdown 分块、选字与离底滚动。固定分支的源代码比较和设备范围见该记录。
@@ -41,7 +43,7 @@
 | A11 | 源日志、分页代码读取/搜索、精确编辑、限额备份和还原；替换走 Next 事务/回滚，安装更新走来源服务 | `lib/features/agent/agent_tools_code.dart`、`agent_app_bridge.dart`、`agent_source_backups.dart`；`test/agent/agent_more_tools_test.dart` |
 | A12 | Bing、Google、Tavily、DeepSeek 独立配置且默认关闭；验证码/限流如实失败；来源去重 | `lib/features/agent/agent_web_search.dart`、`agent_search_browser.dart`；`test/agent/agent_web_search_test.dart`、`agent_web_search_settings_test.dart` |
 | A13 | Responses/Messages 的原生联网、思考和引用续接；按协议真实能力提供功能 | `lib/features/agent/agent_protocol.dart`；`test/agent/agent_native_search_test.dart`、`agent_protocols_test.dart` |
-| A14 | 长流式内容懒渲染、折叠、Markdown 拖动；输入区避让键盘；用户离开底部后不强制跟随 | `lib/features/agent/` 对话和输入组件；`test/agent/agent_long_content_test.dart`、`agent_markdown_scroll_test.dart`、`agent_floating_composer_test.dart` |
+| A14 | 长流式内容分块复用、逐行显现、折叠与 Markdown 拖动。手机列表延伸到输入区后方，留足键盘和控件空间。贴底时平滑跟随，离底时保留位置，减少动态效果时直接更新 | `lib/features/agent/` 对话和输入组件；`test/agent/agent_long_content_test.dart`、`agent_markdown_scroll_test.dart`、`agent_floating_composer_test.dart` |
 | A15 | 手机顶栏展示按钮右上角显示数量，角标与图标共用点击目标。展示懒加载、元数据复用、局部查询、批量通知；完成持久化后才报告写入成功 | `lib/features/agent/agent_app_bridge.dart` 及 Next 数据管理器；`test/agent/agent_showcase_performance_test.dart`、`agent_storage_tools_test.dart` |
 | A16 | `read_web(pages)` 批量 1–5 页，提取 Markdown、分页、缓存、取消及响应限额；不执行网页脚本或下载图片 | `lib/features/agent/agent_web_reader.dart`、`agent_web_readability.dart`；`test/agent/agent_web_reader_test.dart`、`agent_web_readability_test.dart` |
 
