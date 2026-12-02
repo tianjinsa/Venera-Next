@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -11,6 +12,7 @@ import 'agent_disclosure.dart';
 import 'agent_image_view.dart';
 import 'agent_models.dart';
 import 'agent_text_view.dart';
+import 'agent_stream_tail.dart';
 
 class AgentUserMessageView extends StatelessWidget {
   final AgentMessage message;
@@ -203,14 +205,32 @@ class AgentMessageParts extends StatelessWidget {
   Widget _part(BuildContext context, AgentJson part, int index) {
     switch (part['type']) {
       case 'text':
-        final text =
+        var text =
             part['display_text'] as String? ?? part['text'] as String? ?? '';
+        // The paragraph engine requires well-formed UTF-16. A packet can
+        // finish between the two units of a supplementary character.
+        if (text.isNotEmpty) {
+          final last = text.codeUnitAt(text.length - 1);
+          if (last >= 0xd800 && last <= 0xdbff) {
+            final complete = text.substring(0, text.length - 1);
+            text = message.state == 'running' ? complete : '$complete\uFFFD';
+          }
+        }
         if (text.isEmpty) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: _CachedMarkdown(
             key: ValueKey('${message.id}-$index'),
             text: text,
+            livePart:
+                busy &&
+                    message.state == 'running' &&
+                    index == message.parts.length - 1 &&
+                    part['display_text'] == null &&
+                    MobileUi.enabledOf(context) &&
+                    !MediaQuery.disableAnimationsOf(context)
+                ? part
+                : null,
             onLink: _link,
           ),
         );
@@ -518,7 +538,13 @@ String agentToolCaption(AgentJson part) {
 class _CachedMarkdown extends StatefulWidget {
   final String text;
   final Future<void> Function(String?) onLink;
-  const _CachedMarkdown({super.key, required this.text, required this.onLink});
+  final AgentJson? livePart;
+  const _CachedMarkdown({
+    super.key,
+    required this.text,
+    required this.livePart,
+    required this.onLink,
+  });
 
   @override
   State<_CachedMarkdown> createState() => _CachedMarkdownState();
@@ -527,6 +553,39 @@ class _CachedMarkdown extends StatefulWidget {
 class _CachedMarkdownState extends State<_CachedMarkdown> {
   final _chunker = AgentMarkdownChunker();
 
+  static final _seen = Expando<bool>();
+  String _suffix = '';
+  static String _window(String text, int start) =>
+      text.substring(math.max(start, text.length - 48));
+
+  @override
+  void initState() {
+    super.initState();
+    final part = widget.livePart;
+    if (part != null && _seen[part] != true) {
+      _seen[part] = true;
+      _suffix = _window(widget.text, 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_CachedMarkdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text == oldWidget.text &&
+        identical(widget.livePart, oldWidget.livePart)) {
+      return;
+    }
+    _chunker.split(widget.text);
+    _suffix =
+        widget.livePart != null &&
+            oldWidget.livePart != null &&
+            widget.text.length > oldWidget.text.length &&
+            _chunker.appendStart == oldWidget.text.length
+        ? _window(widget.text, oldWidget.text.length)
+        : '';
+    if (widget.livePart case final part?) _seen[part] = true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final chunks = _chunker.split(widget.text);
@@ -534,23 +593,28 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     // every paragraph, while preserving long-press selection and link taps.
     // Long responses are parsed in stable chunks: while streaming, only the
     // last chunk changes and is parsed again.
+    Widget chunk(int index) {
+      final body = _MarkdownChunk(text: chunks[index], onLink: widget.onLink);
+      if (index != chunks.length - 1 || widget.livePart == null) return body;
+      return AgentStreamTail(
+        suffix: _suffix,
+        end: widget.text.length,
+        child: body,
+      );
+    }
+
     return SelectionArea(
-      child: chunks.length == 1
-          ? _MarkdownChunk(text: widget.text, onLink: widget.onLink)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < chunks.length; i++)
-                  Padding(
-                    key: ValueKey(i),
-                    padding: EdgeInsets.only(top: i == 0 ? 0 : 14),
-                    child: _MarkdownChunk(
-                      text: chunks[i],
-                      onLink: widget.onLink,
-                    ),
-                  ),
-              ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < chunks.length; i++)
+            Padding(
+              key: ValueKey(i),
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 14),
+              child: chunk(i),
             ),
+        ],
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_message_view.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 
@@ -15,6 +16,7 @@ Future<ScrollController> _pumpMessage(
   WidgetTester tester,
   String markdown, {
   String role = 'assistant',
+  bool streaming = false,
   List<AgentJson>? reasoning,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -25,6 +27,8 @@ Future<ScrollController> _pumpMessage(
   addTearDown(scroll.dispose);
   await tester.pumpWidget(
     MaterialApp(
+      builder: (_, child) =>
+          streaming ? MobileUiTheme(glass: 'off', child: child!) : child!,
       home: Scaffold(
         body: ListView(
           controller: scroll,
@@ -48,6 +52,7 @@ Future<ScrollController> _pumpMessage(
               AgentMessageParts(
                 message: AgentMessage(
                   id: 'markdown',
+                  state: streaming ? 'running' : 'done',
                   conversationId: 'conversation',
                   role: 'assistant',
                   createdAt: 1,
@@ -59,7 +64,7 @@ Future<ScrollController> _pumpMessage(
                 indices: [
                   for (var i = 0; i <= (reasoning?.length ?? 0); i++) i,
                 ],
-                busy: false,
+                busy: streaming,
                 canRetry: (_) => false,
                 onRetry: (_) {},
                 onShowcase: (_) {},
@@ -72,7 +77,11 @@ Future<ScrollController> _pumpMessage(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (streaming) {
+    await tester.pump(const Duration(milliseconds: 16));
+  } else {
+    await tester.pumpAndSettle();
+  }
   return scroll;
 }
 
@@ -103,42 +112,40 @@ Offset _glyphCenter(WidgetTester tester, String prefix, {int offset = 3}) {
 }
 
 void main() {
-  testWidgets(
-    'touch dragging a user message bubble scrolls the conversation',
-    (tester) async {
-      final scroll = await _pumpMessage(
-        tester,
-        'Drag my own message to read the conversation.\n'
-        '${List.filled(12, 'A multi-line user request.').join('\n')}',
-        role: 'user',
+  testWidgets('touch dragging a user message bubble scrolls the conversation', (
+    tester,
+  ) async {
+    final scroll = await _pumpMessage(
+      tester,
+      'Drag my own message to read the conversation.\n'
+      '${List.filled(12, 'A multi-line user request.').join('\n')}',
+      role: 'user',
+    );
+    for (final delta in const [Offset(0, -140), Offset(30, -140)]) {
+      final before = scroll.offset;
+      await tester.dragFrom(
+        _glyphCenter(tester, 'Drag my own'),
+        delta,
+        kind: PointerDeviceKind.touch,
       );
-      for (final delta in const [Offset(0, -140), Offset(30, -140)]) {
-        final before = scroll.offset;
-        await tester.dragFrom(
-          _glyphCenter(tester, 'Drag my own'),
-          delta,
-          kind: PointerDeviceKind.touch,
-        );
-        await tester.pumpAndSettle();
-        expect(scroll.offset, greaterThan(before + 60));
-        scroll.jumpTo(0);
-        await tester.pumpAndSettle();
-      }
-      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
-      // SelectableText hosts its own vertical Scrollable. With some real font
-      // metrics it has a sub-pixel extent and wins every drag on the bubble.
-      expect(
-        find.descendant(
-          of: find.byType(AgentUserMessageView),
-          matching: find.byType(Scrollable),
-        ),
-        findsNothing,
-      );
-      expect(find.byType(EditableText), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-    variant: _phones,
-  );
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(before + 60));
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+    }
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
+    // SelectableText hosts its own vertical Scrollable. With some real font
+    // metrics it has a sub-pixel extent and wins every drag on the bubble.
+    expect(
+      find.descendant(
+        of: find.byType(AgentUserMessageView),
+        matching: find.byType(Scrollable),
+      ),
+      findsNothing,
+    );
+    expect(find.byType(EditableText), findsNothing);
+    expect(tester.takeException(), isNull);
+  }, variant: _phones);
 
   testWidgets('user message text still supports long press copying', (
     tester,
@@ -191,97 +198,104 @@ void main() {
     variant: _phones,
   );
 
-  testWidgets(
-    'diagonal touch dragging on Markdown scrolls the conversation',
-    (tester) async {
-      final scroll = await _pumpMessage(
-        tester,
-        'Drag this **formatted paragraph** to read the conversation. '
-        '${List.filled(60, 'More text continues in the same paragraph.').join(' ')}',
-      );
-      await tester.dragFrom(
-        _glyphCenter(tester, 'Drag this'),
-        const Offset(35, -140),
-        kind: PointerDeviceKind.touch,
-      );
-      await tester.pumpAndSettle();
-
-      expect(scroll.offset, greaterThan(100));
-      expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-    variant: _phones,
-  );
-
-  testWidgets('Markdown still supports long press selection and copying', (
+  testWidgets('diagonal touch dragging on Markdown scrolls the conversation', (
     tester,
   ) async {
-    String? copiedText;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copiedText = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      },
-    );
-    addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      );
-    });
     final scroll = await _pumpMessage(
       tester,
-      'Select a **word** in this paragraph.\n\nAnother paragraph.',
-    );
-    await tester.longPressAt(_glyphCenter(tester, 'Select a'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
-    await tester.tap(find.text('Copy'));
-    await tester.pumpAndSettle();
-    expect(copiedText, 'Select');
-    expect(scroll.offset, 0);
-    expect(tester.takeException(), isNull);
-  }, variant: _phones);
-
-  testWidgets('Markdown links remain tappable after a touch scroll', (
-    tester,
-  ) async {
-    const channel = MethodChannel('plugins.flutter.io/url_launcher');
-    final launched = <String>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      if (call.method == 'launch') {
-        launched.add((call.arguments as Map)['url'] as String);
-      }
-      return true;
-    });
-    addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      );
-    });
-    final scroll = await _pumpMessage(
-      tester,
-      '[Read the source](https://example.invalid/comic)',
+      'Drag this **formatted paragraph** to read the conversation. '
+      '${List.filled(60, 'More text continues in the same paragraph.').join(' ')}',
     );
     await tester.dragFrom(
-      _glyphCenter(tester, 'Read the source'),
-      const Offset(0, -100),
+      _glyphCenter(tester, 'Drag this'),
+      const Offset(35, -140),
       kind: PointerDeviceKind.touch,
     );
     await tester.pumpAndSettle();
-    expect(scroll.offset, greaterThan(60));
-    expect(launched, isEmpty);
 
-    await tester.tapAt(_glyphCenter(tester, 'Read the source'));
-    await tester.pumpAndSettle();
-    expect(launched, ['https://example.invalid/comic']);
+    expect(scroll.offset, greaterThan(100));
+    expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     expect(tester.takeException(), isNull);
   }, variant: _phones);
+
+  for (final streaming in [false, true]) {
+    testWidgets(
+      'Markdown still supports long press selection and copying (streaming=$streaming)',
+      (tester) async {
+        String? copiedText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedText = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+        final scroll = await _pumpMessage(
+          tester,
+          'Select a **word** in this paragraph.\n\nAnother paragraph.',
+          streaming: streaming,
+        );
+        await tester.longPressAt(_glyphCenter(tester, 'Select a'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+        await tester.tap(find.text('Copy'));
+        await tester.pumpAndSettle();
+        expect(copiedText, 'Select');
+        expect(scroll.offset, 0);
+        expect(tester.takeException(), isNull);
+      },
+      variant: _phones,
+    );
+
+    testWidgets(
+      'Markdown links remain tappable after a touch scroll (streaming=$streaming)',
+      (tester) async {
+        const channel = MethodChannel('plugins.flutter.io/url_launcher');
+        final launched = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            if (call.method == 'launch') {
+              launched.add((call.arguments as Map)['url'] as String);
+            }
+            return true;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            channel,
+            null,
+          );
+        });
+        final scroll = await _pumpMessage(
+          tester,
+          '[Read the source](https://example.invalid/comic)',
+          streaming: streaming,
+        );
+        await tester.dragFrom(
+          _glyphCenter(tester, 'Read the source'),
+          const Offset(0, -100),
+          kind: PointerDeviceKind.touch,
+        );
+        await tester.pumpAndSettle();
+        expect(scroll.offset, greaterThan(60));
+        expect(launched, isEmpty);
+
+        await tester.tapAt(_glyphCenter(tester, 'Read the source'));
+        await tester.pumpAndSettle();
+        expect(launched, ['https://example.invalid/comic']);
+        expect(tester.takeException(), isNull);
+      },
+      variant: _phones,
+    );
+  }
 }

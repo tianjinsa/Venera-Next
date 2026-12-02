@@ -618,6 +618,7 @@
     "features/agent/agent_settings_page.dart",
     "features/agent/agent_settings_widgets.dart",
     "features/agent/agent_showcase_view.dart",
+    "features/agent/agent_stream_tail.dart",
     "features/agent/agent_tool_schemas.dart",
     "features/agent/agent_tools.dart",
     "features/agent/agent_tools_catalog.dart",

@@ -101,6 +101,10 @@ class AgentMarkdownChunker {
   final _complete = <String>[];
   String _previous = '';
   List<String> _chunks = const [''];
+
+  /// Start of the latest append, or null after a non-prefix replacement.
+  int? get appendStart => _appendStart;
+  int? _appendStart;
   int _start = 0;
   int _lineStart = 0;
   String? _fence;
@@ -125,7 +129,8 @@ class AgentMarkdownChunker {
   List<String> split(String text) {
     if (text == _previous) return _chunks;
     var searchFrom = _previous.length;
-    if (!text.startsWith(_previous)) {
+    _appendStart = text.startsWith(_previous) ? searchFrom : null;
+    if (appendStart == null) {
       _complete.clear();
       _start = _lineStart = searchFrom = 0;
       _fence = null;
