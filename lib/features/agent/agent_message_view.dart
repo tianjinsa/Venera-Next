@@ -151,6 +151,7 @@ bool agentToolHasFailure(AgentJson part) {
 
 /// An ordered response slice, without a card or a repeated model heading.
 class AgentMessageParts extends StatelessWidget {
+  final Expando<GlobalKey>? streamKeys;
   final AgentMessage message;
   final AgentMessageImageLoader? imageLoader;
   final List<int> indices;
@@ -164,6 +165,7 @@ class AgentMessageParts extends StatelessWidget {
   final void Function(String) onUndo;
   const AgentMessageParts({
     super.key,
+    this.streamKeys,
     required this.message,
     this.imageLoader,
     required this.indices,
@@ -217,20 +219,28 @@ class AgentMessageParts extends StatelessWidget {
           }
         }
         if (text.isEmpty) return const SizedBox.shrink();
+        final animate =
+            MobileUi.enabledOf(context) &&
+            !MediaQuery.disableAnimationsOf(context);
+        final live =
+            animate &&
+            busy &&
+            message.state == 'running' &&
+            index == message.parts.length - 1 &&
+            part['display_text'] == null;
+        // Move the mounted Markdown and its painter from the activity
+        // disclosure to the completed turn, including any coalesced last delta.
+        final keys = streamKeys;
+        final streamKey = live && keys != null
+            ? (keys[part] ??= GlobalKey())
+            : keys?[part];
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: _CachedMarkdown(
-            key: ValueKey('${message.id}-$index'),
+            key: streamKey ?? ValueKey('${message.id}-$index'),
             text: text,
-            livePart:
-                busy &&
-                    message.state == 'running' &&
-                    index == message.parts.length - 1 &&
-                    part['display_text'] == null &&
-                    MobileUi.enabledOf(context) &&
-                    !MediaQuery.disableAnimationsOf(context)
-                ? part
-                : null,
+            livePart: live ? part : null,
+            finishedPart: animate && message.state == 'done' ? part : null,
             onLink: _link,
           ),
         );
@@ -539,10 +549,12 @@ class _CachedMarkdown extends StatefulWidget {
   final String text;
   final Future<void> Function(String?) onLink;
   final AgentJson? livePart;
+  final AgentJson? finishedPart;
   const _CachedMarkdown({
     super.key,
     required this.text,
     required this.livePart,
+    required this.finishedPart,
     required this.onLink,
   });
 
@@ -558,8 +570,40 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   // Incoming packets only extend the target while the current slice paints.
   Widget? _presentation;
   int _shown = 0;
-  int _stride = 0;
+  bool _painting = false;
   Duration _sweep = const Duration(milliseconds: 64);
+  static const _window = 256;
+  static const _maxBacklog = 2048;
+  Duration? _lastArrival;
+  Duration _deadline = Duration.zero;
+  double? _averageInterval;
+  double _averageUnits = 0;
+  bool _shortPacket = false;
+  bool _finishing = false;
+  Duration get _now => WidgetsBinding.instance.currentSystemFrameTimeStamp;
+
+  // Sample UI deliveries, after controller coalescing. Smooth both interval
+  // and size so an isolated late or oversized packet cannot set the pace.
+  void _arrived(int units) {
+    final now = _now;
+    final previous = _lastArrival;
+    _lastArrival = now;
+    if (previous != null) {
+      final gap = (now - previous).inMilliseconds.clamp(16, 1400);
+      _averageInterval = _averageInterval == null
+          ? gap.toDouble()
+          : _averageInterval! * .6 + gap * .4;
+    }
+    _averageUnits = previous == null
+        ? units.toDouble()
+        : _averageUnits * .6 + units * .4;
+    _shortPacket = units <= 64 && widget.text.length - _shown <= 64;
+    final horizon = _averageInterval == null
+        ? (units * 7).clamp(320, 960)
+        : (_averageInterval! * (units / _averageUnits).clamp(.65, 1.1)).round();
+    _deadline = now + Duration(milliseconds: horizon.clamp(64, 1400));
+  }
+
   String _visible = '';
   String _suffix = '';
   final _pointers = <int>{};
@@ -570,7 +614,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       mounted &&
       widget.livePart != null &&
       !_reading &&
-      _stride == 0 &&
+      !_painting &&
       _shown < widget.text.length;
 
   void _resume() {
@@ -591,29 +635,44 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   void _settle() {
     _presentation = null;
     _selected = false;
+    _finishing = false;
     _visible = widget.text;
     _shown = _visible.length;
-    _stride = 0;
+    _painting = false;
     _suffix = '';
   }
 
   void _advance() {
     _presentation = null;
     final text = widget.text;
+    // Bound latency for pathological bursts. Bring the oldest excess forward
+    // in one layout, reserving the bounded painter for the newest backlog.
+    if (text.length - _shown > _maxBacklog) {
+      _shown = text.length - _maxBacklog;
+      final unit = text.codeUnitAt(_shown);
+      if (unit >= 0xdc00 && unit <= 0xdfff) _shown++;
+    }
     final pending = text.length - _shown;
-    // Keep every released batch within the painter's window. For bursts
-    // larger than four windows, shorten the sweep as well as growing the
-    // batch. No prefix of a large packet has to appear in a single jump.
-    const window = 256;
-    final desired = pending <= 64 ? pending : (pending + 3) ~/ 4;
-    _stride = math.min(window, math.max(_stride, desired));
-    _sweep = Duration(milliseconds: (64 * window ~/ desired).clamp(16, 64));
-    var end = math.min(_shown + _stride, text.length);
+    final remaining = (_deadline - _now).inMilliseconds;
+    final sweepMs = _finishing
+        ? (pending <= _window ? remaining.clamp(32, 120) : 16)
+        : _shortPacket
+        ? 64
+        : (remaining * _window ~/ pending).clamp(16, 80);
+    _sweep = Duration(milliseconds: sweepMs);
+    _painting = true;
+    final stride =
+        (_shortPacket ||
+            remaining <= sweepMs ||
+            _finishing && pending <= _window)
+        ? math.min(pending, _window)
+        : (pending * sweepMs / remaining).ceil().clamp(1, _window);
+    var end = math.min(_shown + stride, text.length);
     if (end < text.length &&
         text.codeUnitAt(end - 1) >= 0xd800 &&
         text.codeUnitAt(end - 1) <= 0xdbff) {
       // Keep the two UTF-16 units in the same batch.
-      if (end - _shown == window) {
+      if (end - _shown == _window) {
         end--;
       } else {
         end++;
@@ -625,8 +684,12 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   }
 
   void _painted() {
+    if (_finishing && _shown == widget.text.length) {
+      setState(_settle);
+      return;
+    }
     if (_reading || _shown == widget.text.length) {
-      _stride = 0;
+      _painting = false;
       return;
     }
     setState(_advance);
@@ -638,6 +701,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     final part = widget.livePart;
     if (part != null && _seen[part] != true) {
       _seen[part] = true;
+      _arrived(widget.text.length);
       _advance();
     } else {
       _settle();
@@ -648,14 +712,30 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   void didUpdateWidget(_CachedMarkdown oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text == oldWidget.text &&
-        identical(widget.livePart, oldWidget.livePart)) {
+        identical(widget.livePart, oldWidget.livePart) &&
+        identical(widget.finishedPart, oldWidget.finishedPart)) {
       return;
     }
     if (widget.livePart != null &&
         identical(widget.livePart, oldWidget.livePart) &&
         widget.text.length > oldWidget.text.length &&
         widget.text.startsWith(oldWidget.text)) {
-      if (_stride == 0 && !_reading) _advance();
+      _arrived(widget.text.length - oldWidget.text.length);
+      if (!_reading &&
+          (!_painting || widget.text.length - _shown > _maxBacklog)) {
+        _advance();
+      }
+    } else if (oldWidget.livePart != null &&
+        identical(widget.finishedPart, oldWidget.livePart) &&
+        widget.text.startsWith(oldWidget.text) &&
+        (widget.finishedPart!['display_text'] == null ||
+            widget.text.startsWith(widget.finishedPart!['text'] as String)) &&
+        !_reading &&
+        (_painting || _shown < widget.text.length)) {
+      _finishing = true;
+      _shortPacket = false;
+      _deadline = _now + const Duration(milliseconds: 120);
+      if (_shown < widget.text.length) _advance();
     } else {
       // Cancellation, final display revisions, reduced motion and history
       // all bypass any remaining presentation work.
@@ -674,7 +754,10 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     // last chunk changes and is parsed again.
     Widget chunk(int index) {
       final body = _MarkdownChunk(text: chunks[index], onLink: widget.onLink);
-      if (index != chunks.length - 1 || widget.livePart == null) return body;
+      if (index != chunks.length - 1 ||
+          (widget.livePart == null && !_finishing)) {
+        return body;
+      }
       return AgentStreamTail(
         suffix: _suffix,
         end: _shown,

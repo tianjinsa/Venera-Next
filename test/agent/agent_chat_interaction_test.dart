@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/agent/agent_client.dart';
 import 'package:venera_next/features/agent/agent_controller.dart';
@@ -18,7 +19,7 @@ import 'agent_test_support.dart';
 
 class _StreamingClient extends AgentClient {
   late AgentDelta _onDelta;
-  final _response = Completer<AgentResponse>();
+  late Completer<AgentResponse> _response;
 
   void emit(String text) => _onDelta('text', text);
 
@@ -33,6 +34,7 @@ class _StreamingClient extends AgentClient {
     required AgentDelta onDelta,
   }) {
     _onDelta = onDelta;
+    _response = Completer<AgentResponse>();
     return run.wait(_response.future);
   }
 }
@@ -122,6 +124,123 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final finishDelay in [300, 35]) {
+    testWidgets(
+      'full chat paints timed Chinese packets, finish at ${finishDelay}ms',
+      (tester) async {
+        final camera = GlobalKey();
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 1000);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            localizationsDelegates: const [MobileUiLocalizations.delegate],
+            home: MobileUiTheme(
+              glass: 'off',
+              child: RepaintBoundary(
+                key: camera,
+                child: AgentPage(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(input, '写三段');
+        await tester.pump();
+        await tester.tap(send);
+        await tester.pump();
+        final packets = ['甲' * 96, '乙' * 96, '丙' * 96];
+        // Sample the composited page, including the terminal turn's new layout.
+        // Count ink only within the corresponding paragraph's glyph boxes.
+        Future<List<int>> ink() async {
+          final paragraphs = find.byWidgetPredicate(
+            (w) => w is RichText && w.text.toPlainText().startsWith('甲'),
+          );
+          if (paragraphs.evaluate().isEmpty) return [];
+          final para = tester.renderObject<RenderParagraph>(paragraphs);
+          final scene =
+              camera.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary;
+          return agentGlyphInk(tester, scene, para, inset: 1);
+        }
+
+        final end = 1300 + finishDelay;
+        int? tail;
+        final first = <int, int>{};
+        final finishFrames = <int>{};
+        var peak = 0;
+        final settled = <int, int>{};
+        var received = 0, atFinish = -1, lastRevision = -1, lastPainted = 0;
+        for (var ms = 0; ms <= end + 300; ms += 5) {
+          await tester.pump(Duration(milliseconds: ms == 0 ? 0 : 5));
+          if (ms % 650 == 0 && ms <= 1300) {
+            lastRevision = controller.streamRevision.value;
+            client.emit(packets[ms ~/ 650]);
+            received += 96;
+          }
+          if (ms == end) {
+            if (finishDelay == 35) {
+              expect(controller.streamRevision.value, lastRevision);
+            }
+            client._response.complete(
+              AgentResponse(packets.join(), '', const []),
+            );
+            await tester.pump();
+            await tester.pump();
+            expect(controller.busy, isFalse);
+          }
+          if (ms % 10 != 0 && ms != end) continue;
+          final pixels = await ink();
+          for (final n in [1, 97, 193]) {
+            if (pixels.length >= n && pixels[n - 1] < 200) {
+              first.putIfAbsent(n, () => ms);
+            }
+          }
+          final painted = pixels.where((v) => v < 200).length;
+          expect(painted, greaterThanOrEqualTo(lastPainted));
+          lastPainted = painted;
+          if (received - painted > peak) peak = received - painted;
+          for (final n in [96, 192, 288]) {
+            if (pixels.length >= n && pixels[n - 1] < 55) {
+              settled.putIfAbsent(n, () => ms);
+            }
+          }
+          if (ms == end) atFinish = painted;
+          if (ms >= end) {
+            expect(pixels.first, lessThan(55));
+            finishFrames.add(painted);
+          }
+          if (ms >= end && settled.containsKey(288)) {
+            tail = ms - end;
+            break;
+          }
+        }
+        final firstInk = first[1]!;
+        final idle = [
+          (first[97]! - settled[96]!).clamp(0, 650),
+          (first[193]! - settled[192]!).clamp(0, 650),
+        ];
+        debugPrint(
+          'PAGE_CADENCE delay=$finishDelay first=$firstInk idle=$idle peak=$peak atFinish=$atFinish tail=$tail',
+        );
+        expect(firstInk, inInclusiveRange(0, 32));
+        expect(idle, everyElement(lessThanOrEqualTo(110)));
+        expect(finishFrames.length, greaterThan(3));
+        expect(peak, lessThanOrEqualTo(128));
+        if (finishDelay == 35) {
+          // The third delta has not been notified yet. Its first ink follows
+          // the already painted prefix in the completed turn.
+          expect(atFinish, inInclusiveRange(96, 192));
+        } else {
+          expect(atFinish, inExclusiveRange(192, 288));
+        }
+        expect(tail, inInclusiveRange(60, 180));
+      },
+    );
+  }
+
   Future<void> emit(WidgetTester tester, String text) async {
     client.emit(text);
     await tester.pump(const Duration(milliseconds: 100));
@@ -198,7 +317,8 @@ void main() {
           }
         }
 
-        await frames(64);
+        // Allow a paced first packet and the following scroll to settle.
+        await frames(100);
         final position = tester.widget<ListView>(messages).controller!.position;
         expect(position.extentAfter, lessThan(1));
         final viewport = tester.getRect(messages);

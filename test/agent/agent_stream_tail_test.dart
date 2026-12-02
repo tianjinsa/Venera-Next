@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -9,6 +9,8 @@ import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_message_view.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_stream_tail.dart';
+
+import 'agent_test_support.dart' show agentGlyphInk;
 
 const _scene = ValueKey('reply-scene');
 
@@ -44,51 +46,106 @@ Widget _reply(AgentMessage message, {bool reduceMotion = false}) => MaterialApp(
 );
 
 /// Use the darkest pixel in each actual glyph box, independent of the font.
-Future<List<int>> _ink(WidgetTester tester, String text) async {
+Future<List<int>> _ink(WidgetTester tester, String text, {int? limit}) async {
   final scene = tester.renderObject<RenderRepaintBoundary>(find.byKey(_scene));
   final paragraph = tester.renderObject<RenderParagraph>(
     find.byWidgetPredicate(
       (w) => w is RichText && w.text.toPlainText() == text,
     ),
   );
-  final bounds = [
-    for (var i = 0; i < text.length; i++)
-      MatrixUtils.transformRect(
-        paragraph.getTransformTo(scene),
-        paragraph
-            .getBoxesForSelection(
-              TextSelection(baseOffset: i, extentOffset: i + 1),
-            )
-            .single
-            .toRect(),
-      ),
-  ];
-  return (await tester.runAsync(() async {
-    final image = await scene.toImage();
-    try {
-      final bytes = (await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      ))!;
-      return [
-        for (final r in bounds)
-          () {
-            var darkest = 255;
-            for (var y = r.top.ceil(); y < r.bottom.floor(); y++) {
-              for (var x = r.left.ceil(); x < r.right.floor(); x++) {
-                final red = bytes.getUint8(4 * (y * image.width + x));
-                if (red < darkest) darkest = red;
-              }
-            }
-            return darkest;
-          }(),
-      ];
-    } finally {
-      image.dispose();
-    }
-  }))!;
+  return agentGlyphInk(tester, scene, paragraph, limit: limit);
 }
 
 void main() {
+  testWidgets(
+    'timed large packets sustain the writing front until the next packet',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(800, 1600);
+      addTearDown(tester.view.reset);
+      final part = <String, dynamic>{'type': 'text', 'text': ''};
+      final message = AgentMessage(
+        id: 'timed',
+        conversationId: 'c',
+        role: 'assistant',
+        createdAt: 0,
+        parts: [part],
+        state: 'running',
+      );
+      String visible() => tester
+          .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+          .map((b) => b.data)
+          .join();
+      var maxPending = 0, firstInkMs = -1, idleMs = 0, tailMs = 0;
+      final idleGaps = <int>[];
+      for (var packet = 0; packet < 6; packet++) {
+        part['text'] += '漫画书单' * 60;
+        await tester.pumpWidget(_reply(message));
+        maxPending = math.max(
+          maxPending,
+          (part['text'] as String).length - visible().length,
+        );
+        for (var f = 0; f < (packet == 5 ? 6 : 60); f++) {
+          if (!tester.hasRunningAnimations && visible() == part['text']) {
+            idleMs += 16;
+          }
+          await tester.pump(const Duration(milliseconds: 16));
+          if (packet == 0 &&
+              firstInkMs < 0 &&
+              (await _ink(tester, visible(), limit: 1)).first < 220) {
+            firstInkMs = (f + 1) * 16;
+          }
+        }
+        if (packet < 5) {
+          idleGaps.add(idleMs);
+          idleMs = 0;
+        }
+      }
+      message.state = 'done';
+      await tester.pumpWidget(_reply(message));
+      while (tester.hasRunningAnimations && tailMs < 512) {
+        await tester.pump(const Duration(milliseconds: 16));
+        tailMs += 16;
+      }
+      expect(visible(), part['text']);
+      debugPrint(
+        'CADENCE first=$firstInkMs idle=$idleGaps peak=$maxPending finish=$tailMs',
+      );
+      expect(firstInkMs, inInclusiveRange(0, 32));
+      expect(idleGaps.skip(1), everyElement(lessThanOrEqualTo(96)));
+      expect(maxPending, lessThanOrEqualTo(2048));
+      expect(tailMs, inInclusiveRange(64, 160));
+    },
+  );
+
+  testWidgets('a long upstream pause does not prolong the next packet', (
+    tester,
+  ) async {
+    final part = <String, dynamic>{'type': 'text', 'text': '开始'};
+    final message = AgentMessage(
+      id: 'pause',
+      conversationId: 'c',
+      role: 'assistant',
+      createdAt: 0,
+      parts: [part],
+      state: 'running',
+    );
+    await tester.pumpWidget(_reply(message));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    part['text'] += '甲乙丙丁' * 24;
+    await tester.pumpWidget(_reply(message));
+    String visible() =>
+        tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data;
+    expect(visible().length, inExclusiveRange(2, 98));
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(visible(), part['text']);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
   testWidgets(
     'rapid packets fade only new glyphs and final display replacement never replays',
     (tester) async {
@@ -182,6 +239,8 @@ void main() {
       expect(await _ink(tester, 'x=11'), settled);
       msg.state = 'done';
       await tester.pumpWidget(_reply(msg));
+      expect(await _ink(tester, 'x=11'), settled);
+      await tester.pumpAndSettle();
       expect(find.byType(AgentStreamTail), findsNothing);
     },
   );
@@ -381,6 +440,10 @@ void main() {
     part['text'] += '收尾' * 2400;
     await tester.pumpWidget(_reply(message));
     expect(shown(), isNot(part['text']));
+    expect(
+      (part['text'] as String).length - shown().length,
+      lessThanOrEqualTo(2048),
+    );
     var last = shown().length;
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -396,6 +459,13 @@ void main() {
 
     message.state = 'done';
     await tester.pumpWidget(_reply(message));
+    for (
+      var frame = 0;
+      frame < 16 && find.byType(AgentStreamTail).evaluate().isNotEmpty;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     expect(shown(), part['text']);
     expect(find.byType(AgentStreamTail), findsNothing);
   });

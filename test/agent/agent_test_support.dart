@@ -1,3 +1,7 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart'
+    show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,4 +48,59 @@ Future<void> tapAgentSetting(
   } else {
     await tester.pump(const Duration(milliseconds: 400));
   }
+}
+
+/// Darkest red-channel sample in each laid-out glyph box on the composited frame.
+Future<List<int>> agentGlyphInk(
+  WidgetTester tester,
+  RenderRepaintBoundary scene,
+  RenderParagraph paragraph, {
+  int? limit,
+  int inset = 0,
+}) async {
+  final transform = paragraph.getTransformTo(scene);
+  final count = limit ?? paragraph.text.toPlainText().length;
+  final bounds = [
+    for (var i = 0; i < count; i++)
+      MatrixUtils.transformRect(
+        transform,
+        paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: i, extentOffset: i + 1),
+            )
+            .single
+            .toRect(),
+      ),
+  ];
+  return (await tester.runAsync(() async {
+    final image = await scene.toImage();
+    try {
+      final bytes = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      return [
+        for (final r in bounds)
+          () {
+            var darkest = 255;
+            for (
+              var y = r.top.ceil() + inset;
+              y < r.bottom.floor() - inset;
+              y++
+            ) {
+              for (
+                var x = r.left.ceil() + inset;
+                x < r.right.floor() - inset;
+                x++
+              ) {
+                final red = bytes.getUint8(4 * (y * image.width + x));
+                if (red < darkest) darkest = red;
+              }
+            }
+            return darkest;
+          }(),
+      ];
+    } finally {
+      image.dispose();
+    }
+  }))!;
 }

@@ -73,6 +73,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   bool _pickingAttachments = false;
   final _historySearch = TextEditingController();
   final _scroll = ScrollController();
+  final _streamKeys = Expando<GlobalKey>();
   bool _smoothFollow = false;
 
   /// Following resumes only when a scroll ends at the bottom, within about a
@@ -832,6 +833,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                   }
                   final current = index == _turnStarts.length - 1;
                   Widget turn(BuildContext context) => AgentTurnView(
+                    streamKeys: _streamKeys,
                     messages: messages,
                     imageLoader: (message, image) => controller.store
                         .imageBytes(message.conversationId, image.id),

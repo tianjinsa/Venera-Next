@@ -788,6 +788,7 @@ class AgentController extends ChangeNotifier {
         messages.add(assistant);
         store.saveMessage(assistant);
         _notify();
+        var awaitingFirstText = true;
         final response = await client.complete(
           model: selected,
           apiKey: store.secrets[selected.id] ?? '',
@@ -802,7 +803,12 @@ class AgentController extends ChangeNotifier {
             } else {
               assistant.appendText(type, text);
             }
-            _throttle();
+            if (awaitingFirstText && type == 'text' && text.isNotEmpty) {
+              awaitingFirstText = false;
+              streamRevision.value++;
+            } else {
+              _throttle();
+            }
             _scheduleCheckpoint();
           },
         );

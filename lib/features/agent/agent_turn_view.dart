@@ -9,6 +9,7 @@ import 'agent_models.dart';
 /// Presentation grouping only: every response and supplemental input retains
 /// its own ordered record in storage and in the model request.
 class AgentTurnView extends StatelessWidget {
+  final Expando<GlobalKey>? streamKeys;
   final List<AgentMessage> messages;
   final String modelName;
   final bool running;
@@ -24,6 +25,7 @@ class AgentTurnView extends StatelessWidget {
   final void Function(String) onUndo;
   const AgentTurnView({
     super.key,
+    this.streamKeys,
     required this.messages,
     required this.modelName,
     required this.running,
@@ -257,6 +259,7 @@ class AgentTurnView extends StatelessWidget {
     message: message,
     imageLoader: imageLoader,
     indices: indices,
+    streamKeys: streamKeys,
     busy: busy,
     showError: showError,
     resetToken: _complete ? messages.last.id : 'active',
