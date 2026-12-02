@@ -679,3 +679,36 @@ Linux Flutter 测试进程，临时探针放在分组循环、Markdown 分块器
 [构建 #48 的前置检查](https://github.com/tianjinsa/Venera-Next/actions/runs/46782872285/job/143125296562)在 `ab1b5b11c85f88611f9396699427cd8c46081cda` 报告 `agent_action_button.dart` 与 `agent_dialog.dart` 未分类，`Build_Android` 被跳过。将两条路径按字母序登记到 `doc/architecture/dependency_baseline.json` 中现有 Agent UI 分类，沿用原依赖检查规则。
 
 云端先复现这两条未分类错误。补登记后，`check_architecture_dependencies.py`、`check_structure_imports.py`、`release_version.py --check` 和 `git diff --check` 通过，`test_architecture_dependencies.py` 的 49 项测试全部通过。
+
+## 手机展示入口与流式字形（2026-12-02）
+
+起点为 `302118a744bacfa45b52cb5c6839d74da8d27a84`，最终验证源码为 `3c59c56f099d58b467d1a79c68dc2691e5ae95f7`。使用 Flutter 3.47.9、Dart 3.13.7 和锁定的 Prism UI `8f5fc22`。
+
+| 实际走查 | 行为和回归入口 |
+| --- | --- |
+| Agent 顶栏、历史和展示 | 历史和展示共用第一组，设置和新对话在第二组。展示按钮在空会话隐藏徽标，切换到含一本漫画的合成会话显示 1。320 × 844、两倍字号的首轮截图发现叠放的数字被胶囊右缘裁切，改为按钮内并排布局；回归同时检查数字的边界、图标间距和四个按钮的命中区域，四个按钮均可直接点按，展示面板遵守底部安全区。验证标准玻璃和关闭玻璃两种主题，见 `agent_mobile_surfaces_test.dart`。 |
+| 输入、队列和附件 | 检查草稿的图片和文本移除区域、排队项取消、从队列打开图片缩放／文本预览，再关闭预览回到原列表。文本列表接入面板的滚动控制器，图片保留 InteractiveViewer。宽屏附件继续走原对话框布局。见 `agent_queue_view_test.dart` 和 `agent_text_files_page_test.dart`。 |
+| 对话和设置 | 合成会话覆盖空态、消息、工具结果展开与收起、代码、键盘、输出中、停止和错误，以及历史和模型设置。从编辑消息、历史删除和模型退出三条真实路由分别执行取消与确认。 |
+| 屏蔽规则 | 从手机屏蔽原因打开已有规则后，原来的删除确认仍是 Material。改用与 Agent 共用的 Prism 危险操作弹窗。回归通过取消检查原规则和当前表单，通过确认删除检查落盘结果。减少动态效果时弹窗路由过渡为零。见 `keyword_rules_widget_test.dart`。 |
+
+### 流式文字与性能
+
+在手机活动文本部件中复用现有增量分块器的前缀判断。渐显取最后一个 Markdown 块末尾的可见文本，窗口最多 48 个 UTF-16 单元，持续 140 ms。只对匹配的字形框按所在表面颜色绘制渐变，动画帧复用字形位置，下一包到达时前一段立即转为全显。格式转换无法匹配可见末尾、或末段超过 96 个行内 span 时，直接呈现解析结果。终止、服务端给出 `display_text`、历史重挂载和减少动态效果均有独立覆盖。跨包的 UTF-16 代理对留到完整时绘制，中途停止的孤立高代理显示为替代字符，存储和传输内容沿用原值。
+
+`agent_stream_tail_test.dart` 对实际字形框内的像素采样，覆盖两次相同文字紧邻追加、普通重建、非前缀最终替换、代码围栏、重挂载、取消、中文换行和断包。Android／iOS 目标平台的 widget 回归还在流式绘制开始后执行拖动、链接点击和长按复制。长会话的局部通知及稳定 Markdown 块复用沿用原回归。
+
+同一云端 Flutter debug widget 测试中交替运行起点提交与本轮的消息视图。合成前缀为 60 段、8,150 个 UTF-16 单元，每轮 24 次双字追加，每次追加和下一次 pump 之间推进 16 ms。排除一轮预热后每个版本各计 96 次，记录宿主 stopwatch 的 pump 耗时。
+
+| 耗时 | 起点 P50 / P95 | 本轮 P50 / P95 |
+| --- | ---: | ---: |
+| 处理一包追加 | 4.582 / 7.341 ms | 5.076 / 7.602 ms |
+| 无新包的下一次 pump | 0.069 / 0.827 ms | 0.670 / 1.088 ms |
+
+含预热的两组共 240 次追加，1,200 次稳定块身份比较全部相同，每次只有末块的 MarkdownBody 被替换。新版本在包间增加局部绘制工作；这些宿主计时未测量设备 GPU、VSync 或掉帧率。
+
+### 回归与设备范围
+
+- 25 个定向 Flutter 测试文件，共 233 项通过。覆盖 Agent 对话和存储、附件、模型设置、手机顶栏、菜单提交、选择、TV 导航和屏蔽规则表单。`agent_chat_interaction_test.dart` 仍验证流式更新只通知活动轮次，并验证长按、拖动和惯性滚动期间的离底位置。
+- `flutter analyze --no-pub` 无问题，17 个变更 Dart 文件通过格式检查。`check_structure_imports.py`、`check_architecture_dependencies.py`、`release_version.py --check` 和差异空白检查通过。新文件 `features/agent/agent_stream_tail.dart` 登记到相邻 Agent UI 文件的架构分类。
+- 共查看 18 张云端截图，覆盖 390 像素标准玻璃会话各态和三个确认弹窗、320 像素双倍字号的两种玻璃设置、排队面板和两类附件预览。Python 脚本测试运行 353 项，346 项通过、7 项按条件跳过。
+- 设备待验包括 Android／iOS 实际输入法和系统选区菜单、深色／玻璃材质叠加时的尾字对比、图片双指缩放与面板手势竞争，以及 60／120 Hz 设备的 raster 与帧间隔。云端使用合成数据和 widget 目标平台，本轮未手动派发 APK。
