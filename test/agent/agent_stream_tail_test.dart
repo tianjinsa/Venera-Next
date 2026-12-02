@@ -142,6 +142,43 @@ void main() {
     },
   );
 
+  testWidgets(
+    'an open code fence streams in place and remounting does not replay it',
+    (tester) async {
+      final part = <String, dynamic>{
+        'type': 'text',
+        'text': '示例\n\n```dart\nx=1',
+      };
+      final msg = AgentMessage(
+        id: 'code',
+        conversationId: 'c',
+        role: 'assistant',
+        createdAt: 1,
+        parts: [part],
+        state: 'running',
+      );
+      await tester.pumpWidget(_reply(msg));
+      await tester.pumpAndSettle();
+      final before = await _ink(tester, 'x=1');
+      part['text'] += '1';
+      await tester.pumpWidget(_reply(msg));
+      final early = await _ink(tester, 'x=11');
+      expect(early.take(3), before);
+      await tester.pumpAndSettle();
+      final settled = await _ink(tester, 'x=11');
+      expect(early.last, greaterThan(settled.last + 25));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(_reply(msg));
+      expect(await _ink(tester, 'x=11'), settled);
+      part['text'] += '\n```';
+      await tester.pumpWidget(_reply(msg));
+      expect(await _ink(tester, 'x=11'), settled);
+      msg.state = 'done';
+      await tester.pumpWidget(_reply(msg));
+      expect(find.byType(AgentStreamTail), findsNothing);
+    },
+  );
+
   testWidgets('new line, split Unicode, cancellation and reduced motion', (
     tester,
   ) async {
