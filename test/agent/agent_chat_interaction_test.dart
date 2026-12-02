@@ -10,6 +10,9 @@ import 'package:venera_next/features/agent/agent_integration.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_store.dart';
 import 'package:venera_next/components/navigation_bar.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/components/mobile_dock_inset.dart';
+import 'package:venera_next/features/agent/agent_floating_composer.dart';
 import 'agent_images_resources_test.dart' show resourceImage;
 import 'agent_test_support.dart';
 
@@ -68,9 +71,13 @@ void main() {
   Future<void> pumpAgent(
     WidgetTester tester, {
     bool withNavigation = false,
+    String? glass,
+    bool reduceMotion = false,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(400, 900);
+    tester.view.physicalSize = glass == null
+        ? const Size(400, 900)
+        : const Size(320, 844);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     final page = AgentPage(
@@ -80,6 +87,19 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(platform: TargetPlatform.android),
+        localizationsDelegates: const [MobileUiLocalizations.delegate],
+        builder: glass == null
+            ? null
+            : (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  textScaler: TextScaler.linear(2),
+                  disableAnimations: reduceMotion,
+                ),
+                child: MobileUiTheme(
+                  glass: glass,
+                  child: MobileDockInset(clearance: 70, child: child!),
+                ),
+              ),
         home: withNavigation
             ? NaviPane(
                 initialPage: 1,
@@ -157,6 +177,119 @@ void main() {
     await tester.pump();
     await tester.pump();
   }
+
+  for (final glass in ['off', 'standard']) {
+    testWidgets(
+      'phone floats over the list and follows without stealing a drag ($glass)',
+      (tester) async {
+        tester.view.viewPadding = const FakeViewPadding(bottom: 24);
+        addTearDown(tester.view.resetViewPadding);
+        addTearDown(tester.view.resetViewInsets);
+        await pumpAgent(tester, glass: glass);
+        await tester.enterText(input, '请展开说明');
+        await tester.pump();
+        await tester.tap(send);
+        await tester.pump();
+        final lines = List.generate(30, (i) => '第 $i 段的推荐漫画。').join('\n\n');
+        await emit(tester, lines);
+        Future<void> frames(int n) async {
+          for (var i = 0; i < n; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+
+        await frames(64);
+        final position = tester.widget<ListView>(messages).controller!.position;
+        expect(position.extentAfter, lessThan(1));
+        final viewport = tester.getRect(messages);
+        final contextAction = find.byKey(const ValueKey('agent-jump-bottom'));
+        final compress = find.byKey(const ValueKey('agent-compact'));
+        expect(viewport.bottom, greaterThan(tester.getBottomLeft(input).dy));
+        expect(tester.getSize(contextAction).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(compress).shortestSide, greaterThanOrEqualTo(44));
+        final list = tester.widget<ListView>(messages);
+        final clearance = list.padding!.resolve(TextDirection.ltr).bottom;
+        expect(
+          viewport.bottom - clearance,
+          lessThanOrEqualTo(tester.getTopLeft(contextAction).dy),
+        );
+        final top = tester.getTopLeft(find.byType(AgentChatOverlay)).dy;
+        final positions = <double>[];
+        for (var packet = 0; packet < 3; packet++) {
+          client.emit('\n\n$lines');
+          for (var frame = 0; frame < 7; frame++) {
+            await frames(1);
+            positions.add(position.pixels);
+          }
+        }
+        expect(positions.toSet().length, greaterThan(5));
+        for (var i = 1; i < positions.length; i++) {
+          expect(positions[i], greaterThanOrEqualTo(positions[i - 1]));
+        }
+        expect(position.extentAfter, greaterThan(1));
+        final hold = await tester.startGesture(
+          Offset(viewport.left + 4, viewport.center.dy),
+        );
+        await tester.pump();
+        final held = position.pixels;
+        client.emit('\n\n$lines');
+        await frames(7);
+        expect(position.pixels, closeTo(held, 1));
+        await hold.moveBy(const Offset(0, 170));
+        await tester.pump();
+        await endDrag(tester, hold);
+        final detached = position.pixels;
+        await emit(tester, '\n\n$lines');
+        await frames(32);
+        expect(position.pixels, closeTo(detached, 1));
+        await tester.tap(contextAction);
+        await frames(3);
+        expect(position.pixels, greaterThan(detached));
+        expect(position.extentAfter, greaterThan(1));
+        await frames(45);
+        expect(position.extentAfter, lessThan(1));
+        // Scrolling back to the end by hand also resumes following.
+        await endDrag(tester, await startDrag(tester, 120));
+        expect(position.extentAfter, greaterThan(24));
+        await endDrag(tester, await startDrag(tester, -240));
+        await frames(20);
+        expect(position.extentAfter, lessThan(1));
+        await emit(tester, '\n\n继续阅读。' * 8);
+        await frames(45);
+        expect(position.extentAfter, lessThan(1));
+        // Padding moves the last message above the keyboard without shrinking
+        // the viewport or moving the toolbar. The pane retains live hit targets.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 270);
+        await frames(40);
+        expect(tester.getRect(messages), viewport);
+        expect(tester.getTopLeft(find.byType(AgentChatOverlay)).dy, top);
+        expect(tester.getBottomLeft(input).dy, lessThanOrEqualTo(844 - 270));
+        expect(input.hitTestable(), findsOneWidget);
+        expect(position.extentAfter, lessThan(1));
+        await tester.enterText(input, '多行草稿\n第二行');
+        await frames(20);
+        expect(input.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+  testWidgets(
+    'phone reduced motion settles a burst without intermediate offsets',
+    (tester) async {
+      await pumpAgent(tester, glass: 'standard', reduceMotion: true);
+      await tester.enterText(input, '减少动态效果');
+      await tester.pump();
+      await tester.tap(send);
+      await tester.pump();
+      await emit(tester, '追加一行。\n\n' * 50);
+      final position = tester.widget<ListView>(messages).controller!.position;
+      expect(position.maxScrollExtent, greaterThan(1000));
+      expect(position.extentAfter, lessThan(1));
+      expect(position.isScrollingNotifier.value, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'keyboard only moves the composer and keeps messages and tabs fixed',

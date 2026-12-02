@@ -2,6 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:prism_ui/theme_data.dart' as prism show ColorScheme;
+import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:venera_next/components/mobile_dock_inset.dart';
 
 /// Keeps its layout slot fixed while painting and hit-testing above the IME.
 class AgentFloatingComposer extends StatelessWidget {
@@ -97,5 +100,71 @@ class _RenderComposerTranslation extends RenderProxyBox {
   void applyPaintTransform(RenderBox child, Matrix4 transform) {
     final translation = _translation;
     transform.translateByDouble(translation.dx, translation.dy, 0, 1);
+  }
+}
+
+/// Scaffold measures the controls first and publishes their actual height as
+/// body padding. The viewport stays full height; only its trailing space grows.
+class AgentChatOverlay extends StatelessWidget {
+  const AgentChatOverlay({
+    super.key,
+    required this.body,
+    required this.controls,
+  });
+
+  final Widget Function(double bottomClearance) body;
+  final Widget controls;
+
+  @override
+  Widget build(BuildContext context) {
+    final view = View.of(context);
+    final media = MediaQuery.of(context);
+    // SafeArea may have already consumed the physical bottom inset.
+    final consumed =
+        view.viewPadding.bottom / view.devicePixelRatio -
+        media.viewPadding.bottom;
+    final gap = math.max(
+      math.max(media.padding.bottom, MobileDockInset.of(context)),
+      media.viewInsets.bottom - consumed,
+    );
+    const radius = BorderRadius.all(Radius.circular(22));
+    final pane = prism.LiquidGlassScope.of(context)
+        ? prism.LiquidGlass(
+            style: prism.LiquidGlassStyle.regular(
+              prism.ColorScheme.of(context),
+            ),
+            borderRadius: radius,
+            child: controls,
+          )
+        : Material(
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            borderRadius: radius,
+            child: controls,
+          );
+    return Scaffold(
+      extendBody: true,
+      resizeToAvoidBottomInset: false,
+      body: Builder(
+        builder: (inner) => body(MediaQuery.paddingOf(inner).bottom),
+      ),
+      bottomNavigationBar: LayoutBuilder(
+        builder: (context, constraints) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              8,
+              0,
+              8,
+              math.min(gap + 4, math.max(0, constraints.maxHeight - 48)),
+            ),
+            child: SingleChildScrollView(
+              reverse: true,
+              primary: false,
+              hitTestBehavior: HitTestBehavior.deferToChild,
+              child: pane,
+            ),
+          );
+        },
+      ),
+    );
   }
 }

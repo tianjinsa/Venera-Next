@@ -1,6 +1,8 @@
 import 'agent_file_picker.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -71,6 +73,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   bool _pickingAttachments = false;
   final _historySearch = TextEditingController();
   final _scroll = ScrollController();
+  bool _smoothFollow = false;
 
   /// Following resumes only when a scroll ends at the bottom, within about a
   /// line; elsewhere the jump arrow of the context row brings it back.
@@ -154,6 +157,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _userScrolling = false;
     final position = _scroll.position;
     if (position.extentAfter <= 0) return;
+    if (MobileUi.enabledOf(context)) {
+      _moveToLatest(position);
+      return;
+    }
     position
         .animateTo(
           position.maxScrollExtent,
@@ -184,10 +191,18 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       }
       final position = _scroll.position;
       if (!position.isScrollingNotifier.value && position.extentAfter > 0) {
-        _scroll.jumpTo(position.maxScrollExtent);
+        _moveToLatest(position);
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _moveToLatest(ScrollPosition position) {
+    if (_smoothFollow && position is ScrollPositionWithSingleContext) {
+      position.beginActivity(_FollowLatest(position, () => _smoothFollow));
+    } else {
+      position.jumpTo(position.maxScrollExtent);
+    }
   }
 
   void _onScrollPointerEnd(PointerEvent event) {
@@ -238,6 +253,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _smoothFollow =
+        MobileUi.enabledOf(context) && !MediaQuery.disableAnimationsOf(context);
     final mode = TickerMode.getValuesNotifier(context);
     if (mode == _tickerMode) return;
     _tickerMode?.removeListener(_visibilityChanged);
@@ -717,234 +734,243 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           ),
         const Divider(height: 1, thickness: .6),
         Expanded(
-          child: controller.messages.isEmpty
-              ? _empty(model == null)
-              : Listener(
-                  // Holding a fling is not reported as an active scroll, but
-                  // must still keep streaming output from moving the viewport.
-                  onPointerDown: (event) => _scrollPointers.add(event.pointer),
-                  onPointerUp: _onScrollPointerEnd,
-                  onPointerCancel: _onScrollPointerEnd,
-                  child: NotificationListener<ScrollMetricsNotification>(
-                    onNotification: _onMessageMetrics,
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: _onMessageScroll,
-                      child: ListView.builder(
-                        key: const ValueKey('agent-messages'),
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-                        itemCount: _turnStarts.length,
-                        itemBuilder: (_, index) {
-                          final start = _turnStarts[index];
-                          final end = index + 1 < _turnStarts.length
-                              ? _turnStarts[index + 1]
-                              : controller.messages.length;
-                          final messages = controller.messages.sublist(
-                            start,
-                            end,
-                          );
-                          final message = messages.first;
-                          if (message.role == 'user' && !message.isFollowUp) {
-                            return Align(
-                              key: ValueKey(message.id),
-                              alignment: Alignment.topCenter,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 860,
-                                ),
-                                child: AgentUserMessageView(
-                                  message: message,
-                                  busy: controller.busy,
-                                  imageLoader: (message, image) =>
-                                      controller.store.imageBytes(
-                                        message.conversationId,
-                                        image.id,
-                                      ),
-                                  fileLoader: (message, file) =>
-                                      controller.store.textFileBytes(
-                                        message.conversationId,
-                                        file.id,
-                                      ),
-                                  onEdit: () async {
-                                    final text = await _editText(
-                                      '编辑后重发（替换后续回复）',
-                                      message.text,
-                                      multiline: true,
-                                    );
-                                    if (text != null) {
-                                      await _act(
-                                        () => controller.editAndResend(
-                                          message,
-                                          text,
-                                        ),
-                                      );
-                                    }
-                                  },
-                                ),
-                              ),
-                            );
-                          }
-                          final current = index == _turnStarts.length - 1;
-                          Widget turn(BuildContext context) => AgentTurnView(
-                            messages: messages,
-                            imageLoader: (message, image) => controller.store
-                                .imageBytes(message.conversationId, image.id),
-                            fileLoader: (message, file) => controller.store
-                                .textFileBytes(message.conversationId, file.id),
-                            running: current && controller.busy,
-                            interrupted:
-                                current &&
-                                controller.error != null &&
-                                controller.hasUnfinishedTask,
-                            modelName:
-                                controller.store.settings
-                                    .findModel(message.modelId)
-                                    ?.name ??
-                                '未配置模型',
-                            busy: controller.busy,
-                            onRegenerate: current
-                                ? () => _act(controller.regenerate)
-                                : null,
-                            canRetry: controller.canRetry,
-                            onRetry: (message, call) =>
-                                _act(() => controller.retryTool(message, call)),
-                            onShowcase: (id) => _showcase(id),
-                            hasUndo: (id) => controller.store.hasUndo(
-                              id,
-                              controller.conversation.id,
-                            ),
-                            onUndo: (id) => _act(() async {
-                              final result = await controller.undo(id);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      '恢复 ${result['restored']} 本，跳过 ${result['skipped']} 本，失败 ${result['failed']} 本',
-                                    ),
-                                  ),
-                                );
-                              }
-                            }),
-                          );
-                          return Align(
-                            key: ValueKey(message.id),
-                            alignment: Alignment.topCenter,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 860),
-                              // Only the running turn follows streamed text.
-                              child: current && controller.busy
-                                  ? ValueListenableBuilder<int>(
-                                      valueListenable:
-                                          controller.streamRevision,
-                                      builder: (context, _, _) => turn(context),
-                                    )
-                                  : turn(context),
-                            ),
-                          );
-                        },
+          child: MobileUi.enabledOf(context)
+              ? AgentChatOverlay(
+                  body: (clearance) => _messages(controller, model, clearance),
+                  controls: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ..._actions(controller),
+                      if (model != null) _contextStatus(),
+                      _composer(),
+                    ],
+                  ),
+                )
+              : Column(
+                  children: [
+                    Expanded(child: _messages(controller, model, 0)),
+                    ..._actions(controller),
+                    AgentFloatingComposer(
+                      child: Material(
+                        color: Theme.of(context).colorScheme.surface,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (model != null) _contextStatus(),
+                            _composer(),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-        ),
-        if (controller.confirmation != null)
-          _confirmation(controller.confirmation!),
-        if (!controller.busy && controller.error != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _boundedNotice(
-                  Text(
-                    controller.error!,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (MobileUi.enabledOf(context)) ...[
-                      if (controller.pendingMessages.isEmpty)
-                        prism.TextButton.icon(
-                          onPressed: () => _act(controller.resume),
-                          icon: const Icon(Icons.play_arrow, size: 16),
-                          label: const Text('继续'),
-                        ),
-                      MobileMenuButton(
-                        label: '重试回复',
-                        icon: const Icon(Icons.refresh),
-                        items: [
-                          prism.PopupMenuItem(
-                            label: '沿用原模型重新生成',
-                            onPressed: () => _act(controller.regenerate),
-                          ),
-                          prism.PopupMenuItem(
-                            label: '用当前模型重试',
-                            onPressed: () => _act(
-                              () =>
-                                  controller.regenerate(useCurrentModel: true),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ] else ...[
-                      if (controller.pendingMessages.isEmpty)
-                        TextButton.icon(
-                          onPressed: () => _act(controller.resume),
-                          icon: const Icon(Icons.play_arrow, size: 16),
-                          label: const Text('继续'),
-                        ),
-                      PopupMenuButton<String>(
-                        tooltip: '重试回复',
-                        onSelected: (value) => _act(
-                          () => controller.regenerate(
-                            useCurrentModel: value == 'current',
-                          ),
-                        ),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: 'original',
-                            child: Text('沿用原模型重新生成'),
-                          ),
-                          PopupMenuItem(
-                            value: 'current',
-                            child: Text('用当前模型重试'),
-                          ),
-                        ],
-                        child: const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Text('重新生成'),
-                        ),
-                      ),
-                    ],
+                    SizedBox(height: MobileDockInset.of(context)),
                   ],
                 ),
-              ],
-            ),
-          ),
-        AgentQueueStatus(
-          controller: controller,
-          onResume: () => _act(controller.resume),
-          onCancel: (id) =>
-              _act(() async => controller.cancelQueuedMessage(id)),
         ),
-        AgentFloatingComposer(
-          child: Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [if (model != null) _contextStatus(), _composer()],
-            ),
-          ),
-        ),
-        // Reserve the dock only under the fixed composer, not on the shell.
-        // AgentFloatingComposer already measures the actual gap to the screen
-        // bottom before translating above the keyboard.
-        SizedBox(height: MobileDockInset.of(context)),
       ],
     );
   }
+
+  Widget _messages(
+    AgentController controller,
+    AgentModel? model,
+    double bottomClearance,
+  ) => controller.messages.isEmpty
+      ? Padding(
+          padding: EdgeInsets.only(bottom: bottomClearance),
+          child: _empty(model == null),
+        )
+      : Listener(
+          // Holding a fling is not reported as an active scroll, but
+          // must still keep streaming output from moving the viewport.
+          onPointerDown: (event) => _scrollPointers.add(event.pointer),
+          onPointerUp: _onScrollPointerEnd,
+          onPointerCancel: _onScrollPointerEnd,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: _onMessageMetrics,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onMessageScroll,
+              child: ListView.builder(
+                key: const ValueKey('agent-messages'),
+                controller: _scroll,
+                padding: EdgeInsets.fromLTRB(20, 12, 20, bottomClearance + 4),
+                itemCount: _turnStarts.length,
+                itemBuilder: (_, index) {
+                  final start = _turnStarts[index];
+                  final end = index + 1 < _turnStarts.length
+                      ? _turnStarts[index + 1]
+                      : controller.messages.length;
+                  final messages = controller.messages.sublist(start, end);
+                  final message = messages.first;
+                  if (message.role == 'user' && !message.isFollowUp) {
+                    return Align(
+                      key: ValueKey(message.id),
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 860),
+                        child: AgentUserMessageView(
+                          message: message,
+                          busy: controller.busy,
+                          imageLoader: (message, image) => controller.store
+                              .imageBytes(message.conversationId, image.id),
+                          fileLoader: (message, file) => controller.store
+                              .textFileBytes(message.conversationId, file.id),
+                          onEdit: () async {
+                            final text = await _editText(
+                              '编辑后重发（替换后续回复）',
+                              message.text,
+                              multiline: true,
+                            );
+                            if (text != null) {
+                              await _act(
+                                () => controller.editAndResend(message, text),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    );
+                  }
+                  final current = index == _turnStarts.length - 1;
+                  Widget turn(BuildContext context) => AgentTurnView(
+                    messages: messages,
+                    imageLoader: (message, image) => controller.store
+                        .imageBytes(message.conversationId, image.id),
+                    fileLoader: (message, file) => controller.store
+                        .textFileBytes(message.conversationId, file.id),
+                    running: current && controller.busy,
+                    interrupted:
+                        current &&
+                        controller.error != null &&
+                        controller.hasUnfinishedTask,
+                    modelName:
+                        controller.store.settings
+                            .findModel(message.modelId)
+                            ?.name ??
+                        '未配置模型',
+                    busy: controller.busy,
+                    onRegenerate: current
+                        ? () => _act(controller.regenerate)
+                        : null,
+                    canRetry: controller.canRetry,
+                    onRetry: (message, call) =>
+                        _act(() => controller.retryTool(message, call)),
+                    onShowcase: (id) => _showcase(id),
+                    hasUndo: (id) => controller.store.hasUndo(
+                      id,
+                      controller.conversation.id,
+                    ),
+                    onUndo: (id) => _act(() async {
+                      final result = await controller.undo(id);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              '恢复 ${result['restored']} 本，跳过 ${result['skipped']} 本，失败 ${result['failed']} 本',
+                            ),
+                          ),
+                        );
+                      }
+                    }),
+                  );
+                  return Align(
+                    key: ValueKey(message.id),
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 860),
+                      // Only the running turn follows streamed text.
+                      child: current && controller.busy
+                          ? ValueListenableBuilder<int>(
+                              valueListenable: controller.streamRevision,
+                              builder: (context, _, _) => turn(context),
+                            )
+                          : turn(context),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+  List<Widget> _actions(AgentController controller) => [
+    if (controller.confirmation != null)
+      _confirmation(controller.confirmation!),
+    if (!controller.busy && controller.error != null)
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _boundedNotice(
+              Text(
+                controller.error!,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (MobileUi.enabledOf(context)) ...[
+                  if (controller.pendingMessages.isEmpty)
+                    prism.TextButton.icon(
+                      onPressed: () => _act(controller.resume),
+                      icon: const Icon(Icons.play_arrow, size: 16),
+                      label: const Text('继续'),
+                    ),
+                  MobileMenuButton(
+                    label: '重试回复',
+                    icon: const Icon(Icons.refresh),
+                    items: [
+                      prism.PopupMenuItem(
+                        label: '沿用原模型重新生成',
+                        onPressed: () => _act(controller.regenerate),
+                      ),
+                      prism.PopupMenuItem(
+                        label: '用当前模型重试',
+                        onPressed: () => _act(
+                          () => controller.regenerate(useCurrentModel: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  if (controller.pendingMessages.isEmpty)
+                    TextButton.icon(
+                      onPressed: () => _act(controller.resume),
+                      icon: const Icon(Icons.play_arrow, size: 16),
+                      label: const Text('继续'),
+                    ),
+                  PopupMenuButton<String>(
+                    tooltip: '重试回复',
+                    onSelected: (value) => _act(
+                      () => controller.regenerate(
+                        useCurrentModel: value == 'current',
+                      ),
+                    ),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'original',
+                        child: Text('沿用原模型重新生成'),
+                      ),
+                      PopupMenuItem(value: 'current', child: Text('用当前模型重试')),
+                    ],
+                    child: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('重新生成'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    AgentQueueStatus(
+      controller: controller,
+      onResume: () => _act(controller.resume),
+      onCancel: (id) => _act(() async => controller.cancelQueuedMessage(id)),
+    ),
+  ];
 
   int get _showcaseCount =>
       _controller!.showcases.fold<int>(0, (n, g) => n + g.comics.length);
@@ -1032,7 +1058,12 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         ? null
         : () => _act(controller.requestCompaction);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+      padding: EdgeInsets.fromLTRB(
+        8,
+        MobileUi.enabledOf(context) ? 0 : 2,
+        8,
+        0,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -1046,7 +1077,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                   key: const ValueKey('agent-jump-bottom'),
                   borderRadius: BorderRadius.circular(8),
                   onTap: _jumpToBottom,
-                  child: Padding(
+                  child: Container(
+                    constraints: BoxConstraints(
+                      minHeight: MobileUi.enabledOf(context) ? 44 : 0,
+                    ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 4,
@@ -1089,11 +1123,14 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             ),
           ),
           if (MobileUi.enabledOf(context))
-            MobileToolbarButton(
-              key: const ValueKey('agent-compact'),
-              label: '压缩上下文',
-              onPressed: compact,
-              icon: const Icon(Icons.compress_rounded, size: 18),
+            SizedBox.square(
+              dimension: 44,
+              child: MobileToolbarButton(
+                key: const ValueKey('agent-compact'),
+                label: '压缩上下文',
+                onPressed: compact,
+                icon: const Icon(Icons.compress_rounded, size: 18),
+              ),
             )
           else
             IconButton(
@@ -1113,7 +1150,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   Widget _composer() {
     final controller = _controller!;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      padding: MobileUi.enabledOf(context)
+          ? const EdgeInsets.fromLTRB(6, 0, 6, 4)
+          : const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Shortcuts(
         shortcuts: {
           const SingleActivator(LogicalKeyboardKey.enter, control: true):
@@ -1240,6 +1279,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                             textInputAction: TextInputAction.newline,
                             decoration: prism.InputDecoration(
                               hintText: '输入消息…',
+                              hintMaxLines: 1,
                               filled: true,
                               fillColor: Theme.of(
                                 context,
@@ -1535,4 +1575,44 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
 
 class _SendAgentIntent extends Intent {
   const _SendAgentIntent();
+}
+
+/// Scrollable owns this activity, so a hold, drag or wheel scroll cancels it
+/// through the same path as a fling. Each tick reads the latest laid-out end.
+class _FollowLatest extends ScrollActivity {
+  _FollowLatest(this.position, this.motionEnabled) : super(position) {
+    _ticker = position.context.vsync.createTicker(_tick)..start();
+  }
+  final ScrollPositionWithSingleContext position;
+  final bool Function() motionEnabled;
+  late final Ticker _ticker;
+  Duration _last = Duration.zero;
+
+  void _tick(Duration elapsed) {
+    final seconds = (elapsed - _last).inMicroseconds / 1e6;
+    _last = elapsed;
+    final remaining = position.extentAfter;
+    if (remaining < 0.75 || !motionEnabled()) {
+      position.setPixels(position.maxScrollExtent);
+      position.goIdle();
+    } else if (seconds > 0) {
+      // A 38 ms time constant is frame-rate independent. New targets grow
+      // the step without restarting an easing curve for every packet.
+      position.setPixels(
+        position.pixels + remaining * (1 - math.exp(-seconds / .038)),
+      );
+    }
+  }
+
+  @override
+  bool get shouldIgnorePointer => false;
+  @override
+  bool get isScrolling => true;
+  @override
+  double get velocity => 0;
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
 }
