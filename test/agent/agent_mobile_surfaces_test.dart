@@ -68,6 +68,55 @@ void main() {
     expect(find.byType(InteractiveViewer), findsNothing);
   });
 
+  testWidgets(
+    'large showcase count fits the corner and exposes its full value',
+    (tester) async {
+      var taps = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+          home: Scaffold(
+            body: MobileToolbar(
+              title: const Text('Agent'),
+              shortcuts: [
+                MobileToolbarButton(
+                  label: '历史对话',
+                  icon: const Icon(Icons.history),
+                  onPressed: () {},
+                ),
+                MobileToolbarButton(
+                  label: '展示漫画',
+                  icon: const Icon(Icons.view_sidebar_outlined),
+                  count: 1234,
+                  onPressed: () => taps++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = _toolbarButton('展示漫画');
+      final badge = find.descendant(of: button, matching: find.byType(Badge));
+      expect(
+        find.descendant(of: badge, matching: find.text('99+')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getSemantics(find.byIcon(Icons.view_sidebar_outlined))
+            .getSemanticsData()
+            .value,
+        '1234',
+      );
+      expect(tester.getSize(button), tester.getSize(_toolbarButton('历史对话')));
+      expect(tester.getSize(badge).height, lessThanOrEqualTo(16));
+      await tester.tapAt(tester.getCenter(badge));
+      expect(taps, 1);
+    },
+  );
+
   for (final glass in ['off', 'standard']) {
     testWidgets(
       'phone Agent sheets dismiss, select, and preserve navigation ($glass)',
@@ -215,24 +264,16 @@ void main() {
             find.descendant(of: direct, matching: find.byType(Badge)),
           );
           final button = tester.getRect(direct);
-          expect(badge.right, lessThanOrEqualTo(button.right - 4));
-          expect(
-            badge.left,
-            greaterThan(
-              tester
-                  .getRect(
-                    find.descendant(
-                      of: direct,
-                      matching: find.byIcon(Icons.view_sidebar_outlined),
-                    ),
-                  )
-                  .right,
-            ),
-          );
+          final historyButton = tester.getRect(_toolbarButton('历史对话'));
+          expect(button.size, historyButton.size);
+          expect(badge.height, lessThanOrEqualTo(16));
+          expect(badge.width, lessThanOrEqualTo(16));
+          expect(badge.top - button.top, inInclusiveRange(0, 5));
+          expect(button.right - badge.right, inInclusiveRange(0, 5));
           for (final label in ['展示漫画', '历史对话', '新对话', 'Agent 设置']) {
             expect(_toolbarButton(label).hitTestable(), findsOneWidget);
           }
-          await tester.tap(direct);
+          await tester.tapAt(badge.center);
           await tester.pumpAndSettle();
           final showcase = find.byType(AgentShowcasePanel);
           expect(

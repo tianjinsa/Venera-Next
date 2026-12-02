@@ -7,7 +7,7 @@ import 'package:prism_ui/color.dart'
     show ColorStyle, ColorSchemeExtension;
 import 'package:prism_ui/common_button.dart'
     as prism
-    show ButtonStyle, IconButton, TextButton;
+    show IconButton, TextButton;
 import 'package:prism_ui/dialog.dart'
     as prism
     show AlertDialog, showFloatingDialog;
@@ -341,29 +341,46 @@ class MobileToolbarButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => prism.IconButton(
-    // The pinned StyledButton notifies its own states during a disabled
-    // flip. Remount only that small press surface, never its enclosing bar.
-    key: ValueKey(onPressed != null),
-    tooltip: label,
-    style: count == null
-        ? null
-        : prism.ButtonStyle.from(
-            fixedSize: Size.fromHeight(prism.TonalButtonSize.bar.button),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+  Widget build(BuildContext context) {
+    final quantity = count;
+    final button = prism.IconButton(
+      // Remount only the press surface when its enabled state changes.
+      key: ValueKey(onPressed != null),
+      tooltip: label,
+      icon: quantity == null
+          ? icon
+          : Semantics(value: '$quantity', child: icon),
+      onPressed: onPressed,
+    );
+    if (quantity == null) return button;
+    return Stack(
+      children: [
+        button,
+        Positioned(
+          top: 3,
+          right: 4,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: Badge(
+                largeSize: 14,
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                textStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  letterSpacing: 0,
+                  height: 1,
+                  fontWeight: FontWeight.w600,
+                ),
+                label: Text(
+                  quantity > 99 ? '99+' : '$quantity',
+                  textScaler: TextScaler.noScaling,
+                ),
+              ),
+            ),
           ),
-    icon: count == null
-        ? icon
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              icon,
-              const SizedBox(width: 2),
-              Badge(label: Text('$count')),
-            ],
-          ),
-    onPressed: onPressed,
-  );
+        ),
+      ],
+    );
+  }
 }
 
 class MobileMenuButton extends StatelessWidget {
