@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'agent_models.dart';
+import 'agent_mobile_sheet.dart';
 
 typedef AgentMessageImageLoader =
     Uint8List? Function(AgentMessage message, AgentImageAttachment image);
@@ -81,35 +82,16 @@ class _AgentImageTileState extends State<AgentImageTile> {
       policy: ResizeImagePolicy.fit,
     );
     try {
-      await showDialog<void>(
+      await showAgentAttachmentPreview(
         context: context,
-        builder: (context) => Dialog(
-          insetPadding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              ListTile(
-                title: Text(
-                  widget.image.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(agentFormatBytes(widget.image.byteLength)),
-                trailing: IconButton(
-                  tooltip: '关闭图片',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Expanded(
-                child: InteractiveViewer(
-                  minScale: .5,
-                  maxScale: 8,
-                  child: Center(
-                    child: Image(image: preview, fit: BoxFit.contain),
-                  ),
-                ),
-              ),
-            ],
+        title: widget.image.name,
+        subtitle: agentFormatBytes(widget.image.byteLength),
+        closeLabel: '关闭图片',
+        content: (_) => InteractiveViewer(
+          minScale: .5,
+          maxScale: 8,
+          child: Center(
+            child: Image(image: preview, fit: BoxFit.contain),
           ),
         ),
       );

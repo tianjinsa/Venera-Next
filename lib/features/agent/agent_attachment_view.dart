@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'agent_files.dart';
 import 'agent_image_view.dart';
 import 'agent_models.dart';
+import 'agent_mobile_sheet.dart';
 
 typedef AgentMessageTextFileLoader =
     Uint8List? Function(AgentMessage message, AgentTextAttachment file);
@@ -74,9 +75,12 @@ class _AgentTextFileTile extends StatelessWidget {
         throw AgentException('FILE_MISSING', '文件“${file.name}”无法读取，请重新添加');
       }
       final text = decodeAgentTextFile(bytes, encoding: file.encoding);
-      await showDialog<void>(
+      await showAgentAttachmentPreview(
         context: context,
-        builder: (_) => _AgentTextFilePreview(file: file, text: text),
+        title: file.name,
+        subtitle: agentFormatBytes(file.byteLength),
+        closeLabel: '关闭文件',
+        content: (mobile) => _AgentTextFilePreview(mobile: mobile, text: text),
       );
     } catch (error) {
       if (context.mounted) {
@@ -164,9 +168,9 @@ class _AgentTextFileTile extends StatelessWidget {
 }
 
 class _AgentTextFilePreview extends StatefulWidget {
-  final AgentTextAttachment file;
+  final bool mobile;
   final String text;
-  const _AgentTextFilePreview({required this.file, required this.text});
+  const _AgentTextFilePreview({required this.mobile, required this.text});
 
   @override
   State<_AgentTextFilePreview> createState() => _AgentTextFilePreviewState();
@@ -209,62 +213,44 @@ class _AgentTextFilePreviewState extends State<_AgentTextFilePreview> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.all(16),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 880),
-      child: Column(
-        children: [
-          ListTile(
-            title: Text(
-              widget.file.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(agentFormatBytes(widget.file.byteLength)),
-            trailing: IconButton(
-              tooltip: '关闭文件',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close),
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: widget.text.isEmpty
-                ? const Center(child: Text('文件为空'))
-                : SelectionArea(
-                    child: Scrollbar(
-                      controller: _scroll,
-                      child: ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _boundaries.length - 1,
-                        itemBuilder: (_, index) {
-                          var end = _boundaries[index + 1];
-                          // The next Text begins on a new line already. Avoid
-                          // rendering an extra blank line at chunk boundaries.
-                          if (end < widget.text.length &&
-                              widget.text.codeUnitAt(end - 1) == 10) {
-                            end--;
-                            if (end > _boundaries[index] &&
-                                widget.text.codeUnitAt(end - 1) == 13) {
-                              end--;
-                            }
-                          }
-                          return Text(
-                            widget.text.substring(_boundaries[index], end),
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              height: 1.5,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
+  Widget build(BuildContext context) => Column(
+    children: [
+      const Divider(height: 1),
+      Expanded(
+        child: widget.text.isEmpty
+            ? const Center(child: Text('文件为空'))
+            : SelectionArea(
+                child: Scrollbar(
+                  controller: widget.mobile ? null : _scroll,
+                  child: ListView.builder(
+                    primary: widget.mobile,
+                    controller: widget.mobile ? null : _scroll,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _boundaries.length - 1,
+                    itemBuilder: (_, index) {
+                      var end = _boundaries[index + 1];
+                      // The next Text begins on a new line already. Avoid
+                      // rendering an extra blank line at chunk boundaries.
+                      if (end < widget.text.length &&
+                          widget.text.codeUnitAt(end - 1) == 10) {
+                        end--;
+                        if (end > _boundaries[index] &&
+                            widget.text.codeUnitAt(end - 1) == 13) {
+                          end--;
+                        }
+                      }
+                      return Text(
+                        widget.text.substring(_boundaries[index], end),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          height: 1.5,
+                        ),
+                      );
+                    },
                   ),
-          ),
-        ],
+                ),
+              ),
       ),
-    ),
+    ],
   );
 }

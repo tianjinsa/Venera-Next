@@ -280,6 +280,12 @@ class _QueueMessage extends StatelessWidget {
     required this.onCancel,
   });
 
+  void _cancel() {
+    if (controller.pendingMessages.any((m) => m.id == message.id)) {
+      onCancel(message.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -294,17 +300,21 @@ class _QueueMessage extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            key: ValueKey('agent-queue-cancel-${message.id}'),
-            tooltip: '取消第 $position 条排队消息',
-            onPressed: () {
-              if (controller.pendingMessages.any((m) => m.id == message.id)) {
-                onCancel(message.id);
-              }
-            },
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 18),
-          ),
+          if (MobileUi.enabledOf(context))
+            MobileToolbarButton(
+              key: ValueKey('agent-queue-cancel-${message.id}'),
+              label: '取消第 $position 条排队消息',
+              onPressed: _cancel,
+              icon: const Icon(Icons.close, size: 18),
+            )
+          else
+            IconButton(
+              key: ValueKey('agent-queue-cancel-${message.id}'),
+              tooltip: '取消第 $position 条排队消息',
+              onPressed: _cancel,
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 18),
+            ),
         ],
       ),
       AgentUserMessageView(

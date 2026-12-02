@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/button.dart' as prism show TonalButtonGroup;
+import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:prism_ui/dialog.dart' as prism show AlertDialog;
 import 'package:prism_ui/text_field.dart' as prism show TextFormField;
 import 'package:prism_ui/search_field.dart' as prism show SearchField;
@@ -36,6 +38,9 @@ void main() {
       ..title = '较早的对话'
       ..updatedAt = 1;
     store.saveConversation(earlier);
+    store.addShowcase(earlier.id, [
+      const AgentComic(sourceKey: 'local', comicId: 'sample', title: '示例'),
+    ], title: '合成展示');
     final controller = AgentController(store);
     await controller.newConversation();
     final original = controller.conversation.id;
@@ -129,10 +134,29 @@ void main() {
       expect(history, findsNothing);
       expect(controller.conversation.id, earlier.id);
 
-      expect(_toolbarButton('展示漫画'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('agent-chat-more')));
+      tester.view.physicalSize = const Size(320, 844);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('展示漫画').hitTestable());
+      final direct = _toolbarButton('展示漫画');
+      final group = find.ancestor(
+        of: direct,
+        matching: find.byType(prism.TonalButtonGroup),
+      );
+      expect(
+        find.descendant(of: group, matching: _toolbarButton('历史对话')),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<prism.TonalButtonGroup>(group).children,
+        hasLength(2),
+      );
+      expect(
+        find.descendant(of: direct, matching: find.text('1')),
+        findsOneWidget,
+      );
+      expect(direct.hitTestable(), findsOneWidget);
+      await tester.tap(direct);
       await tester.pumpAndSettle();
       final showcase = find.byType(AgentShowcasePanel);
       expect(
@@ -143,6 +167,9 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(showcase, findsNothing);
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('agent-settings')));
       await tester.pumpAndSettle();
