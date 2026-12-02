@@ -119,8 +119,9 @@ class _TailPainter extends CustomPainter {
     void visit(RenderObject node, Color background) {
       if (raw.isEmpty || --budget < 0) return;
       if (node is RenderDecoratedBox) {
-        if (node.decoration case BoxDecoration(:final color?))
+        if (node.decoration case BoxDecoration(:final color?)) {
           background = color;
+        }
       }
       if (node is! RenderParagraph) {
         if (node is ContainerRenderObjectMixin) {

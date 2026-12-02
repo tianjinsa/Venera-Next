@@ -561,9 +561,35 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   int _stride = 0;
   String _visible = '';
   String _suffix = '';
+  final _pointers = <int>{};
+  bool _selected = false;
+  bool get _reading => _pointers.isNotEmpty || _selected;
+
+  bool get _canResume =>
+      mounted &&
+      widget.livePart != null &&
+      !_reading &&
+      _stride == 0 &&
+      _shown < widget.text.length;
+
+  void _resume() {
+    if (!_canResume) return;
+    // Selection changes can originate in layout. Resume after the selection
+    // region has committed its range and any pointer-up has been handled.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_canResume) setState(_advance);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _pointerEnd(PointerEvent event) {
+    _pointers.remove(event.pointer);
+    _resume();
+  }
 
   void _settle() {
     _presentation = null;
+    _selected = false;
     _visible = widget.text;
     _shown = _visible.length;
     _stride = 0;
@@ -576,7 +602,9 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     final pending = text.length - _shown;
     // At most four paint intervals to catch up to a stationary target. A
     // sustained burst can raise the stride, without queuing individual tokens.
-    _stride = math.max(_stride, math.max(8, (pending + 3) ~/ 4));
+    // Short packets fit in one painted sweep. Keep their complete links and
+    // emphasis spans interactive from the first frame.
+    _stride = math.max(_stride, pending <= 64 ? pending : (pending + 3) ~/ 4);
     var end = math.min(_shown + _stride, text.length);
     if (end < text.length &&
         text.codeUnitAt(end - 1) >= 0xd800 &&
@@ -589,7 +617,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   }
 
   void _painted() {
-    if (_shown == widget.text.length) {
+    if (_reading || _shown == widget.text.length) {
       _stride = 0;
       return;
     }
@@ -619,7 +647,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
         identical(widget.livePart, oldWidget.livePart) &&
         widget.text.length > oldWidget.text.length &&
         widget.text.startsWith(oldWidget.text)) {
-      if (_stride == 0) _advance();
+      if (_stride == 0 && !_reading) _advance();
     } else {
       // Cancellation, final display revisions, reduced motion and history
       // all bypass any remaining presentation work.
@@ -647,7 +675,13 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       );
     }
 
-    return _presentation = SelectionArea(
+    final region = SelectionArea(
+      onSelectionChanged: widget.livePart == null
+          ? null
+          : (selection) {
+              _selected = selection?.plainText.isNotEmpty ?? false;
+              if (!_selected) _resume();
+            },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -659,6 +693,14 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
             ),
         ],
       ),
+    );
+    return _presentation = Listener(
+      onPointerDown: widget.livePart == null
+          ? null
+          : (event) => _pointers.add(event.pointer),
+      onPointerUp: _pointerEnd,
+      onPointerCancel: _pointerEnd,
+      child: region,
     );
   }
 }

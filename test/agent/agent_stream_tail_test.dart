@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/mobile_ui.dart';
@@ -239,6 +240,78 @@ void main() {
     }
   });
 
+  testWidgets(
+    'new output waits while a word is being selected and copied',
+    (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      const original = 'Select a **word** from this message.';
+      final part = <String, dynamic>{'type': 'text', 'text': original};
+      final msg = AgentMessage(
+        id: 'selection',
+        conversationId: 'c',
+        role: 'assistant',
+        createdAt: 0,
+        parts: [part],
+        state: 'running',
+      );
+      await tester.pumpWidget(_reply(msg));
+      await tester.pump(const Duration(milliseconds: 16));
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byWidgetPredicate(
+          (w) => w is RichText && w.text.toPlainText().startsWith('Select a'),
+        ),
+      );
+      final glyph = paragraph
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 2, extentOffset: 3),
+          )
+          .single
+          .toRect();
+      final gesture = await tester.startGesture(
+        paragraph.localToGlobal(glyph.center),
+      );
+      part['text'] += ' 后续段落。' * 12;
+      await tester.pumpWidget(_reply(msg));
+      await tester.pump(const Duration(milliseconds: 650));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
+        original,
+      );
+      await tester.tap(find.text('Copy'));
+      await tester.pump();
+      expect(copied, 'Select');
+      tester
+          .state<SelectableRegionState>(find.byType(SelectableRegion))
+          .clearSelection();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
+        part['text'],
+      );
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   testWidgets('paragraph breaks carry the same paint front', (tester) async {
     final part = <String, dynamic>{'type': 'text', 'text': '旧'};
     final msg = AgentMessage(
@@ -288,7 +361,7 @@ void main() {
     part['text'] += '甲乙丙丁';
     await tester.pumpWidget(_reply(message));
     final short = shown();
-    final target = short + List.generate(108, (i) => '第${i}行。').join();
+    final target = short + List.generate(108, (i) => '第$i行。').join();
     part['text'] = target;
     await tester.pumpWidget(_reply(message));
     expect(shown(), short);
