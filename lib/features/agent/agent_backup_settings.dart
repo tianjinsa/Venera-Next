@@ -80,9 +80,8 @@ class _AgentBackupSettingsPageState extends State<_AgentBackupSettingsPage>
           'Agent 修改或还原漫画源前会自动备份。手动备份单独保留，便于找回需要的版本。',
           padding: EdgeInsets.all(16),
         ),
-        const _AgentSectionTitle('保留数量'),
-        _AgentSettingsGroup(
-          padding: const EdgeInsets.all(16),
+        if (!MobileUi.enabledOf(context)) const _AgentSectionTitle('保留数量'),
+        _AgentSettingsGroup.form(
           children: [
             _AgentChoiceField<int>(
               key: const ValueKey('agent-backup-auto-limit'),
@@ -106,7 +105,7 @@ class _AgentBackupSettingsPageState extends State<_AgentBackupSettingsPage>
                       store.settings.copyWith(autoBackupLimit: value),
                     ),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: MobileUi.enabledOf(context) ? 12 : 24),
             _AgentChoiceField<int>(
               key: const ValueKey('agent-backup-manual-limit'),
               label: '手动备份上限',

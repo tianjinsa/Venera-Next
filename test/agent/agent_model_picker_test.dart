@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:prism_ui/common_button.dart' as prism show IconButton;
+import 'package:venera_next/components/mobile_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/agent/agent_model_discovery.dart';
 import 'package:venera_next/features/agent/agent_model_picker.dart';
@@ -78,6 +81,117 @@ void main() {
     );
     await tester.tap(find.text(original.name));
     await tester.pumpAndSettle();
+  }
+
+  for (final glass in ['off', 'standard']) {
+    testWidgets('phone inline model actions at double text scale ($glass)', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 844);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final clipboard = Completer<Map<String, String>>();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async =>
+            call.method == 'Clipboard.getData' ? await clipboard.future : null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final models = Completer<List<AgentProviderModel>>();
+      discovery = RecordingDiscovery(() => models.future);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (_, child) => MobileUiTheme(glass: glass, child: child!),
+          home: AgentModelsPage(
+            store: store,
+            discoveryFactory: () => discovery,
+          ),
+        ),
+      );
+      await tester.tap(find.text(original.name));
+      await tester.pumpAndSettle();
+
+      Finder editor(String id) =>
+          find.descendant(of: field(id), matching: find.byType(EditableText));
+      EditableText input(String id) => tester.widget<EditableText>(editor(id));
+      Finder action(String id, String label) => find.descendant(
+        of: field(id),
+        matching: find.byWidgetPredicate(
+          (w) => w is prism.IconButton && w.tooltip == label,
+        ),
+      );
+      final pick = action('model', '选择上游模型');
+      final paste = action('key', '粘贴 API Key');
+      final hide = action('key', '隐藏 API Key');
+      for (final (id, button) in [
+        ('model', pick),
+        ('key', hide),
+        ('key', paste),
+      ]) {
+        await tester.ensureVisible(button);
+        await tester.pumpAndSettle();
+        final bounds = tester.getRect(button);
+        expect(bounds.shortestSide, greaterThanOrEqualTo(48));
+        expect(
+          bounds.left,
+          greaterThanOrEqualTo(tester.getRect(editor(id)).right),
+        );
+        expect(
+          bounds.right,
+          lessThanOrEqualTo(tester.getRect(field(id)).right),
+        );
+        expect(
+          tester.getSemantics(button).getSemanticsData().tooltip,
+          tester.widget<prism.IconButton>(button).tooltip,
+        );
+      }
+      expect(
+        tester.getRect(hide).right,
+        lessThanOrEqualTo(tester.getRect(paste).left),
+      );
+      expect(input('key').obscureText, false);
+      await tester.tap(hide);
+      await tester.pumpAndSettle();
+      expect(input('key').obscureText, true);
+      await tester.tap(paste);
+      await tester.pump();
+      expect(tester.widget<prism.IconButton>(paste).onPressed, isNull);
+      expect(
+        find.descendant(
+          of: paste,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      clipboard.complete({'text': 'synthetic-key'});
+      await tester.pumpAndSettle();
+      expect(input('key').controller.text, 'synthetic-key');
+      expect(input('key').obscureText, true);
+      await tester.tap(action('key', '显示 API Key'));
+      await tester.pumpAndSettle();
+      expect(input('key').obscureText, false);
+      await tapAgentSetting(tester, 'agent-model-fetch-models', settle: false);
+      expect(discovery.key, 'synthetic-key');
+      models.complete(const [AgentProviderModel('exact/id', '合成模型')]);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('合成模型'));
+      await tester.pumpAndSettle();
+      expect(input('model').controller.text, 'exact/id');
+      expect(store.settings.models.single.model, 'old');
+      await tester.enterText(editor('model'), '');
+      await tester.tap(find.text('保存模型'));
+      await tester.pumpAndSettle();
+      expect(find.text('请填写此项'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   }
 
   testWidgets(

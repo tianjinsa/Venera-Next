@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:prism_ui/common_button.dart'
     as prism
-    show FilledButton, TextButton;
+    show ButtonStyle, FilledButton, IconButton;
 import 'package:prism_ui/popup.dart' as prism show PopupMenuItem;
 import 'package:prism_ui/switch.dart' as prism show Switch;
 import 'package:prism_ui/text_field.dart'
@@ -84,7 +84,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage>
     return _AgentSettingsScaffold(
       title: 'Agent 设置',
       children: [
-        const _AgentSectionTitle('配置与管理'),
+        if (!MobileUi.enabledOf(context)) const _AgentSectionTitle('配置与管理'),
         _AgentSettingsGroup(
           children: [
             _AgentSettingsTile(
@@ -120,10 +120,8 @@ class _AgentSettingsPageState extends State<AgentSettingsPage>
             ),
           ],
         ),
-        const SizedBox(height: 8),
         const _AgentSectionTitle('操作偏好'),
-        _AgentSettingsGroup(
-          padding: const EdgeInsets.all(16),
+        _AgentSettingsGroup.form(
           children: [
             _AgentChoiceField<String>(
               key: const ValueKey('agent-confirm-policy'),
@@ -146,7 +144,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage>
           ],
         ),
         if (_saveError != null) _AgentErrorText(_saveError!),
-        const SizedBox(height: 24),
+        const SizedBox(height: 8),
         const _AgentHelpText(
           '模型配置、密钥和对话历史仅保存在本机，不随应用备份或 WebDAV 同步。',
           padding: EdgeInsets.symmetric(horizontal: 16),
@@ -223,10 +221,7 @@ class _AgentModelsPageState extends State<AgentModelsPage>
         label: const Text('添加模型'),
       ),
       children: [
-        const _AgentHelpText(
-          '连接自己的模型服务，分别配置能力与思考深度。默认模型用于新对话。',
-          padding: EdgeInsets.all(16),
-        ),
+        const _AgentHelpText('新对话使用默认模型。', padding: EdgeInsets.all(16)),
         if (settings.models.isEmpty)
           const _AgentEmptyState(
             icon: Icons.auto_awesome_outlined,

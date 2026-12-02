@@ -28,6 +28,7 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
   late bool _nativeWebSearch;
   late AgentProtocol _protocol;
   bool _pastingKey = false;
+  bool _keyHidden = false;
   bool _saving = false;
   String? _error;
   static const _encoder = JsonEncoder.withIndent('  ');
@@ -379,6 +380,7 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
     int lines = 1,
     String? hint,
     bool required = false,
+    Widget? action,
   }) => _agentField(
     fieldKey: ValueKey('agent-model-$key'),
     controller: _fields[key]!,
@@ -388,6 +390,11 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
     required: required,
     enabled: !_saving,
     secret: key == 'key',
+    hidden: key == 'key' && _keyHidden,
+    toggleVisibility: key == 'key'
+        ? () => setState(() => _keyHidden = !_keyHidden)
+        : null,
+    action: action,
   );
 
   Future<void> _openSection(
@@ -424,7 +431,7 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
   }
 
   List<Widget> _capabilities() => [
-    const _AgentSectionTitle('模型能力'),
+    if (!MobileUi.enabledOf(context)) const _AgentSectionTitle('模型能力'),
     _AgentSettingsGroup(
       children: [
         _AgentSettingsSwitch(
@@ -471,8 +478,7 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
     ),
     const SizedBox(height: 8),
     const _AgentSectionTitle('生成参数'),
-    _AgentSettingsGroup(
-      padding: const EdgeInsets.all(16),
+    _AgentSettingsGroup.form(
       children: [
         _field('temperature', 'Temperature', hint: '可选，范围 0–2。留空时使用服务商默认值。'),
         _field(
@@ -488,8 +494,7 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
 
   List<Widget> _thinkingSettings() => [
     if (_isNative) const _AgentSectionTitle('可选思考深度'),
-    _AgentSettingsGroup(
-      padding: const EdgeInsets.all(16),
+    _AgentSettingsGroup.form(
       children: [
         if (_isNative) ...[
           Wrap(
@@ -507,7 +512,7 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
           ),
           const SizedBox(height: 12),
           const _AgentHelpText('只选用模型支持的档位。“默认”不发送思考参数，交由服务商决定。'),
-          const SizedBox(height: 24),
+          SizedBox(height: MobileUi.enabledOf(context) ? 12 : 24),
         ] else
           _field(
             'thinking',
@@ -527,9 +532,8 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
         ),
       ],
     ),
-    const SizedBox(height: 24),
-    _AgentSettingsGroup(
-      padding: const EdgeInsets.all(16),
+    SizedBox(height: MobileUi.enabledOf(context) ? 8 : 24),
+    _AgentSettingsGroup.form(
       children: [
         _field(
           'context',
@@ -542,9 +546,9 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
   ];
 
   List<Widget> _advanced() => [
-    const _AgentHelpText('仅在服务商需要特殊参数时配置。', padding: EdgeInsets.all(16)),
-    _AgentSettingsGroup(
-      padding: const EdgeInsets.all(16),
+    if (!MobileUi.enabledOf(context))
+      const _AgentHelpText('仅在服务商需要特殊参数时配置。', padding: EdgeInsets.all(16)),
+    _AgentSettingsGroup.form(
       children: [
         _field(
           'body',
@@ -563,118 +567,124 @@ class _AgentModelEditorState extends State<_AgentModelEditor> {
   ];
 
   @override
-  Widget build(BuildContext context) => PopScope<void>(
-    canPop: _allowLeave || (!_saving && _snapshot() == _initialDraft),
-    onPopInvokedWithResult: (didPop, result) {
-      if (!didPop) _confirmLeave();
-    },
-    child: Form(
-      key: _form,
-      child: _AgentSettingsScaffold(
-        title: widget.original == null || widget.duplicate ? '添加模型' : '编辑模型',
-        footer: _AgentSettingsButton(
-          onPressed: _saving || _pastingKey ? null : _save,
-          icon: const Icon(Icons.check_rounded),
-          label: Text(_saving ? '保存中…' : '保存模型'),
-        ),
-        children: [
-          const _AgentSectionTitle('连接信息'),
-          _AgentSettingsGroup(
-            padding: const EdgeInsets.all(16),
-            children: [
-              _field('name', '显示名称', required: true),
-              _AgentChoiceField<AgentProtocol>(
-                key: const ValueKey('agent-model-protocol'),
-                label: '接口协议',
-                value: _protocol,
-                options: [
-                  for (final protocol in AgentProtocol.values)
-                    (protocol, protocol.label),
+  Widget build(BuildContext context) {
+    final mobile = MobileUi.enabledOf(context);
+    final selectModel = _AgentFieldAction(
+      controlKey: const ValueKey('agent-model-fetch-models'),
+      label: mobile ? '选择上游模型' : '从服务获取模型列表',
+      icon: const Icon(Icons.cloud_download_outlined),
+      onPressed: _saving || _pastingKey ? null : _fetchModels,
+    );
+    final paste = _AgentFieldAction(
+      controlKey: const ValueKey('agent-model-paste-key'),
+      label: '粘贴 API Key',
+      onPressed: _saving || _pastingKey ? null : _pasteKey,
+      icon: _pastingKey
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.content_paste_rounded),
+    );
+    return PopScope<void>(
+      canPop: _allowLeave || (!_saving && _snapshot() == _initialDraft),
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _confirmLeave();
+      },
+      child: Form(
+        key: _form,
+        child: _AgentSettingsScaffold(
+          title: widget.original == null || widget.duplicate ? '添加模型' : '编辑模型',
+          footer: _AgentSettingsButton(
+            onPressed: _saving || _pastingKey ? null : _save,
+            icon: const Icon(Icons.check_rounded),
+            label: Text(_saving ? '保存中…' : '保存模型'),
+          ),
+          children: [
+            if (!mobile) const _AgentSectionTitle('连接信息'),
+            _AgentSettingsGroup.form(
+              children: [
+                _field('name', '显示名称', required: true),
+                _AgentChoiceField<AgentProtocol>(
+                  key: const ValueKey('agent-model-protocol'),
+                  label: '接口协议',
+                  value: _protocol,
+                  options: [
+                    for (final protocol in AgentProtocol.values)
+                      (protocol, protocol.label),
+                  ],
+                  hint: mobile ? null : '选择模型服务商支持的接口。',
+                  onChanged: _saving ? null : _selectProtocol,
+                ),
+                SizedBox(height: mobile ? 10 : 20),
+                _field(
+                  'url',
+                  'API 地址',
+                  required: true,
+                  hint: '填写 /v1 基础地址或完整的 ${_protocol.path} 地址。',
+                ),
+                _field(
+                  'model',
+                  '模型 ID',
+                  required: true,
+                  hint: mobile ? null : '可从服务获取并选择，也可手动填写准确的模型 ID。',
+                  action: selectModel,
+                ),
+                _field(
+                  'key',
+                  'API Key',
+                  action: paste,
+                  hint: '只保存在本机；无需密钥的本地服务可留空。',
+                ),
+                if (!mobile) ...[
+                  Align(alignment: Alignment.centerLeft, child: selectModel),
+                  Align(alignment: Alignment.centerRight, child: paste),
                 ],
-                hint: '选择模型服务商支持的接口。',
-                onChanged: _saving ? null : _selectProtocol,
-              ),
-              const SizedBox(height: 20),
-              _field(
-                'url',
-                'API 地址',
-                required: true,
-                hint: '填写 /v1 基础地址或完整的 ${_protocol.path} 地址。',
-              ),
-              _field(
-                'model',
-                '模型 ID',
-                required: true,
-                hint: '可从服务获取并选择，也可手动填写准确的模型 ID。',
-              ),
-              _field('key', 'API Key', hint: '只保存在本机；无需密钥的本地服务可留空。'),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _AgentSettingsTextButton(
-                  controlKey: const ValueKey('agent-model-fetch-models'),
-                  onPressed: _saving || _pastingKey ? null : _fetchModels,
-                  icon: const Icon(Icons.cloud_download_outlined),
-                  label: const Text('从服务获取模型列表'),
+              ],
+            ),
+            const _AgentSectionTitle('模型偏好'),
+            _AgentSettingsGroup(
+              children: [
+                _AgentSettingsTile(
+                  key: const ValueKey('agent-model-capabilities'),
+                  icon: Icons.auto_awesome_outlined,
+                  title: '能力与输出',
+                  subtitle: [
+                    if (_stream) '流式输出',
+                    if (_vision) '图片输入',
+                    if (_protocol.supportsNativeWebSearch && _nativeWebSearch)
+                      '原生搜索',
+                    '生成参数',
+                  ].join(' · '),
+                  onTap: _saving
+                      ? null
+                      : () => _openSection('能力与输出', _capabilities),
                 ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: _AgentSettingsTextButton(
-                  controlKey: const ValueKey('agent-model-paste-key'),
-                  onPressed: _saving || _pastingKey ? null : _pasteKey,
-                  icon: _pastingKey
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.content_paste_rounded),
-                  label: const Text('粘贴 API Key'),
+                _AgentSettingsTile(
+                  key: const ValueKey('agent-model-thinking-settings'),
+                  icon: Icons.psychology_outlined,
+                  title: '思考与上下文',
+                  subtitle:
+                      '${_levels.where((level) => level.id == _defaultThinking).firstOrNull?.label ?? '待配置'} · ${_value('context')} tokens',
+                  onTap: _saving
+                      ? null
+                      : () => _openSection('思考与上下文', _thinkingSettings),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const _AgentSectionTitle('模型偏好'),
-          _AgentSettingsGroup(
-            children: [
-              _AgentSettingsTile(
-                key: const ValueKey('agent-model-capabilities'),
-                icon: Icons.auto_awesome_outlined,
-                title: '能力与输出',
-                subtitle: [
-                  if (_stream) '流式输出',
-                  if (_vision) '图片输入',
-                  if (_protocol.supportsNativeWebSearch && _nativeWebSearch)
-                    '原生搜索',
-                  '生成参数',
-                ].join(' · '),
-                onTap: _saving
-                    ? null
-                    : () => _openSection('能力与输出', _capabilities),
-              ),
-              _AgentSettingsTile(
-                key: const ValueKey('agent-model-thinking-settings'),
-                icon: Icons.psychology_outlined,
-                title: '思考与上下文',
-                subtitle:
-                    '${_levels.where((level) => level.id == _defaultThinking).firstOrNull?.label ?? '待配置'} · ${_value('context')} tokens',
-                onTap: _saving
-                    ? null
-                    : () => _openSection('思考与上下文', _thinkingSettings),
-              ),
-              _AgentSettingsTile(
-                key: const ValueKey('agent-model-advanced'),
-                icon: Icons.code_rounded,
-                title: '高级请求配置',
-                subtitle: '额外请求体与自定义请求头',
-                onTap: _saving ? null : () => _openSection('高级请求配置', _advanced),
-              ),
-            ],
-          ),
-          if (_error != null) _AgentErrorText(_error!),
-        ],
+                _AgentSettingsTile(
+                  key: const ValueKey('agent-model-advanced'),
+                  icon: Icons.code_rounded,
+                  title: '高级请求配置',
+                  subtitle: '额外请求体与自定义请求头',
+                  onTap: _saving
+                      ? null
+                      : () => _openSection('高级请求配置', _advanced),
+                ),
+              ],
+            ),
+            if (_error != null) _AgentErrorText(_error!),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

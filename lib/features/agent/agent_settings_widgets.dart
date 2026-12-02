@@ -33,7 +33,9 @@ class _AgentSettingsScaffold extends StatelessWidget {
         : SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              padding: MobileUi.enabledOf(context)
+                  ? const EdgeInsets.fromLTRB(16, 6, 16, 8)
+                  : const EdgeInsets.fromLTRB(16, 12, 16, 16),
               child: Center(
                 heightFactor: 1,
                 child: ConstrainedBox(
@@ -52,7 +54,10 @@ class _AgentSettingsScaffold extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
             key: PageStorageKey('agent-settings-$title'),
-            padding: const EdgeInsets.only(top: 4, bottom: 28),
+            padding: EdgeInsets.only(
+              top: 4,
+              bottom: MobileUi.enabledOf(context) ? 16 : 28,
+            ),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: children,
           ),
@@ -64,14 +69,20 @@ class _AgentSettingsScaffold extends StatelessWidget {
 
 class _AgentSettingsGroup extends StatelessWidget {
   final List<Widget> children;
-  final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? padding;
   const _AgentSettingsGroup({
     required this.children,
     this.padding = EdgeInsets.zero,
   });
+  const _AgentSettingsGroup.form({required this.children}) : padding = null;
+
   @override
   Widget build(BuildContext context) => Padding(
-    padding: padding,
+    padding:
+        padding ??
+        (MobileUi.enabledOf(context)
+            ? const EdgeInsets.symmetric(horizontal: 16, vertical: 6)
+            : const EdgeInsets.all(16)),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: settingGroup(context, children),
@@ -195,35 +206,36 @@ class _AgentSettingsButton extends StatelessWidget {
         );
 }
 
-class _AgentSettingsTextButton extends StatelessWidget {
-  const _AgentSettingsTextButton({
+class _AgentFieldAction extends StatelessWidget {
+  const _AgentFieldAction({
     this.controlKey,
-    required this.onPressed,
-    required this.icon,
     required this.label,
+    required this.icon,
+    required this.onPressed,
   });
 
   final Key? controlKey;
-  final VoidCallback? onPressed;
+  final String label;
   final Widget icon;
-  final Widget label;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => MobileUi.enabledOf(context)
       ? KeyedSubtree(
           key: controlKey,
-          child: prism.TextButton.icon(
+          child: prism.IconButton(
             key: ValueKey(onPressed != null),
-            onPressed: onPressed,
+            tooltip: label,
             icon: icon,
-            label: label,
+            style: prism.ButtonStyle.from(minimumSize: const Size.square(48)),
+            onPressed: onPressed,
           ),
         )
       : TextButton.icon(
           key: controlKey,
           onPressed: onPressed,
           icon: icon,
-          label: label,
+          label: Text(label),
         );
 }
 
@@ -238,15 +250,18 @@ class _AgentSectionTitle extends StatelessWidget {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: Theme.of(context).colorScheme.onSurface
-                    .withValues(alpha: 0.1),
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: 0.1),
               ),
             ),
           ),
           child: Text(
             title,
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontSize: 18, fontWeight: FontWeight.normal),
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontSize: 18,
+              fontWeight: FontWeight.normal,
+            ),
           ),
         );
 }
@@ -329,64 +344,94 @@ Widget _agentField({
   bool required = false,
   bool enabled = true,
   bool secret = false,
+  bool hidden = false,
+  VoidCallback? toggleVisibility,
+  Widget? action,
 }) => Builder(
-  builder: (context) => Padding(
-    padding: const EdgeInsets.only(bottom: 20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(label, style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 8),
-        if (MobileUi.enabledOf(context))
-          prism.TextFormField(
-            key: fieldKey,
-            controller: controller,
-            enabled: enabled,
-            minLines: lines,
-            maxLines: lines == 1 ? 1 : lines + 5,
-            keyboardType: lines == 1
-                ? TextInputType.text
-                : TextInputType.multiline,
-            autocorrect: false,
-            enableSuggestions: true,
-            enableIMEPersonalizedLearning: !secret,
-            decoration: const prism.InputDecoration(errorMaxLines: 4),
-            validator: required
-                ? (value) => value?.trim().isEmpty != false ? '请填写此项' : null
-                : null,
-          )
-        else
-          TextFormField(
-            key: fieldKey,
-            controller: controller,
-            enabled: enabled,
-            minLines: lines,
-            maxLines: lines == 1 ? 1 : lines + 5,
-            keyboardType: lines == 1
-                ? TextInputType.text
-                : TextInputType.multiline,
-            autocorrect: false,
-            // Keep the ordinary Android keyboard and its long-press paste menu.
-            enableSuggestions: true,
-            enableIMEPersonalizedLearning: !secret,
-            decoration: InputDecoration(
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(8),
+  builder: (context) {
+    final mobile = MobileUi.enabledOf(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: mobile ? 10 : 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelLarge),
+          SizedBox(height: mobile ? 4 : 8),
+          if (mobile)
+            prism.TextFormField(
+              key: fieldKey,
+              controller: controller,
+              enabled: enabled,
+              minLines: lines,
+              maxLines: lines == 1 ? 1 : lines + 5,
+              keyboardType: lines == 1
+                  ? TextInputType.text
+                  : TextInputType.multiline,
+              autocorrect: false,
+              enableSuggestions: true,
+              enableIMEPersonalizedLearning: !secret,
+              obscureText: hidden,
+              decoration: prism.InputDecoration(
+                errorMaxLines: 4,
+                suffixIcon: action == null
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (toggleVisibility != null)
+                            _AgentFieldAction(
+                              label: hidden ? '显示 API Key' : '隐藏 API Key',
+                              icon: Icon(
+                                hidden
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: enabled ? toggleVisibility : null,
+                            ),
+                          action,
+                        ],
+                      ),
               ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 14,
+              validator: required
+                  ? (value) => value?.trim().isEmpty != false ? '请填写此项' : null
+                  : null,
+            )
+          else
+            TextFormField(
+              key: fieldKey,
+              controller: controller,
+              enabled: enabled,
+              minLines: lines,
+              maxLines: lines == 1 ? 1 : lines + 5,
+              keyboardType: lines == 1
+                  ? TextInputType.text
+                  : TextInputType.multiline,
+              autocorrect: false,
+              // Keep the ordinary Android keyboard and its long-press paste menu.
+              enableSuggestions: true,
+              enableIMEPersonalizedLearning: !secret,
+              decoration: InputDecoration(
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                errorMaxLines: 4,
               ),
-              errorMaxLines: 4,
+              validator: required
+                  ? (value) => value?.trim().isEmpty != false ? '请填写此项' : null
+                  : null,
             ),
-            validator: required
-                ? (value) => value?.trim().isEmpty != false ? '请填写此项' : null
-                : null,
-          ),
-        if (hint != null) ...[const SizedBox(height: 8), _AgentHelpText(hint)],
-      ],
-    ),
-  ),
+          if (hint != null) ...[
+            SizedBox(height: mobile ? 4 : 8),
+            _AgentHelpText(hint),
+          ],
+        ],
+      ),
+    );
+  },
 );
 
 class _AgentChoiceField<T extends Object> extends StatelessWidget {

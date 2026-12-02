@@ -8,10 +8,10 @@
 | --- | --- | --- |
 | Bing | 开启开关，无需 Key | 搜索 bing.com 的公开结果，优先读取轻量 RSS，格式或端点不可用时回退 HTML |
 | Google | 开启开关，无需 Key | 搜索 google.com 的网页结果，支持语义标题；需要 JavaScript 时使用应用已有 WebView 临时加载 |
-| Tavily | 填写独立的 Tavily API Key，再开启 | 使用 Tavily 搜索 API，按账户额度计费 |
-| DeepSeek | 填写独立的 Key、搜索 API 地址和模型，再开启 | 由 DeepSeek 执行搜索，结果交给当前聊天模型；当前聊天模型可以来自任意服务商 |
+| Tavily | 开启后填写独立的 Tavily API Key 并保存 | 使用 Tavily 搜索 API，按账户额度计费 |
+| DeepSeek | 开启后填写独立的 Key、搜索 API 地址和模型，再保存 | 由 DeepSeek 执行搜索，结果交给当前聊天模型；当前聊天模型可以来自任意服务商 |
 
-Tavily 和 DeepSeek 的开关首次开启时，如果尚未配置 Key，会先打开设置。取消设置不会开启搜索；清空 Key 后保存会关闭对应服务。修改、删除或切换聊天模型会保留这些独立搜索设置。
+进入 Tavily 或 DeepSeek 的配置页，打开开关即可填写连接信息。在手机上，密钥输入框右侧分别提供显示／隐藏和粘贴操作。启用服务时必须填写密钥才能保存。关闭并保存会保留已有密钥，下次可以继续使用。聊天模型单独配置。
 
 ## DeepSeek 独立搜索
 

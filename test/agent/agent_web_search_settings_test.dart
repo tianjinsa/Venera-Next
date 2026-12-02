@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_client.dart';
 import 'package:venera_next/features/agent/agent_controller.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
@@ -261,13 +262,23 @@ void main() {
     },
   );
 
-  Future<void> openSettings(WidgetTester tester) async {
+  Future<void> openSettings(WidgetTester tester, {bool mobile = false}) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(850, 2300);
+    tester.view.physicalSize = mobile
+        ? const Size(320, 844)
+        : const Size(850, 2300);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-    await tester.pumpWidget(MaterialApp(home: AgentSettingsPage(store: store)));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [MobileUiLocalizations.delegate],
+        builder: mobile
+            ? (_, child) => MobileUiTheme(glass: 'standard', child: child!)
+            : null,
+        home: AgentSettingsPage(store: store),
+      ),
+    );
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 30)),
     );
@@ -432,57 +443,72 @@ void main() {
   );
 
   for (final engine in [AgentSearchEngine.tavily, AgentSearchEngine.deepseek]) {
-    testWidgets('${engine.name} ignores empty and late clipboard text', (
-      tester,
-    ) async {
-      var clipboard = Completer<Object?>();
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async =>
-            call.method == 'Clipboard.getData' ? clipboard.future : null,
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    testWidgets(
+      '${engine.name} mobile key actions ignore empty and late clipboard text',
+      (tester) async {
+        var clipboard = Completer<Object?>();
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
-          null,
-        ),
-      );
-      await openSettings(tester);
-      await tapAgentSetting(tester, 'agent-search-provider-${engine.name}');
-      await tester.tap(find.byKey(ValueKey('agent-search-${engine.name}')));
-      await tester.pumpAndSettle();
-      final field = find.byKey(
-        ValueKey(
-          engine == AgentSearchEngine.deepseek
-              ? 'agent-deepseek-key'
-              : 'agent-tavily-key-input',
-        ),
-      );
-      final paste = find.byKey(ValueKey('agent-${engine.name}-paste-key'));
-      await tester.enterText(field, 'old-manual-key');
-      await tester.tap(paste);
-      await tester.pump();
-      await tester.enterText(field, 'new-manual-key');
-      clipboard.complete({'text': 'stale-key'});
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextFormField>(field).controller!.text,
-        'new-manual-key',
-      );
-      clipboard = Completer<Object?>();
-      await tester.tap(paste);
-      await tester.pump();
-      clipboard.complete({'text': ' \n '});
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<TextFormField>(field).controller!.text,
-        'new-manual-key',
-      );
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
-      expect(store.settings.webSearch.enabled(engine), false);
-      expect(tester.takeException(), isNull);
-    });
+          (call) async =>
+              call.method == 'Clipboard.getData' ? clipboard.future : null,
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        await openSettings(tester, mobile: true);
+        await tapAgentSetting(tester, 'agent-search-provider-${engine.name}');
+        await tester.tap(find.byKey(ValueKey('agent-search-${engine.name}')));
+        await tester.pumpAndSettle();
+        final field = find.byKey(
+          ValueKey(
+            engine == AgentSearchEngine.deepseek
+                ? 'agent-deepseek-key'
+                : 'agent-tavily-key-input',
+          ),
+        );
+        final paste = find.byKey(ValueKey('agent-${engine.name}-paste-key'));
+        final input = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        expect(find.descendant(of: field, matching: paste), findsOneWidget);
+        final hide = find.descendant(
+          of: field,
+          matching: find.byIcon(Icons.visibility_off_outlined),
+        );
+        await tester.ensureVisible(hide);
+        await tester.pumpAndSettle();
+        await tester.tap(hide);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EditableText>(input).obscureText, true);
+        await tester.enterText(input, 'old-manual-key');
+        await tester.tap(paste);
+        await tester.pump();
+        await tester.enterText(input, 'new-manual-key');
+        clipboard.complete({'text': 'stale-key'});
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<EditableText>(input).controller.text,
+          'new-manual-key',
+        );
+        clipboard = Completer<Object?>();
+        await tester.tap(paste);
+        await tester.pump();
+        clipboard.complete({'text': ' \n '});
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<EditableText>(input).controller.text,
+          'new-manual-key',
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(store.settings.webSearch.enabled(engine), false);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets(
