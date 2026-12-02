@@ -505,6 +505,10 @@ void main() {
       await _tap(tester, find.widgetWithText(prism.TextButton, 'Delete'));
       final alert = find.byType(prism.AlertDialog);
       expect(tester.widget<prism.AlertDialog>(alert).destructive, isTrue);
+      expect(
+        ModalRoute.of(tester.element(alert))!.transitionDuration,
+        Duration.zero,
+      );
       await _tap(
         tester,
         find.descendant(of: alert, matching: find.text('Cancel')),

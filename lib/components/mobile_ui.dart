@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:prism_ui/bar_item_presence.dart' as prism;
 import 'package:prism_ui/button.dart' as prism;
-import 'package:prism_ui/color.dart' as prism show ColorStyle;
+import 'package:prism_ui/color.dart'
+    as prism
+    show ColorStyle, ColorSchemeExtension;
 import 'package:prism_ui/common_button.dart'
     as prism
     show IconButton, TextButton;
@@ -16,7 +18,9 @@ import 'package:prism_ui/popup.dart' as prism;
 import 'package:prism_ui/scaffold.dart'
     as prism
     show AppBar, appBarLeadingWidth, isCompactBar;
-import 'package:prism_ui/surface.dart' as prism show Surface;
+import 'package:prism_ui/surface.dart'
+    as prism
+    show Surface, SurfaceScope, SurfaceLevel;
 import 'package:prism_ui/theme_data.dart' as prism;
 import 'package:prism_ui/view_scope.dart' as prism;
 import 'package:venera_next/foundation/app.dart';
@@ -137,9 +141,8 @@ Future<T?> showMobileConfirmDialog<T>({
   bool destructive = false,
   bool hasFields = false,
   Key? confirmKey,
-}) => prism.showFloatingDialog<T>(
-  context: context,
-  child: Builder(
+}) {
+  final dialog = Builder(
     builder: (dialogContext) => prism.AlertDialog(
       title: title,
       destructive: destructive,
@@ -157,8 +160,22 @@ Future<T?> showMobileConfirmDialog<T>({
       ],
       child: content,
     ),
-  ),
-);
+  );
+  if (MediaQuery.disableAnimationsOf(context)) {
+    final colors = prism.Theme.of(context).colorScheme;
+    return showDialog<T>(
+      context: context,
+      useRootNavigator: false,
+      animationStyle: AnimationStyle.noAnimation,
+      barrierColor: colors.alertScrim,
+      builder: (_) => prism.SurfaceScope(
+        level: prism.SurfaceLevel.floatingOf(colors),
+        child: dialog,
+      ),
+    );
+  }
+  return prism.showFloatingDialog<T>(context: context, child: dialog);
+}
 
 class MobileToolbar extends StatelessWidget {
   const MobileToolbar({
