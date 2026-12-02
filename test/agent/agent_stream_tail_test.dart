@@ -341,7 +341,7 @@ void main() {
   ) async {
     tester.view
       ..devicePixelRatio = 1
-      ..physicalSize = const Size(390, 4400);
+      ..physicalSize = const Size(800, 4500);
     addTearDown(tester.view.reset);
     final part = <String, dynamic>{'type': 'text', 'text': '起'};
     final message = AgentMessage(
@@ -378,9 +378,22 @@ void main() {
     expect(sizes.length, inInclusiveRange(2, 4));
     expect(sizes.first, greaterThan(short.length));
     expect(shown(), target);
-    part['text'] += '收尾' * 400;
+    part['text'] += '收尾' * 2400;
     await tester.pumpWidget(_reply(message));
     expect(shown(), isNot(part['text']));
+    var last = shown().length;
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final batch = tester.widget<AgentStreamTail>(
+        find.byType(AgentStreamTail),
+      );
+      expect(batch.suffix.length, lessThanOrEqualTo(256));
+      expect(shown().length - last, inInclusiveRange(0, 256));
+      last = shown().length;
+    }
+    final sweep = tester.widget<AgentStreamTail>(find.byType(AgentStreamTail));
+    expect(sweep.duration, lessThan(const Duration(milliseconds: 64)));
+
     message.state = 'done';
     await tester.pumpWidget(_reply(message));
     expect(shown(), part['text']);

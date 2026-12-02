@@ -12,12 +12,14 @@ class AgentStreamTail extends StatefulWidget {
     required this.suffix,
     required this.end,
     required this.onSettled,
+    required this.duration,
     required this.child,
   });
 
   final String suffix;
   final int end;
   final VoidCallback onSettled;
+  final Duration duration;
   final Widget child;
 
   @override
@@ -29,12 +31,10 @@ typedef _ParagraphEnd = ({Offset origin, int length});
 class _AgentStreamTailState extends State<AgentStreamTail>
     with SingleTickerProviderStateMixin {
   late final _progress =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 64),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.completed) widget.onSettled();
-      });
+      AnimationController(vsync: this, duration: widget.duration)
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) widget.onSettled();
+        });
   final _content = GlobalKey();
   _ParagraphEnd? _previous, _current;
 
@@ -52,6 +52,7 @@ class _AgentStreamTailState extends State<AgentStreamTail>
       _progress.stop();
     } else if (oldWidget.end != widget.end) {
       _previous = _current;
+      _progress.duration = widget.duration;
       _progress.forward(from: 0);
     }
   }

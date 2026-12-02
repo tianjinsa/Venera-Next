@@ -559,6 +559,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   Widget? _presentation;
   int _shown = 0;
   int _stride = 0;
+  Duration _sweep = const Duration(milliseconds: 64);
   String _visible = '';
   String _suffix = '';
   final _pointers = <int>{};
@@ -600,18 +601,25 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     _presentation = null;
     final text = widget.text;
     final pending = text.length - _shown;
-    // At most four paint intervals to catch up to a stationary target. A
-    // sustained burst can raise the stride, without queuing individual tokens.
-    // Short packets fit in one painted sweep. Keep their complete links and
-    // emphasis spans interactive from the first frame.
-    _stride = math.max(_stride, pending <= 64 ? pending : (pending + 3) ~/ 4);
+    // Keep every released batch within the painter's window. For bursts
+    // larger than four windows, shorten the sweep as well as growing the
+    // batch. No prefix of a large packet has to appear in a single jump.
+    const window = 256;
+    final desired = pending <= 64 ? pending : (pending + 3) ~/ 4;
+    _stride = math.min(window, math.max(_stride, desired));
+    _sweep = Duration(milliseconds: (64 * window ~/ desired).clamp(16, 64));
     var end = math.min(_shown + _stride, text.length);
     if (end < text.length &&
         text.codeUnitAt(end - 1) >= 0xd800 &&
         text.codeUnitAt(end - 1) <= 0xdbff) {
-      end++;
+      // Keep the two UTF-16 units in the same batch.
+      if (end - _shown == window) {
+        end--;
+      } else {
+        end++;
+      }
     }
-    _suffix = text.substring(math.max(_shown, end - 256), end);
+    _suffix = text.substring(_shown, end);
     _shown = end;
     _visible = end == text.length ? text : text.substring(0, end);
   }
@@ -671,6 +679,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
         suffix: _suffix,
         end: _shown,
         onSettled: _painted,
+        duration: _sweep,
         child: body,
       );
     }
