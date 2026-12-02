@@ -673,3 +673,9 @@ Linux Flutter 测试进程，临时探针放在分组循环、Markdown 分块器
 - 最终产品源码 `701fd7097a8a31ffd23a52da37aec6414de82c7b`。19 个 Agent 定向 Flutter 测试文件共 166 项通过，其中包括稳定 MarkdownBody 复用、token 不通知整页、跨连接汇总失效、检查点重开和三类玻璃确认弹窗。测试使用合成模型和临时目录。
 - 在 `e3a70c3` 运行玻璃手机截图夹具 2 项通过；随后仅按静态分析规则补大括号和可空子项标记。已检查 13 张手机状态／弹窗截图，并通过现有设置布局夹具输出 28 张不同尺寸、主题和字号的预览。
 - 最终源码执行 `flutter analyze --no-pub` 无问题。19 个变更 Dart 文件格式核对、结构导入和 `git diff --check` 通过；仓库 Python 脚本测试运行 353 项，346 项通过，7 项按条件跳过。本轮未派发全量 Actions 或 APK 构建。
+
+## Agent UI 架构登记（2026-12-02）
+
+[构建 #48 的前置检查](https://github.com/tianjinsa/Venera-Next/actions/runs/46782872285/job/143125296562)在 `ab1b5b11c85f88611f9396699427cd8c46081cda` 报告 `agent_action_button.dart` 与 `agent_dialog.dart` 未分类，`Build_Android` 被跳过。将两条路径按字母序登记到 `doc/architecture/dependency_baseline.json` 中现有 Agent UI 分类，沿用原依赖检查规则。
+
+云端先复现这两条未分类错误。补登记后，`check_architecture_dependencies.py`、`check_structure_imports.py`、`release_version.py --check` 和 `git diff --check` 通过，`test_architecture_dependencies.py` 的 49 项测试全部通过。
