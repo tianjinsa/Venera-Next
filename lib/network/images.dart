@@ -275,15 +275,18 @@ abstract class ImageDownloader {
         final coverUrl = await _thumbnailCoverResolver?.call(sourceKey, cid);
         scope.check();
         if (coverUrl != null) {
-          yield* _loadThumbnail(
+          await for (final event in _loadThumbnail(
             coverUrl,
             sourceKey,
             null,
             scope,
             refresh: refresh,
-          );
-          if (refresh)
-            _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
+          )) {
+            if (refresh && event.imageBytes != null) {
+              _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
+            }
+            yield event;
+          }
           return;
         }
       }

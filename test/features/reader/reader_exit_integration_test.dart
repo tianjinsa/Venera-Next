@@ -43,7 +43,6 @@ import 'package:venera_next/features/comic_source/models.dart';
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 import 'package:venera_next/features/history/history.dart';
-import 'package:venera_next/features/history/history_summary.dart';
 import 'package:venera_next/features/local_comics/local_comics.dart';
 import 'package:venera_next/features/reader/auto_reading.dart';
 import 'package:venera_next/features/reader/comic_image.dart';

@@ -30,11 +30,19 @@ class ReaderExitGuard extends StatefulWidget {
   /// A visible menu may consume back before the save-and-leave transaction.
   final bool Function()? onBackRequested;
 
-  static final _routeOwners = Expando<ReaderExitGuardState>();
+  static final _routeOwners =
+      Expando<Map<Route<dynamic>, ReaderExitGuardState>>();
+
+  static bool hasActiveRoute(NavigatorState navigator) =>
+      _routeOwners[navigator]?.keys.any((route) => route.isActive) ?? false;
 
   /// Joins the reader's normal exit transaction when the route owns one.
-  static Future<void>? requestRouteExit(Route<dynamic> route) =>
-      _routeOwners[route]?.requestExit();
+  static Future<void>? requestRouteExit(Route<dynamic> route) {
+    final navigator = route.navigator;
+    return navigator == null
+        ? null
+        : _routeOwners[navigator]?[route]?.requestExit();
+  }
 
   @override
   ReaderExitGuardState createState() => ReaderExitGuardState();
@@ -45,6 +53,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
   final _waitingFocus = FocusScopeNode(debugLabel: 'Reader saving');
   final _pointers = <int>{};
   ModalRoute<dynamic>? _route;
+  NavigatorState? _navigator;
   _ExitAttempt? _attempt;
   ModalRoute<dynamic>? _failedRoute;
   FocusNode? _previousFocus;
@@ -61,11 +70,16 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
     final previous = _route;
     if (identical(previous, route)) return;
     final owners = ReaderExitGuard._routeOwners;
-    if (previous != null && identical(owners[previous], this)) {
-      owners[previous] = null;
+    final previousNavigator = _navigator;
+    if (previousNavigator != null && previous != null) {
+      final current = owners[previousNavigator];
+      if (identical(current?[previous], this)) current!.remove(previous);
     }
     _route = route;
-    if (route != null) owners[route] = this;
+    final navigator = _navigator = route?.navigator;
+    if (route != null && navigator != null) {
+      (owners[navigator] ??= {})[route] = this;
+    }
   }
 
   bool _allowsNavigation() =>

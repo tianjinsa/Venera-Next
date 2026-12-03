@@ -917,7 +917,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   Future<void> _refreshCover(CachedImageProvider provider) async {
     if (!mounted || _coverRefresh != null || provider != _coverProvider) return;
     final scope = _coverRefresh = RequestScope();
-    bool isCurrent() => mounted && identical(_coverRefresh, scope);
+    final actionContext = context;
+    bool isCurrent() => identical(_coverRefresh, scope);
     try {
       final bytes = await readImageStream(
         ImageDownloader.refreshThumbnail(
@@ -928,17 +929,19 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
         cancelSignal: scope.whenCancelled,
         checkStop: scope.check,
       );
-      if (!isCurrent()) return;
+      if (!actionContext.mounted || !isCurrent()) return;
       if (bytes == null) throw StateError('No cover received');
       await provider.evict();
-      if (!isCurrent()) return;
+      if (!actionContext.mounted || !isCurrent()) return;
       setState(() => _coverRevision++);
-      context.showMessage(message: 'Refresh Success'.tl);
+      actionContext.showMessage(message: 'Refresh Success'.tl);
     } on RequestCancelled {
       // The details route or its comic has been replaced.
     } catch (error, stack) {
       Log.error('Cover refresh', error, stack);
-      if (isCurrent()) context.showMessage(message: 'Refresh Failed'.tl);
+      if (actionContext.mounted && isCurrent()) {
+        actionContext.showMessage(message: 'Refresh Failed'.tl);
+      }
     } finally {
       if (identical(_coverRefresh, scope)) _coverRefresh = null;
       scope.dispose();

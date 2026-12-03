@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:venera_next/components/image.dart';
 import 'package:venera_next/components/mobile_search_route.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/comic_details/comic_page.dart';
+import 'package:venera_next/features/comic_details/cover_viewer.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
 import 'package:venera_next/features/comic_widgets/comic_tile.dart';
 import 'package:venera_next/features/comic_widgets/keyword_hidden_notice.dart';
@@ -15,6 +20,7 @@ import 'package:venera_next/features/search/search_result_page.dart';
 import 'package:venera_next/foundation/app_page_route.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/comic_type.dart';
+import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/foundation/res.dart';
 import 'package:venera_next/routing/app_navigation.dart';
 
@@ -35,6 +41,10 @@ const _tags = {
 };
 
 class _TagSource extends Fake implements ComicSource {
+  _TagSource({this.cover = ''});
+
+  final String cover;
+
   @override
   String get key => 'tags';
   @override
@@ -61,7 +71,7 @@ class _TagSource extends Fake implements ComicSource {
       (id) async => Res(
         ComicDetails.fromJson({
           'title': 'Comic details',
-          'cover': '',
+          'cover': cover,
           'sourceKey': key,
           'comicId': id,
           'tags': _tags,
@@ -101,6 +111,119 @@ class _History extends Fake implements HistoryManager {
 }
 
 void main() {
+  testWidgets(
+    'list cover remains the detail and preview image after metadata loads',
+    (tester) async {
+      final directory = Directory.systemTemp.createTempSync('detail-cover-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      String coverFile(String name) {
+        final file = File('${directory.path}/$name.png');
+        file.writeAsBytesSync(img.encodePng(img.Image(width: 4, height: 6)));
+        return file.uri.toString();
+      }
+
+      final comic = Comic(
+        'List comic',
+        coverFile('list'),
+        'book',
+        null,
+        null,
+        '',
+        'tags',
+        null,
+        null,
+      );
+      final source = _TagSource(cover: coverFile('details'));
+      final favorites = _Favorites();
+      final listImage = CachedImageProvider(
+        comic.cover,
+        sourceKey: source.key,
+        cid: comic.id,
+      );
+      configureComicSourceRegistry(
+        all: () => [source],
+        find: (key) => key == source.key ? source : null,
+        fromIntKey: (_) => null,
+        isEmpty: () => false,
+      );
+      configureComicWidgets(
+        comicPageBuilder:
+            ({required id, required sourceKey, cover, title, heroID}) =>
+                ComicPage(
+                  id: id,
+                  sourceKey: sourceKey,
+                  cover: cover,
+                  title: title,
+                  heroID: heroID,
+                ),
+        tileImageProviderResolver: (item) => item.id == comic.id
+            ? FileImage(File.fromUri(Uri.parse(comic.cover)))
+            : null,
+      );
+      addTearDown(() {
+        configureComicWidgets();
+        configureComicSourceRegistry(
+          all: () => [],
+          find: (_) => null,
+          fromIntKey: (_) => null,
+          isEmpty: () => true,
+        );
+        favorites.dispose();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (_, child) => FavoritesScope(
+            manager: favorites,
+            child: HistoryScope(manager: _History(), child: child!),
+          ),
+          home: Scaffold(
+            body: SizedBox(
+              width: 300,
+              height: 140,
+              child: ComicTile(comic: comic, heroID: 77),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('List comic'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(SelectableText, 'Comic details'),
+        findsOneWidget,
+      );
+      final cover = find.byWidgetPredicate(
+        (widget) => widget is AnimatedImage && widget.image == listImage,
+      );
+      expect(cover, findsOneWidget);
+      final pixels = find.descendant(
+        of: cover,
+        matching: find.byType(RawImage),
+      );
+      for (
+        var attempt = 0;
+        attempt < 40 && pixels.evaluate().isEmpty;
+        attempt++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(pixels, findsOneWidget);
+      await tester.tap(cover);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester
+            .widget<ComicCoverViewer>(find.byType(ComicCoverViewer))
+            .imageProvider,
+        listImage,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final (mobile, review) in const [
     (false, false),
     (false, true),

@@ -16,6 +16,7 @@ import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/js_engine.dart';
 import 'package:venera_next/foundation/operation_failure.dart';
 import 'package:venera_next/network/image_loading_config.dart';
+import 'package:venera_next/network/image_stream.dart';
 import 'package:venera_next/network/images.dart';
 import 'package:venera_next/network/request_scope.dart';
 
@@ -228,6 +229,37 @@ void main() {
       await cache.writeCacheIfMissing(key, Uint8List.fromList([1]));
       expect(await cache.readCache(key), refreshed.last.imageBytes);
       expect(requests, ['/chunks', '/cover']);
+    },
+  );
+
+  test(
+    'manual refresh clears a cover alias failure before the first image event',
+    () async {
+      var canResolve = false;
+      ImageDownloader.configureSourceImageLoading(
+        thumbnailCover: (_, _) =>
+            canResolve ? url('/cover') : throw StateError('missing cover'),
+      );
+      await expectLater(
+        ImageDownloader.loadThumbnail('cover.alias', 'source', 'book').toList(),
+        throwsStateError,
+      );
+      canResolve = true;
+      final scope = RequestScope();
+      addTearDown(scope.dispose);
+      final refreshed = await readImageStream(
+        ImageDownloader.refreshThumbnail('cover.alias', 'source', 'book'),
+        cancelSignal: scope.whenCancelled,
+        checkStop: scope.check,
+      );
+      expect(refreshed, isNotEmpty);
+      final cached = await ImageDownloader.loadThumbnail(
+        'cover.alias',
+        'source',
+        'book',
+      ).toList();
+      expect(cached.single.imageBytes, refreshed);
+      expect(requests, ['/cover']);
     },
   );
 

@@ -174,6 +174,32 @@ void main() {
     expect(find.byKey(const ValueKey('background-save-status')), findsNothing);
   });
 
+  testWidgets('text share keeps an unrelated root page in the stack', (
+    tester,
+  ) async {
+    final mainKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: appNavigation.rootNavigatorKey,
+        home: _FakeMainShell(mainKey: mainKey),
+      ),
+    );
+    await tester.pumpAndSettle();
+    appNavigation.rootContext.to(
+      () => const Scaffold(body: Text('Work in progress')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      await handleTextShare('lookup', searchPageBuilder: _fakeSearchPage),
+      isTrue,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Search:lookup'), findsOneWidget);
+    appNavigation.rootContext.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Work in progress'), findsOneWidget);
+  });
+
   testWidgets(
     'text share while warm AuthPage is active does not bypass lock and opens after unlock',
     (tester) async {

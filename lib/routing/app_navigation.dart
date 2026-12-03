@@ -103,7 +103,9 @@ class _AppNavigation {
           identical(_mainNavigatorKey?.currentState, main) &&
           NavigationAdmission.allows(root.context);
 
-      while (canNavigate() && root.canPop()) {
+      while (canNavigate() &&
+          root.canPop() &&
+          (useMainNavigator || ReaderExitGuard.hasActiveRoute(root))) {
         Route<dynamic>? top;
         root.popUntil((route) {
           top = route;
@@ -121,7 +123,9 @@ class _AppNavigation {
       }
       if (!canNavigate()) return false;
       final context = (useMainNavigator ? main : root).context;
-      if (!NavigationAdmission.allows(context)) return false;
+      if (!context.mounted || !NavigationAdmission.allows(context)) {
+        return false;
+      }
       unawaited(context.to(page));
       return true;
     }
