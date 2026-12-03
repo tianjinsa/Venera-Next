@@ -428,7 +428,7 @@ abstract mixin class ComicPageActions {
     );
   }
 
-  Widget buildMobileMoreActions() {
+  Widget buildMobileMoreActions({VoidCallback? refreshCover}) {
     final target = comic;
     prism.PopupMenuItem toMenuItem(MenuEntry entry) => prism.PopupMenuItem(
       label: entry.text,
@@ -441,6 +441,7 @@ abstract mixin class ComicPageActions {
     final browser = _openInBrowser(target);
     return MobileMenuButton(
       items: [
+        if (refreshCover != null) toMenuItem(_refreshCoverEntry(refreshCover)),
         prism.PopupMenuItem(
           label: 'Copy'.tl,
           subItems: _copyActions(target).map(toMenuItem).toList(),
@@ -450,16 +451,22 @@ abstract mixin class ComicPageActions {
     );
   }
 
-  void showMoreActions() {
+  void showMoreActions({VoidCallback? refreshCover}) {
     final target = comic;
     final browser = _openInBrowser(target);
-    contextMenus.show(
-      context,
-      Offset(context.width - 16, context.padding.top),
-      [..._copyActions(target), ?browser],
-      isValid: () => isComicActive(target),
-    );
+    contextMenus
+        .show(context, Offset(context.width - 16, context.padding.top), [
+          if (refreshCover != null) _refreshCoverEntry(refreshCover),
+          ..._copyActions(target),
+          ?browser,
+        ], isValid: () => isComicActive(target));
   }
+
+  MenuEntry _refreshCoverEntry(VoidCallback refresh) => MenuEntry(
+    icon: Icons.refresh,
+    text: 'Refresh cover'.tl,
+    onClick: refresh,
+  );
 
   List<MenuEntry> _copyActions(ComicDetails target) {
     MenuEntry copy(String label, IconData icon, String value) => MenuEntry(

@@ -2,6 +2,7 @@ import 'thumbnail_request_queue.dart';
 import 'package:venera_next/foundation/operation_failure.dart';
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_qjs/flutter_qjs.dart';
@@ -193,14 +194,35 @@ abstract class ImageDownloader {
     String? sourceKey, [
     String? cid,
   ]) {
-    final key = 'thumbnail:$url@$sourceKey@$cid';
+    return _openThumbnail(url, sourceKey, cid, refresh: false);
+  }
+
+  /// Downloads and validates the exact cover before replacing its cached bytes.
+  static Stream<ImageDownloadProgress> refreshThumbnail(
+    String url,
+    String sourceKey,
+    String cid,
+  ) => _openThumbnail(url, sourceKey, cid, refresh: true);
+
+  static String _thumbnailKey(String url, String? sourceKey, String? cid) =>
+      'thumbnail:$url@$sourceKey@$cid';
+
+  static Stream<ImageDownloadProgress> _openThumbnail(
+    String url,
+    String? sourceKey,
+    String? cid, {
+    required bool refresh,
+  }) {
+    final key = _thumbnailKey(url, sourceKey, cid);
+    final requestKey = refresh ? 'refresh:$key' : key;
     return _requests.open(
       (scope) => _thumbnails.stream(
-        key,
-        () => _loadThumbnail(url, sourceKey, cid, scope),
+        requestKey,
+        () => _loadThumbnail(url, sourceKey, cid, scope, refresh: refresh),
         scope,
+        useFailureCooldown: !refresh,
       ),
-      key: key,
+      key: requestKey,
     );
   }
 
@@ -210,21 +232,22 @@ abstract class ImageDownloader {
     String url,
     String? sourceKey,
     String? cid,
-    RequestScope scope,
-  ) async* {
+    RequestScope scope, {
+    required bool refresh,
+  }) async* {
     scope.check();
     final cacheKey = "$url@$sourceKey${cid != null ? '@$cid' : ''}";
-    final cache = await CacheManager().findCache(cacheKey);
-
-    scope.check();
-    if (cache != null) {
-      var data = await cache.readAsBytes();
+    if (!refresh) {
+      final data = await CacheManager().readCache(cacheKey);
       scope.check();
-      yield ImageDownloadProgress(
-        currentBytes: data.length,
-        totalBytes: data.length,
-        imageBytes: data,
-      );
+      if (data != null && data.isNotEmpty) {
+        yield ImageDownloadProgress(
+          currentBytes: data.length,
+          totalBytes: data.length,
+          imageBytes: data,
+        );
+        return;
+      }
     }
 
     var configs = <String, dynamic>{};
@@ -252,7 +275,15 @@ abstract class ImageDownloader {
         final coverUrl = await _thumbnailCoverResolver?.call(sourceKey, cid);
         scope.check();
         if (coverUrl != null) {
-          yield* _loadThumbnail(coverUrl, sourceKey, null, scope);
+          yield* _loadThumbnail(
+            coverUrl,
+            sourceKey,
+            null,
+            scope,
+            refresh: refresh,
+          );
+          if (refresh)
+            _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
           return;
         }
       }
@@ -310,7 +341,22 @@ abstract class ImageDownloader {
             : Uint8List.fromList(response);
 
         scope.check();
-        await CacheManager().writeCache(cacheKey, data);
+        if (data.isEmpty) {
+          throw OperationFailure.message('Error: Empty response body.');
+        }
+        if (refresh) {
+          final codec = await ui.instantiateImageCodec(data, targetWidth: 1);
+          try {
+            (await codec.getNextFrame()).image.dispose();
+          } finally {
+            codec.dispose();
+          }
+          scope.check();
+          await CacheManager().writeCache(cacheKey, data);
+          _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
+        } else {
+          await CacheManager().writeCacheIfMissing(cacheKey, data);
+        }
         scope.check();
         yield ImageDownloadProgress(
           currentBytes: data.length,

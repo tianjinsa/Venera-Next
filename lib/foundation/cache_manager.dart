@@ -126,34 +126,64 @@ class CacheManager {
     return _enqueue(() => _writeCache(key, bytes, duration));
   }
 
+  /// A thumbnail that started on a miss must not replace a newer cache entry.
+  Future<void> writeCacheIfMissing(String key, Uint8List data) {
+    return _enqueue(() async {
+      if (await _findCache(key) == null) await _writeCache(key, data);
+    });
+  }
+
   Future<void> _writeCache(
     String key,
     List<int> data, [
     int duration = 7 * 24 * 60 * 60 * 1000,
   ]) async {
-    await _delete(key);
     _directoryIndex = (_directoryIndex + 1) % 100;
+    final existing = _db.select('SELECT dir, name FROM cache WHERE key = ?', [
+      key,
+    ]);
+    final old = existing.isEmpty ? null : existing.first;
+    if (old?['dir'] == _directoryIndex.toString()) {
+      _directoryIndex = (_directoryIndex + 1) % 100;
+    }
     final dir = _directoryIndex;
     var name = md5.convert(key.codeUnits).toString();
     var file = File('$_cachePath/$dir/$name');
-    await file.create(recursive: true);
-    await file.writeAsBytes(data);
-    var expires = DateTime.now().millisecondsSinceEpoch + duration;
-    _db.execute(
-      '''
+    try {
+      await file.create(recursive: true);
+      await file.writeAsBytes(data);
+      var expires = DateTime.now().millisecondsSinceEpoch + duration;
+      _db.execute(
+        '''
       INSERT OR REPLACE INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)
     ''',
-      [key, dir.toString(), name, expires],
-    );
+        [key, dir.toString(), name, expires],
+      );
+    } catch (_) {
+      if (await file.exists()) await file.delete();
+      rethrow;
+    }
     _currentSize += data.length;
+    if (old != null) {
+      final previous = File('$_cachePath/${old['dir']}/${old['name']}');
+      if (await previous.exists()) {
+        final size = await previous.length();
+        await previous.delete();
+        _currentSize -= size;
+      }
+    }
     if (_currentSize > _limitSize) await _checkCache();
   }
 
   /// Find cache by key.
-  /// If cache is expired, it will be deleted and return null.
-  /// If cache is not found, it will return null.
-  /// If cache is found, it will return the file, and update the expires time.
+  /// Missing, expired and empty files are discarded before renewal.
   Future<File?> findCache(String key) => _enqueue(() => _findCache(key));
+
+  /// Reads the thumbnail while holding the same queue as refresh writes.
+  Future<Uint8List?> readCache(String key) => _enqueue(() async {
+    final file = await _findCache(key);
+    return file?.readAsBytes();
+  });
 
   Future<File?> _findCache(String key) async {
     var res = _db.select(
@@ -186,7 +216,12 @@ class CacheManager {
       }
       return null;
     }
-    if (await file.exists()) {
+    final stat = await file.stat();
+    if (stat.type == FileSystemEntityType.file) {
+      if (stat.size == 0) {
+        await _delete(key);
+        return null;
+      }
       // update time
       var expires = now + 7 * 24 * 60 * 60 * 1000;
       _db.execute(

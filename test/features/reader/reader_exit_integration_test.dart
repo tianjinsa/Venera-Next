@@ -43,6 +43,7 @@ import 'package:venera_next/features/comic_source/models.dart';
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 import 'package:venera_next/features/history/history.dart';
+import 'package:venera_next/features/history/history_summary.dart';
 import 'package:venera_next/features/local_comics/local_comics.dart';
 import 'package:venera_next/features/reader/auto_reading.dart';
 import 'package:venera_next/features/reader/comic_image.dart';
@@ -118,56 +119,80 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('window_manager'), null);
   });
 
-  testWidgets('home local cover opens the reader directly and returns home', (
-    tester,
-  ) async {
-    final fixture = await _ReaderFixture.create(tester);
-    final comic = LocalManager().find('book', ComicType.local)!;
-    configureComicWidgets(
-      tileImageProviderResolver: (_) => LocalComicImageProvider(comic),
-    );
-    try {
-      await tester.pumpWidget(
-        _libraryView(
-          ReaderSessionScope(
-            onClosed: () => fixture.notifications++,
-            child: MaterialApp(
-              navigatorKey: appNavigation.rootNavigatorKey,
-              builder: (_, child) =>
-                  ReaderPlatformEffectsScope(child: OverlayWidget(child!)),
-              home: const Scaffold(
-                body: CustomScrollView(slivers: [LocalComicsSummary()]),
+  for (final entry in ['local', 'history']) {
+    testWidgets(
+      'home $entry cover opens the reader directly and returns home',
+      (tester) async {
+        final fixture = await _ReaderFixture.create(tester);
+        final comic = LocalManager().find('book', ComicType.local)!;
+        configureComicWidgets(
+          tileImageProviderResolver: (_) => LocalComicImageProvider(comic),
+        );
+        try {
+          if (entry == 'history') {
+            fixture.history.recent = History.fromModel(
+              model: comic,
+              ep: 1,
+              page: 2,
+            );
+          }
+          await tester.pumpWidget(
+            _libraryView(
+              ReaderSessionScope(
+                onClosed: () => fixture.notifications++,
+                child: MaterialApp(
+                  navigatorKey: appNavigation.rootNavigatorKey,
+                  builder: (_, child) =>
+                      ReaderPlatformEffectsScope(child: OverlayWidget(child!)),
+                  home: Scaffold(
+                    body: CustomScrollView(
+                      slivers: [
+                        if (entry == 'history')
+                          HistorySummary(
+                            manager: fixture.history,
+                            favoriteChanges: null,
+                          )
+                        else
+                          const LocalComicsSummary(),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      );
-      expect(
-        tester.widget<SimpleComicTile>(find.byType(SimpleComicTile)).heroID,
-        isNull,
-      );
-      await tester.tap(find.byType(SimpleComicTile));
-      await _pumpUntil(tester, () {
-        final readers = find.byType(Reader).evaluate();
-        return readers.isNotEmpty &&
-            !tester.state<ReaderState>(find.byType(Reader)).isLoading;
-      });
-      final reader = tester.state<ReaderState>(find.byType(Reader));
-      final exit = reader.requestExit();
-      await _pumpUntil(
-        tester,
-        () => !appNavigation.rootNavigatorKey.currentState!.canPop(),
-      );
-      await exit;
-      await _pumpUntil(tester, () => find.byType(Reader).evaluate().isEmpty);
-      expect(find.byType(SimpleComicTile), findsOneWidget);
-      expect(fixture.notifications, 1);
-      expect(tester.takeException(), isNull);
-    } finally {
-      configureComicWidgets();
-      await fixture.dispose(tester);
-    }
-  });
+          );
+          expect(
+            tester.widget<SimpleComicTile>(find.byType(SimpleComicTile)).heroID,
+            isNull,
+          );
+          await tester.tap(find.byType(SimpleComicTile));
+          await _pumpUntil(tester, () {
+            final readers = find.byType(Reader).evaluate();
+            return readers.isNotEmpty &&
+                !tester.state<ReaderState>(find.byType(Reader)).isLoading;
+          });
+          final reader = tester.state<ReaderState>(find.byType(Reader));
+          expect(reader.page, entry == 'history' ? 2 : 1);
+          final exit = reader.requestExit();
+          await _pumpUntil(
+            tester,
+            () => !appNavigation.rootNavigatorKey.currentState!.canPop(),
+          );
+          await exit;
+          await _pumpUntil(
+            tester,
+            () => find.byType(Reader).evaluate().isEmpty,
+          );
+          expect(find.byType(SimpleComicTile), findsOneWidget);
+          expect(fixture.notifications, 1);
+          expect(tester.takeException(), isNull);
+        } finally {
+          configureComicWidgets();
+          await fixture.dispose(tester);
+        }
+      },
+    );
+  }
 
   testWidgets(
     'phone gallery reports progress without rebuilding unrelated chrome',
@@ -6336,10 +6361,24 @@ class _LayoutProbeGate extends ComicLayoutProbe {
 class _ControlledHistory extends HistoryManager {
   _ControlledHistory() : super.create();
 
+  History? recent;
   final progress = <History>[];
   final durations = <Duration>[];
   Future<void> Function(History)? onProgress;
   Future<void> Function(Duration)? onDuration;
+
+  @override
+  History? find(String id, ComicType type) {
+    final item = recent;
+    if (item != null && item.id == id && item.type == type) return item;
+    return super.find(id, type);
+  }
+
+  @override
+  List<History> getRecent() => recent == null ? super.getRecent() : [recent!];
+
+  @override
+  int count() => recent == null ? super.count() : 1;
 
   @override
   Future<void> addHistory(History history, {bool Function()? shouldWrite}) {

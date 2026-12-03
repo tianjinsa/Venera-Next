@@ -44,6 +44,8 @@ import 'package:venera_next/foundation/image_save_work.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
+import 'package:venera_next/network/image_stream.dart';
+import 'package:venera_next/network/images.dart';
 
 bool isReadOnlyComicInfoNamespace(String namespace) {
   final key = namespace.trim().toLowerCase();
@@ -94,6 +96,9 @@ class ComicPage extends StatefulWidget {
 
 class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     with ComicPageActions, ContextMenuOwner {
+  RequestScope? _coverRefresh;
+  int _coverRevision = 0;
+
   @override
   Object? get contextMenuIdentity => data;
   late final _saves = ImageSaveWork(
@@ -177,6 +182,13 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   @override
   void didUpdateWidget(ComicPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.id != widget.id ||
+        oldWidget.sourceKey != widget.sourceKey ||
+        oldWidget.cover != widget.cover) {
+      _coverRefresh?.cancel();
+      _coverRefresh = null;
+      _coverRevision = 0;
+    }
     if (oldWidget.id != widget.id || oldWidget.sourceKey != widget.sourceKey) {
       isFirst = true;
       retry();
@@ -185,6 +197,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
 
   @override
   void dispose() {
+    _coverRefresh?.cancel();
     scrollController.removeListener(onScroll);
     scrollController.dispose();
     super.dispose();
@@ -343,11 +356,13 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       actions: [
         if (!mobile)
           IconButton(
-            onPressed: showMoreActions,
+            onPressed: () => showMoreActions(refreshCover: _coverRefreshAction),
             icon: const Icon(Icons.more_horiz),
           ),
       ],
-      mobileMore: mobile ? buildMobileMoreActions() : null,
+      mobileMore: mobile
+          ? buildMobileMoreActions(refreshCover: _coverRefreshAction)
+          : null,
     );
 
     yield const SliverPadding(padding: EdgeInsets.only(top: 8));
@@ -380,11 +395,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                 child: _cover == null
                     ? const SizedBox()
                     : AnimatedImage(
-                        image: CachedImageProvider(
-                          _cover!,
-                          sourceKey: comic.sourceKey,
-                          cid: comic.id,
-                        ),
+                        key: ValueKey(_coverRevision),
+                        image: _coverProvider!,
                         width: double.infinity,
                         height: double.infinity,
                       ),
@@ -863,19 +875,13 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   }
 
   void _viewCover(BuildContext context) {
-    final cover = _cover;
-    if (cover == null) {
+    final provider = _coverProvider;
+    if (provider == null) {
       return;
     }
-    final imageProvider = CachedImageProvider(
-      cover,
-      sourceKey: comic.sourceKey,
-      cid: comic.id,
-    );
-
     context.to(
       () => ComicCoverViewer(
-        imageProvider: imageProvider,
+        imageProvider: provider,
         title: comic.title,
         heroTag: "cover${widget.heroID}",
       ),
@@ -883,19 +889,60 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   }
 
   void _saveCover(BuildContext context) {
-    final cover = _cover;
-    if (cover == null) return;
-    final provider = CachedImageProvider(
-      cover,
-      sourceKey: comic.sourceKey,
-      cid: comic.id,
-    );
+    final provider = _coverProvider;
+    if (provider == null) return;
     unawaited(
       _saves.save(
         read: (scope) => readImageProvider(provider, scope: scope),
         name: 'cover',
       ),
     );
+  }
+
+  CachedImageProvider? get _coverProvider => switch (_cover) {
+    final cover? => CachedImageProvider(
+      cover,
+      sourceKey: widget.sourceKey,
+      cid: widget.id,
+    ),
+    null => null,
+  };
+
+  VoidCallback? get _coverRefreshAction {
+    final provider = _coverProvider;
+    if (provider == null || provider.url.startsWith('file://')) return null;
+    return () => unawaited(_refreshCover(provider));
+  }
+
+  Future<void> _refreshCover(CachedImageProvider provider) async {
+    if (!mounted || _coverRefresh != null || provider != _coverProvider) return;
+    final scope = _coverRefresh = RequestScope();
+    bool isCurrent() => mounted && identical(_coverRefresh, scope);
+    try {
+      final bytes = await readImageStream(
+        ImageDownloader.refreshThumbnail(
+          provider.url,
+          widget.sourceKey,
+          widget.id,
+        ),
+        cancelSignal: scope.whenCancelled,
+        checkStop: scope.check,
+      );
+      if (!isCurrent()) return;
+      if (bytes == null) throw StateError('No cover received');
+      await provider.evict();
+      if (!isCurrent()) return;
+      setState(() => _coverRevision++);
+      context.showMessage(message: 'Refresh Success'.tl);
+    } on RequestCancelled {
+      // The details route or its comic has been replaced.
+    } catch (error, stack) {
+      Log.error('Cover refresh', error, stack);
+      if (isCurrent()) context.showMessage(message: 'Refresh Failed'.tl);
+    } finally {
+      if (identical(_coverRefresh, scope)) _coverRefresh = null;
+      scope.dispose();
+    }
   }
 
   String? get _cover {

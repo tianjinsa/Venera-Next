@@ -25,8 +25,9 @@ class ThumbnailRequestQueue {
   Stream<T> stream<T>(
     String key,
     Stream<T> Function() source,
-    RequestScope scope,
-  ) async* {
+    RequestScope scope, {
+    bool useFailureCooldown = true,
+  }) async* {
     scope.check();
     final failure = _failures[key];
     if (failure != null && _now().difference(failure.$1) < failureCooldown) {
@@ -51,7 +52,7 @@ class ThumbnailRequestQueue {
         yield event;
       }
     } catch (error, stack) {
-      if (!scope.isCancelled) {
+      if (useFailureCooldown && !scope.isCancelled) {
         _failures[key] = (_now(), error, stack);
         while (_failures.length > 256) {
           _failures.remove(_failures.keys.first);
@@ -62,6 +63,8 @@ class ThumbnailRequestQueue {
       _release();
     }
   }
+
+  void clearFailure(String key) => _failures.remove(key);
 
   void _release() {
     if (_waiters.isNotEmpty) {

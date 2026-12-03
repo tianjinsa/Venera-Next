@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:rhttp/rhttp.dart' as rhttp;
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/appdata.dart';
@@ -123,6 +124,15 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       requests.add(request.uri.path);
+      if (request.uri.path == '/empty') {
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/cover') {
+        request.response.add(img.encodePng(img.Image(width: 4, height: 4)));
+        await request.response.close();
+        return;
+      }
       if (request.uri.path == '/chunks') {
         request.response.contentLength = 6;
         request.response.add([0, 128, 255]);
@@ -161,6 +171,65 @@ void main() {
       'episode',
     ).toList();
   }
+
+  test(
+    'empty thumbnail cache is replaced and valid hits stay offline',
+    () async {
+      final thumbnail = url('/chunks');
+      final key = '$thumbnail@source@book';
+      await cache.writeCache(key, []);
+      final loaded = await ImageDownloader.loadThumbnail(
+        thumbnail,
+        'source',
+        'book',
+      ).toList();
+      expect(loaded.last.imageBytes, [0, 128, 255, 3, 4, 5]);
+      final cached = await ImageDownloader.loadThumbnail(
+        thumbnail,
+        'source',
+        'book',
+      ).toList();
+      expect(cached.single.imageBytes, loaded.last.imageBytes);
+      expect(requests, ['/chunks']);
+    },
+  );
+
+  test('empty thumbnail responses do not create cache entries', () async {
+    final thumbnail = url('/empty');
+    await expectLater(
+      ImageDownloader.loadThumbnail(thumbnail, null).toList(),
+      throwsA(isA<OperationFailure>()),
+    );
+    expect(await cache.findCache('$thumbnail@null'), isNull);
+  });
+
+  test(
+    'manual thumbnail refresh validates before changing the offline cache',
+    () async {
+      final thumbnail = url('/cover');
+      final key = '$thumbnail@source@book';
+      await cache.writeCache(key, [9, 8]);
+      ImageDownloader.configureSourceImageLoading(
+        thumbnailLoadingConfig: (_, _) => {'url': url('/chunks')},
+      );
+      await expectLater(
+        ImageDownloader.refreshThumbnail(thumbnail, 'source', 'book').toList(),
+        throwsA(isA<Exception>()),
+      );
+      expect(await cache.readCache(key), [9, 8]);
+
+      ImageDownloader.configureSourceImageLoading();
+      final refreshed = await ImageDownloader.refreshThumbnail(
+        thumbnail,
+        'source',
+        'book',
+      ).toList();
+      expect(refreshed.last.imageBytes, isNotEmpty);
+      await cache.writeCacheIfMissing(key, Uint8List.fromList([1]));
+      expect(await cache.readCache(key), refreshed.last.imageBytes);
+      expect(requests, ['/chunks', '/cover']);
+    },
+  );
 
   for (final thumbnail in [false, true]) {
     for (final transform in ['none', 'typed', 'list']) {
