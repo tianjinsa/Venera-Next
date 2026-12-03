@@ -5,6 +5,7 @@ import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/routing/settings.dart';
 
 import 'brightness.dart';
+import 'border_crop_dialog.dart';
 import 'reader_appearance.dart';
 import 'settings_effects.dart';
 
@@ -41,6 +42,9 @@ class ReaderSettingsPanel extends StatelessWidget {
         onChanged: onChanged,
         brightnessPreview: brightnessPreview,
         colorPreview: colorPreview,
+        isCropTargetCurrent: isCurrent,
+        editManualCrop: (context, crop) =>
+            showReaderBorderCropDialog(context, crop, request.cropPreview),
       ),
     );
     final animation = ModalRoute.of(context)?.animation;

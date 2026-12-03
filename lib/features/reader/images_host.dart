@@ -203,7 +203,7 @@ class ReaderImagesHost extends StatelessWidget {
           scrollSpeed: preferences.readerScrollSpeed,
           limitImageWidth: preferences.limitImageWidth == true,
           sideMargin: preferences.readerSideMargin,
-          cropWhiteBorders: preferences.cropWhiteBorders,
+          borderCrop: preferences.borderCrop,
           showImageDimensions: preferences.showImageDimensions,
           doubleTapCollect: global.quickCollectImage == 'DoubleTap',
           centerLongPressZoom: preferences.longPressZoomPosition == 'center',

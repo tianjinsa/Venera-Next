@@ -81,6 +81,7 @@ import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/app_data_operations.dart';
 import 'package:venera_next/foundation/comic_type.dart';
 import 'package:venera_next/foundation/comic_layout.dart';
+import 'package:venera_next/foundation/reader_border_crop.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/network/images.dart';
 import 'package:venera_next/network/request_scope.dart';
@@ -2754,6 +2755,94 @@ void main() {
       await fixture.dispose(tester);
     }
   });
+
+  for (final mode in [
+    ReaderMode.continuousTopToBottom,
+    ReaderMode.waterfallTopToBottom,
+  ]) {
+    testWidgets('manual crop settings preview and update ${mode.key}', (
+      tester,
+    ) async {
+      final fixture = await _ReaderFixture.create(tester);
+      try {
+        appdata.settings['readerMode'] = mode.key;
+        await fixture.mount(tester, pushed: false);
+        final reader = fixture.readerKey.currentState!;
+        final page = reader.page;
+        tester
+            .state<ReaderScaffoldState>(find.byType(ReaderScaffold))
+            .openSetting();
+        await tester.pumpAndSettle();
+        final form = find.byType(ReaderSettings);
+        final field = find.byType(PopupMenuButton<ReaderBorderCropMode>);
+        await tester.scrollUntilVisible(
+          field,
+          250,
+          maxScrolls: 30,
+          scrollable: find
+              .descendant(of: form, matching: find.byType(Scrollable))
+              .first,
+        );
+        await tester.tap(field);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.widgetWithText(PopupMenuItem<ReaderBorderCropMode>, 'Manual'),
+        );
+        await tester.pumpAndSettle();
+        final dialog = find.byType(Dialog);
+        final preview = find.descendant(
+          of: dialog,
+          matching: find.byType(Image),
+        );
+        String previewKey() =>
+            (tester.widget<Image>(preview).image as ReaderDisplayImageProvider)
+                .imageKey
+                .replaceAll('\\', '/');
+        expect(previewKey(), endsWith('/$page.png'));
+        await tester.tap(find.byTooltip('Next page'));
+        await tester.pumpAndSettle();
+        expect(previewKey(), endsWith('/${page + 1}.png'));
+        final sliders = find.descendant(
+          of: dialog,
+          matching: find.byType(Slider),
+        );
+        tester.widget<Slider>(sliders.first).onChanged!(0.12);
+        tester.widget<Slider>(sliders.last).onChanged!(0.05);
+        await tester.pump();
+        await tester.tap(
+          find.widgetWithText(
+            SwitchListTile,
+            'Swap crop sides every other page',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await _pumpUntil(
+          tester,
+          () =>
+              reader.preferences.borderCrop.mode ==
+                  ReaderBorderCropMode.manual &&
+              !tester
+                  .state<SettingsSaveState<ReaderSettings>>(form)
+                  .savingSettings,
+        );
+        await tester.pumpAndSettle();
+        expect(reader.preferences.borderCrop.insetsForPage(page), (
+          left: 0.05,
+          right: 0.12,
+        ));
+        expect(reader.page, page);
+        final pages = tester.widgetList<ComicImage>(find.byType(ComicImage));
+        expect(
+          pages.map((image) => image.manualBorderCrop),
+          contains((left: 0.05, right: 0.12)),
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await fixture.dispose(tester);
+      }
+    });
+  }
 
   for (final change in ['comic', 'source', 'chapters']) {
     testWidgets(

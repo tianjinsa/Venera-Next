@@ -234,7 +234,8 @@ Download `VeneraNext-xxx.dmg` from the [latest stable release](https://github.co
 - **Preloading:** adjust the image preload count in Settings → Reading to prepare upcoming images and reduce waits. Loading more images also uses more data and memory.
 - **Resume:** progress stores the chapter and page, and Waterfall records the chapter you are actually reading. Ascending/descending on the details page only changes the list display.
 - **Separate reader settings:** enable device-specific or per-comic settings so you do not have to readjust them each time.
-- **Unreleased on main:** lock the reader menu from its toolbar and unlock with the small edge lock; page turns, scrolling, and zoom remain available. Vertical Continuous and Waterfall add Crop white side borders, off by default. Turning it off restores the complete display; original files, downloads, and exports remain intact. See [side margins and cropping](doc/user/reader_width.en.md).
+- **Unreleased on main:** lock the reader menu from its toolbar and unlock with the small edge lock; page turns, scrolling, and zoom remain available.
+- In vertical Continuous and Waterfall modes, adjust manual crops for each comic. See [side margins and cropping](doc/user/reader_width.en.md).
 
 | Single-page view | Split double-page view |
 |---|---|

@@ -20,6 +20,7 @@ import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_data_operations.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/image_work.dart';
+import 'package:venera_next/foundation/reader_border_crop.dart';
 
 Directory _prepare() {
   final root = Directory.systemTemp.createTempSync('reader-settings-save-');
@@ -145,65 +146,64 @@ void main() {
       },
     );
   }
-  for (final comicScoped in [false, true]) {
-    testWidgets(
-      'white border crop is persisted through its active scope: comicScoped=$comicScoped',
-      (tester) async {
-        final root = _prepare();
-        appdata.settings['readerMode'] = 'continuousTopToBottom';
-        appdata.settings['language'] = 'en-US';
-        appdata.settings['cropWhiteBorders'] = false;
-        if (comicScoped) {
-          appdata.settings.setEnabledComicSpecificSettings(
-            'crop-book',
-            'local',
-            true,
-          );
-        }
-        String? changed;
-        await tester.pumpWidget(
-          _host(
-            ReaderSettings(
-              comicId: comicScoped ? 'crop-book' : null,
-              comicSource: comicScoped ? 'local' : null,
-              currentReaderMode: () => 'continuousTopToBottom',
-              onChanged: (key) => changed = key,
-            ),
+  testWidgets(
+    'manual crop persists for the comic independently of the override switch',
+    (tester) async {
+      final root = _prepare();
+      appdata.settings['readerMode'] = 'continuousTopToBottom';
+      appdata.settings['language'] = 'en-US';
+      appdata.settings['cropWhiteBorders'] = true;
+      String? changed;
+      await tester.pumpWidget(
+        _host(
+          ReaderSettings(
+            comicId: 'crop-book',
+            comicSource: 'local',
+            currentReaderMode: () => 'continuousTopToBottom',
+            editManualCrop: (_, original) async {
+              expect(original.mode, ReaderBorderCropMode.off);
+              return ReaderBorderCrop.manual(0.04, 0.08);
+            },
+            onChanged: (key) => changed = key,
           ),
-        );
-        final setting = find.widgetWithText(
-          SwitchSetting,
-          'Crop white side borders',
-        );
-        await tester.scrollUntilVisible(
-          setting,
-          400,
-          maxScrolls: 30,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await Scrollable.ensureVisible(tester.element(setting), alignment: 0.5);
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(of: setting, matching: find.byType(Switch)),
-        );
-        await _flush(tester, appdata.saveData(false));
-        expect(changed, 'cropWhiteBorders');
-        final saved = jsonDecode(
-          File('${root.path}/appdata.json').readAsStringSync(),
-        )['settings'];
-        if (comicScoped) {
-          expect(
-            saved['comicSpecificSettings']['crop-book@local']['cropWhiteBorders'],
-            isTrue,
-          );
-          expect(saved['cropWhiteBorders'], isFalse);
-        } else {
-          expect(saved['cropWhiteBorders'], isTrue);
-        }
-        await tester.pumpWidget(const SizedBox.shrink());
-      },
-    );
-  }
+        ),
+      );
+      final setting = find.byType(PopupMenuButton<ReaderBorderCropMode>);
+      await tester.scrollUntilVisible(
+        setting,
+        400,
+        maxScrolls: 30,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        appdata.settings.isComicSpecificSettingsEnabled('crop-book', 'local'),
+        isFalse,
+      );
+      tester.widget<PopupMenuButton<ReaderBorderCropMode>>(setting).onSelected!(
+        ReaderBorderCropMode.manual,
+      );
+      await tester.pump();
+      await _flush(tester, appdata.saveData(false));
+      expect(changed, ReaderBorderCrop.overrideKey);
+      final saved = jsonDecode(
+        File('${root.path}/appdata.json').readAsStringSync(),
+      )['settings'];
+      expect(
+        saved['comicSpecificSettings']['crop-book@local'][ReaderBorderCrop
+            .overrideKey],
+        {'mode': 'manual', 'left': 0.04, 'right': 0.08},
+      );
+      expect(
+        appdata.settings
+            .readerSettings('another-book', 'local')
+            .borderCrop
+            .mode,
+        ReaderBorderCropMode.off,
+      );
+      expect(saved['cropWhiteBorders'], isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'device scope saves and clears only this device while preserving global values',
