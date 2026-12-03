@@ -261,6 +261,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _interactiveBindings.windowHotkey?.removeListener(_hotkeyChanged);
     appNavigation.registerForceRebuild(null);
+    appNavigation.clearPendingNavigation();
+    _releaseAuthLock?.call();
+    _releaseAuthLock = null;
     hideContentOverlay?.remove();
     hideContentOverlay = null;
     unawaited(
@@ -272,6 +275,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   bool isAuthPageActive = false;
+
+  VoidCallback? _releaseAuthLock;
 
   OverlayEntry? hideContentOverlay;
 
@@ -319,13 +324,22 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         !isAuthPageActive &&
         !IO.isSelectingFiles) {
       isAuthPageActive = true;
-      appNavigation.rootContext.to(
-        () => AuthPage(
-          onSuccessfulAuth: () {
-            appNavigation.rootContext.pop();
-            isAuthPageActive = false;
-          },
-        ),
+      final releaseAuthLock = appNavigation.acquireAuthLock();
+      _releaseAuthLock = releaseAuthLock;
+      unawaited(
+        appNavigation.rootContext
+            .to<void>(
+              () => AuthPage(
+                onSuccessfulAuth: () => appNavigation.rootContext.pop(),
+              ),
+            )
+            .whenComplete(() {
+              releaseAuthLock();
+              if (identical(_releaseAuthLock, releaseAuthLock)) {
+                _releaseAuthLock = null;
+                isAuthPageActive = false;
+              }
+            }),
       );
     }
     super.didChangeAppLifecycleState(state);

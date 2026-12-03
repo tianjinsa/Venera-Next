@@ -30,6 +30,12 @@ class ReaderExitGuard extends StatefulWidget {
   /// A visible menu may consume back before the save-and-leave transaction.
   final bool Function()? onBackRequested;
 
+  static final _routeOwners = Expando<ReaderExitGuardState>();
+
+  /// Joins the reader's normal exit transaction when the route owns one.
+  static Future<void>? requestRouteExit(Route<dynamic> route) =>
+      _routeOwners[route]?.requestExit();
+
   @override
   ReaderExitGuardState createState() => ReaderExitGuardState();
 }
@@ -38,11 +44,29 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
   final _contentFocus = FocusScopeNode(debugLabel: 'Reader content');
   final _waitingFocus = FocusScopeNode(debugLabel: 'Reader saving');
   final _pointers = <int>{};
+  ModalRoute<dynamic>? _route;
   _ExitAttempt? _attempt;
   ModalRoute<dynamic>? _failedRoute;
   FocusNode? _previousFocus;
   bool _closing = false;
   bool _popped = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindRoute(ModalRoute.of(context));
+  }
+
+  void _bindRoute(ModalRoute<dynamic>? route) {
+    final previous = _route;
+    if (identical(previous, route)) return;
+    final owners = ReaderExitGuard._routeOwners;
+    if (previous != null && identical(owners[previous], this)) {
+      owners[previous] = null;
+    }
+    _route = route;
+    if (route != null) owners[route] = this;
+  }
 
   bool _allowsNavigation() =>
       mounted && !_closing && NavigationAdmission.allows(context);
@@ -190,6 +214,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
 
   @override
   void dispose() {
+    _bindRoute(null);
     final attempt = _attempt;
     if (attempt != null) {
       attempt.detached = true;

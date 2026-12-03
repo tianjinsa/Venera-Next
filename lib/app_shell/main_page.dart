@@ -44,14 +44,18 @@ class _MainPageState extends State<MainPage> {
     _navigatorKey = GlobalKey();
     appNavigation.mainNavigatorKey = _navigatorKey;
     index = agentInitialPage(
-      GlobalPreferenceStore(appdata.settings)
-          .read(DiscoveryPreferences.initialPage),
+      GlobalPreferenceStore(
+        appdata.settings,
+      ).read(DiscoveryPreferences.initialPage),
     );
     super.initState();
   }
 
   @override
   void dispose() {
+    if (identical(appNavigation.mainNavigatorKey, _navigatorKey)) {
+      appNavigation.mainNavigatorKey = null;
+    }
     _agentModelHeader.dispose();
     super.dispose();
   }
