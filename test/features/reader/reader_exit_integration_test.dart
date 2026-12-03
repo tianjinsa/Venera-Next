@@ -194,6 +194,67 @@ void main() {
     );
   }
 
+  for (final mode in [
+    ReaderMode.galleryLeftToRight,
+    ReaderMode.waterfallTopToBottom,
+  ]) {
+    testWidgets('empty chapter hides progress and can retry in ${mode.key}', (
+      tester,
+    ) async {
+      final fixture = await _ReaderFixture.create(tester, imageCount: 1);
+      var requests = 0;
+      final image = '${fixture.directory.path}/comics/book/one/1.png';
+      final source = _ReaderPagesSource((_, _) async {
+        requests++;
+        return Res(requests == 1 ? <String>[] : ['file://$image']);
+      });
+      const type = _OtherComicType();
+      final manager = ComicSourceManager();
+      configureComicSourceRegistry(
+        all: manager.all,
+        find: (key) => key == type.sourceKey ? source : manager.find(key),
+        fromIntKey: (key) =>
+            key == type.value ? source : manager.fromIntKey(key),
+        isEmpty: () => false,
+      );
+      try {
+        appdata.settings['readerMode'] = mode.key;
+        appdata.settings['showPageNumberInReader'] = true;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          comicType: type,
+          expectContent: false,
+        );
+        final error = find.text('This chapter has no images');
+        await _pumpUntil(tester, () => error.evaluate().isNotEmpty);
+        final bar = tester.widget<ReaderBottomBar>(
+          find.byType(ReaderBottomBar),
+        );
+        expect(bar.label, isNull);
+        expect(bar.maxPage, 0);
+        expect(find.byType(ReaderProgressSlider), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Retry'));
+        final slider = find.byType(ReaderProgressSlider);
+        await _pumpUntil(tester, () => slider.evaluate().isNotEmpty);
+        expect(requests, 2);
+        expect(tester.widget<ReaderProgressSlider>(slider).maxPage, 1);
+        expect(error, findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await fixture.dispose(tester);
+        configureComicSourceRegistry(
+          all: manager.all,
+          find: manager.find,
+          fromIntKey: manager.fromIntKey,
+          isEmpty: () => manager.isEmpty,
+        );
+      }
+    });
+  }
+
   testWidgets(
     'phone gallery reports progress without rebuilding unrelated chrome',
     (tester) async {

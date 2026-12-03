@@ -29,7 +29,7 @@ class ReaderBottomBar extends StatefulWidget {
     this.nextTooltip,
   });
   static const height = 105.0;
-  final String label;
+  final String? label;
   final List<Widget> actions;
   final int page;
   final int maxPage;
@@ -117,30 +117,31 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
   @override
   Widget build(BuildContext context) {
     final bar = widget;
-    final (previous, next) = _pageEdges(context);
+    final edges = bar.maxPage > 0 ? _pageEdges(context) : null;
     final child = SizedBox(
       height: ReaderBottomBar.height,
       child: Column(
         children: [
           const SizedBox(height: 8),
-          Row(
-            children: [
-              const SizedBox(width: 8),
-              previous,
-              Expanded(
-                child: ReaderProgressSlider(
-                  key: ValueKey((bar.progressIdentity, bar.isOpen)),
-                  page: bar.page,
-                  maxPage: bar.maxPage,
-                  reversed: bar.reversed,
-                  enabled: bar.isOpen,
-                  onChanged: bar.onPageChanged,
+          if (edges case (final previous, final next))
+            Row(
+              children: [
+                const SizedBox(width: 8),
+                previous,
+                Expanded(
+                  child: ReaderProgressSlider(
+                    key: ValueKey((bar.progressIdentity, bar.isOpen)),
+                    page: bar.page,
+                    maxPage: bar.maxPage,
+                    reversed: bar.reversed,
+                    enabled: bar.isOpen,
+                    onChanged: bar.onPageChanged,
+                  ),
                 ),
-              ),
-              next,
-              const SizedBox(width: 8),
-            ],
-          ),
+                next,
+                const SizedBox(width: 8),
+              ],
+            ),
           if (bar.usePrism)
             Flexible(
               child: Center(
@@ -157,9 +158,10 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
           else
             LayoutBuilder(
               builder: (context, constrains) {
+                final label = bar.label;
                 final labelSize = TextPainter(
                   text: TextSpan(
-                    text: bar.label,
+                    text: label,
                     style: DefaultTextStyle.of(context).style,
                   ),
                   textDirection: Directionality.of(context),
@@ -169,6 +171,7 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                 // Keep the existing 24px badge and 48px actions. When scaled
                 // text cannot fit, use the same actions-only layout as phones.
                 final small =
+                    label == null ||
                     labelSize.height > 20 ||
                     constrains.maxWidth <
                         bar.actions.length * 56 + labelSize.width + 32;
@@ -185,7 +188,7 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                           ).colorScheme.tertiaryContainer,
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Center(child: Text(bar.label)),
+                        child: Center(child: Text(label)),
                       ).paddingLeft(16),
                       const Spacer(),
                       for (final button in bar.actions)
