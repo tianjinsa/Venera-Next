@@ -295,18 +295,18 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
         _filteredReadState == readFilterSelect) {
       return _filteredComics!;
     }
-    final histories = _observedHistory;
+    if (curComics.isEmpty) return curComics;
+    final completed = _observedHistory.completedIdentities(
+      curComics.map((comic) => (comic.id, comic.type.value)),
+    );
+    final showCompleted = readFilterSelect == 'Completed';
     _filteredInput = curComics;
     _filteredReadState = readFilterSelect;
-    return _filteredComics = curComics.where((comic) {
-      final history = histories.find(comic.id, comic.type);
-      if (readFilterSelect == "UnCompleted") {
-        return history == null || history.page != history.maxPage;
-      } else if (readFilterSelect == "Completed") {
-        return history != null && history.page == history.maxPage;
-      }
-      return true;
-    }).toList();
+    return _filteredComics = [
+      for (final comic in curComics)
+        if (completed.contains((comic.id, comic.type.value)) == showCompleted)
+          comic,
+    ];
   }
 
   @override

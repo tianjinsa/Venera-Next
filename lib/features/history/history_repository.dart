@@ -150,6 +150,38 @@ class HistoryRepository {
     return historyFromRow(res.first);
   }
 
+  /// Read completion without hydrating history, chapter sets or covers.
+  Set<(String, int)> completedIdentities(Iterable<(String, int)> identities) =>
+      runSqliteTransaction(db, () {
+        final completed = <(String, int)>{};
+        final bindings = <Object?>[];
+
+        void collect() {
+          if (bindings.isEmpty) return;
+          final wanted = List.filled(bindings.length ~/ 2, '(?, ?)').join(', ');
+          final rows = db.select('''
+        WITH wanted(id, type) AS (VALUES $wanted)
+        SELECT h.id, h.type
+        FROM wanted w CROSS JOIN $_table h
+        WHERE h.id = w.id AND h.type = w.type AND h.page = h.max_page;
+      ''', bindings);
+          for (final row in rows) {
+            completed.add((row['id'] as String, row['type'] as int));
+          }
+          bindings.clear();
+        }
+
+        for (final (id, type) in identities) {
+          bindings
+            ..add(id)
+            ..add(type);
+          // Stay below SQLite's legacy 999-variable limit.
+          if (bindings.length == 800) collect();
+        }
+        collect();
+        return completed;
+      });
+
   void deleteWhere(bool Function(String id, int type) shouldDelete) =>
       runSqliteTransaction(db, () {
         final idAndTypes = db.select("""

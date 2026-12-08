@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-08 [收藏阅读状态筛选性能优化](performance-audit-20261208-collection-ui.md)。本地收藏按漫画与来源批量读取历史完成状态，保留在途进度、筛选次序与网格选择。实现位于 `lib/features/favorites/local_favorites_page.dart` 与 `lib/features/history/history_repository.dart`，回归见 `local_favorites_refresh_test.dart`、`history_repository_test.dart` 和 `reader_history_progress_test.dart`。
+
 - 2026-12-08 [Agent 生产 HTTPS 连接复用](performance-audit-20261208-agent-pool.md)。A03 的正文流保持逐请求取消，按 API、认证、代理、DNS、TLS 和超时配置复用有界客户端。保留禁用重定向和已送达 POST 的单次派发。实现位于 `lib/features/agent/agent_http_adapter.dart` 与 `lib/network/rhttp_stream_request.dart`，真实回归见 `test/agent/agent_tls_pool_test.dart`。
 
 - 2026-12-08 [大缓存重开首图性能优化](performance-audit-20261208-cache-reopen.md)。在后台 isolate 同步取文件大小，沿用目录流、初扫计量、孤儿验证、超限淘汰和前台读写准入。实现位于 `lib/foundation/cache_scan.dart`，缓存重开和队列回归见 `test/foundation/cache_manager_test.dart`。

@@ -64,6 +64,38 @@ void main() {
     },
   );
 
+  test('completion uses pending progress in both directions', () async {
+    final first = _history('newly-complete');
+    final second = _history('no-longer-complete')..page = 10;
+    await manager.addHistory(first);
+    await manager.addHistory(second);
+    final firstKey = (first.id, first.type.value);
+    final secondKey = (second.id, second.type.value);
+    final firstReader = manager.openReaderHistory(first);
+    final secondReader = manager.openReaderHistory(second);
+    final lock = sqlite3.open('${directory.path}/history.db');
+    lock.execute('BEGIN IMMEDIATE');
+    late Future<void> firstSave, secondSave;
+    try {
+      first.page = 10;
+      second.page = 4;
+      firstSave = firstReader.writeProgress();
+      secondSave = secondReader.writeProgress();
+      expect(manager.completedIdentities([firstKey, secondKey]), {firstKey});
+      expect(
+        HistoryRepository(lock).completedIdentities([firstKey, secondKey]),
+        {secondKey},
+      );
+    } finally {
+      lock.execute('ROLLBACK');
+      lock.dispose();
+    }
+    await Future.wait([firstSave, secondSave]);
+    expect(manager.completedIdentities([firstKey, secondKey]), {firstKey});
+    firstReader.release();
+    secondReader.release();
+  });
+
   test(
     'older reader retries cannot replace progress, undo or deletion',
     () async {

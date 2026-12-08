@@ -86,6 +86,29 @@ void main() {
     },
   );
 
+  test(
+    'completion batches keep typed IDs and exclude unknown reading limits',
+    () {
+      repository.writeProgress(item()..page = 10);
+      repository.writeProgress(item(type: 1));
+      repository.writeProgress(item(type: 2)..maxPage = null);
+      repository.writeProgress(item(type: 3)..page = 11);
+      repository.writeProgress(item(type: 4)..page = 10);
+      expect(
+        repository.completedIdentities([
+          ('shared', 0),
+          ('shared', 1),
+          ('shared', 2),
+          ('shared', 3),
+          for (var i = 0; i < 805; i++) ('absent-$i', 0),
+          ('shared', 4),
+          ('shared', 0),
+        ]),
+        {('shared', 0), ('shared', 4)},
+      );
+    },
+  );
+
   test('metadata updates only supplied fields on the requested source', () {
     repository.writeProgress(item());
     repository.writeProgress(item(type: 1));

@@ -725,6 +725,28 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
       _readerProgress[(id, type.value)]?.snapshot.copy() ??
       _historyCache.find(id, type.value);
 
+  /// Reflect the same in-flight reader progress as [find], with a single
+  /// history snapshot for the remaining stored entries.
+  Set<(String, int)> completedIdentities(Iterable<(String, int)> identities) {
+    if (_readerProgress.isEmpty) {
+      return _repository.completedIdentities(identities);
+    }
+    final pendingCompleted = <(String, int)>{};
+    Iterable<(String, int)> persisted() sync* {
+      for (final id in identities) {
+        final pending = _readerProgress[id]?.snapshot;
+        if (pending == null) {
+          yield id;
+        } else if (pending.page == pending.maxPage) {
+          pendingCompleted.add(id);
+        }
+      }
+    }
+
+    return _repository.completedIdentities(persisted())
+      ..addAll(pendingCompleted);
+  }
+
   List<History> getAll() => _repository.getAll();
   List<History> getRecent() => _repository.getRecent();
   int count() => _repository.count();

@@ -4,6 +4,7 @@
 
 ## v1.19.0
 
+- 加快大型收藏夹按阅读状态筛选和接收进度更新的速度。[性能对照](doc/agent/performance-audit-20261208-collection-ui.md)。
 - Agent 同源 HTTPS 续轮复用连接，缩短等待首字的时间。[性能对照](doc/agent/performance-audit-20261208-agent-pool.md)。
 - 加快重开已建索引的大图片缓存后首张缓存图的读取。[性能对照](doc/agent/performance-audit-20261208-cache-reopen.md)。
 - 减少 Agent 发送前的本地持久化等待，首条消息与会话信息一起保存。[性能对照](doc/agent/performance-audit-20261208-agent-send.md)。

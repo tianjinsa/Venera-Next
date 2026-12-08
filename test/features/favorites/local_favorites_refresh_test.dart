@@ -485,8 +485,9 @@ void main() {
       expect(narrow.height, lessThan(720 - 22 - 18));
       expect(tester.getRect(panel), narrow);
       expect(
-        inside(find.byKey(const ValueKey('mobile-folder-sheet-close')))
-            .hitTestable(),
+        inside(
+          find.byKey(const ValueKey('mobile-folder-sheet-close')),
+        ).hitTestable(),
         findsOneWidget,
       );
       final owner = tester.state(browser);
@@ -1157,6 +1158,54 @@ void main() {
       unorderedEquals(['seed-0', 'seed-1', 'seed-2']),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('completed view updates in place when one reading changes', (
+    tester,
+  ) async {
+    final fixture = await _prepare(tester, 3);
+    appdata.implicitData['local_favorites_read_filter'] = 'Completed';
+
+    History progress(String id, int page) => History.fromMap({
+      'id': id,
+      'type': 17,
+      'title': id,
+      'subtitle': '',
+      'cover': '',
+      'time': 1700000000000,
+      'ep': 1,
+      'page': page,
+      'max_page': 10,
+    });
+    await tester.runAsync(
+      () => fixture.history.addHistory(progress('seed-0', 10)),
+    );
+    await tester.pumpWidget(fixture.host());
+    await _settle(tester);
+
+    final grid = find.byType(SliverGridComics);
+    final state = tester.state(grid);
+    List<String> displayed() => tester
+        .widget<SliverGridComics>(grid)
+        .comics
+        .map((comic) => comic.id)
+        .toList();
+    expect(displayed(), ['seed-0']);
+
+    await tester.runAsync(
+      () => fixture.history.addHistory(progress('seed-1', 10)),
+    );
+    await _settle(tester);
+    expect(displayed().toSet(), {'seed-0', 'seed-1'});
+    expect(tester.state(grid), same(state));
+
+    await tester.runAsync(
+      () => fixture.history.addHistory(progress('seed-0', 4)),
+    );
+    await _settle(tester);
+    expect(displayed(), ['seed-1']);
+    expect(tester.state(grid), same(state));
+    expect(fixture.history.reads, 0);
   });
 
   testWidgets(
