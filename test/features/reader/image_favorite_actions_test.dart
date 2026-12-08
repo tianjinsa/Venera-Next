@@ -23,15 +23,17 @@ ImageFavoriteInput selection({int page = 2, String eid = 'chapter'}) =>
 void main() {
   late ImageFavoriteActions service;
   ImageFavoritesComic? stored;
-  var saves = 0;
+  var saves = 0, reads = 0;
   final removed = <ImageFavorite>[];
   setUp(() {
     stored = null;
-    saves = 0;
+    saves = reads = 0;
     removed.clear();
     service = ImageFavoriteActions(
-      findComic: (id, source) =>
-          stored?.id == id && stored?.sourceKey == source ? stored : null,
+      findComic: (id, source) {
+        reads++;
+        return stored?.id == id && stored?.sourceKey == source ? stored : null;
+      },
       save: (comic) {
         stored = comic;
         saves++;
@@ -69,6 +71,18 @@ void main() {
       expect(service.find('comic', 'other', 'chapter', 1), isNull);
     },
   );
+
+  test('adding a page reads its comic once before saving', () {
+    expect(service.toggle(selection()), ImageFavoriteResult.collected);
+    expect(reads, 1);
+
+    reads = 0;
+    expect(service.toggle(selection(page: 3)), ImageFavoriteResult.collected);
+    expect(reads, 1);
+    expect(stored!.images.map((image) => image.page), [1, 2, 3]);
+    expect(stored!.images.first.isAutoFavorite, isTrue);
+    expect(saves, 2);
+  });
 
   test('adding to an imported chapter resolves existing image identities', () {
     service.toggle(selection(eid: ''));

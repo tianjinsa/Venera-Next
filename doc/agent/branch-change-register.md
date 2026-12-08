@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-08 [阅读器单页收藏性能优化](performance-audit-20261208-image-favorites.md)。新增收藏只读取一次当前漫画，直接写入原有紧凑 JSON。保留首项去重、章节页码顺序、自动封面、事务和历史队列。实现位于 `lib/features/history/image_favorite_actions.dart` 与 `image_favorites_repository.dart`，回归覆盖阅读器动作和仓储格式。
+
 - 2026-12-08 [图片流式请求连接复用](performance-audit-20261208-rhttp.md)。常规同源图片 GET 复用原生客户端，各次请求仍独立取消和等待清理。保留动态网络设置、重定向与 HTTP/3 回退。实现位于 `lib/network/rhttp_stream_request.dart` 与 `app_dio.dart`，真实回环回归位于 `test/network/rhttp_image_pool_test.dart`。
 
 - 2026-12-08 [图片缓存启动初扫性能优化](performance-audit-20261208.md)。启动扫描在后台为旧库建立非唯一 `(dir, name)` 索引并复用存在性查询，保留前台读取、清理和退出的队列顺序。实现位于 `lib/foundation/cache_scan.dart`，旧库与查询计划回归在 `test/foundation/cache_manager_test.dart`。

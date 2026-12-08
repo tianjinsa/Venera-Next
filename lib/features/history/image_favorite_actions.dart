@@ -69,8 +69,14 @@ class ImageFavoriteActions {
   final void Function(ImageFavorite) remove;
   final DateTime Function() now;
 
-  ImageFavorite? find(String id, String sourceKey, String eid, int page) {
-    final comic = findComic(id, sourceKey);
+  ImageFavorite? find(String id, String sourceKey, String eid, int page) =>
+      _findInComic(findComic(id, sourceKey), eid, page);
+
+  static ImageFavorite? _findInComic(
+    ImageFavoritesComic? comic,
+    String eid,
+    int page,
+  ) {
     final chapter = comic?.imageFavoritesEp
         .where((e) => e.eid == eid)
         .firstOrNull;
@@ -80,7 +86,8 @@ class ImageFavoriteActions {
   }
 
   ImageFavoriteResult toggle(ImageFavoriteInput data) {
-    final liked = find(data.id, data.sourceKey, data.eid, data.page);
+    final stored = findComic(data.id, data.sourceKey);
+    final liked = _findInComic(stored, data.eid, data.page);
     if (liked != null) {
       if (data.page == firstPage && !canUncollectImageFavorite(liked)) {
         return ImageFavoriteResult.protectedCover;
@@ -89,7 +96,7 @@ class ImageFavoriteActions {
       return ImageFavoriteResult.uncollected;
     }
     final comic =
-        findComic(data.id, data.sourceKey) ??
+        stored ??
         ImageFavoritesComic(
           data.id,
           [],

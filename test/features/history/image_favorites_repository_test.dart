@@ -143,8 +143,28 @@ void main() {
       expect(loaded.images.map((image) => image.page), [2, 3]);
       expect(loaded.images.map((image) => image.imageKey), ['manual', 'first']);
       expect(loaded.images.map((image) => image.isAutoFavorite), [false, true]);
-      expect(item.imageFavoritesEp, hasLength(4));
-      expect(chapter.imageFavorites, hasLength(4));
+      final row = db.select(
+        'SELECT image_favorites_ep FROM image_favorites WHERE id = ?',
+        ['book'],
+      ).single;
+      final stored = jsonDecode(row['image_favorites_ep'] as String) as List;
+      expect(stored.first, {
+        'eid': 'chapter',
+        'ep': 1,
+        'maxPage': 12,
+        'epName': 'Chapter',
+        'imageFavorites': [
+          {'page': 2, 'imageKey': 'manual', 'isAutoFavorite': false},
+          {'page': 3, 'imageKey': 'first', 'isAutoFavorite': true},
+        ],
+      });
+      expect(item.imageFavoritesEp.map((ep) => ep.ep), [0, 2, 1, 1]);
+      expect(chapter.imageFavorites.map((image) => image.imageKey), [
+        'first',
+        'second',
+        'invalid',
+        'manual',
+      ]);
     },
   );
 
