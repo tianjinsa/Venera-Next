@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rhttp/rhttp.dart' as rhttp;
 import 'package:venera_next/features/agent/agent_client.dart';
+import 'package:venera_next/features/agent/agent_http_adapter.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
+import 'package:venera_next/network/app_dio.dart';
 
 const _turns = 12;
 const _sse =
@@ -141,7 +142,6 @@ Future<void> _sample({
   required SecurityContext context,
   required String rootPem,
   required int extraRttMs,
-  required bool reuse,
 }) async {
   final peer = await HttpServer.bindSecure(
     InternetAddress.loopbackIPv4,
@@ -153,7 +153,7 @@ Future<void> _sample({
   final ports = <int>{};
   var accepted = 0;
   _Turn? active;
-  var payloadLength = 0;
+  final payloadLengths = <int>{};
 
   relay.listen((client) async {
     accepted++;
@@ -174,7 +174,7 @@ Future<void> _sample({
     expect(request.uri.path, '/v1/chat/completions');
     final body = await utf8.decoder.bind(request).join();
     turn.serverBody = turn.us;
-    expect(utf8.encode(body).length, payloadLength);
+    payloadLengths.add(utf8.encode(body).length);
     expect((jsonDecode(body) as Map)['stream'], isTrue);
     final bytes = utf8.encode(_sse);
     request.response
@@ -192,26 +192,10 @@ Future<void> _sample({
     stream: true,
   );
   final text = List.filled(450, '同源续轮请求正文').join();
-  final payload = Uint8List.fromList(
-    utf8.encode(
-      jsonEncode(
-        AgentClient.requestBody(
-          model: model,
-          thinkingId: null,
-          messages: [
-            {'role': 'user', 'content': text},
-            {'role': 'assistant', 'content': text},
-            {'role': 'user', 'content': text},
-          ],
-          tools: [],
-        ),
-      ),
-    ),
-  );
-  payloadLength = payload.length;
   final settings = rhttp.ClientSettings(
     httpVersionPref: rhttp.HttpVersionPref.http1_1,
     proxySettings: const rhttp.ProxySettings.noProxy(),
+    dnsSettings: const rhttp.DnsSettings.static(),
     redirectSettings: const rhttp.RedirectSettings.none(),
     timeoutSettings: const rhttp.TimeoutSettings(
       timeout: Duration(seconds: 10),
@@ -224,67 +208,47 @@ Future<void> _sample({
     ),
     throwOnStatusCode: false,
   );
-  final client = reuse
-      ? await rhttp.RhttpClient.create(settings: settings)
-      : null;
+  final client = AgentClient(
+    dio: Dio()
+      ..httpClientAdapter = AgentHttpAdapter(
+        loadSettings: () async => settings,
+      ),
+  );
   final turns = <_Turn>[];
   try {
     for (var i = 0; i < _turns; i++) {
-      final token = rhttp.CancelToken();
-      final run = AgentRun();
-      final headers = rhttp.HttpHeaders.rawMap({
-        'content-type': 'application/json',
-        'accept': 'text/event-stream',
-      });
-      final body = rhttp.HttpBody.stream(Stream.value(payload));
       final turn = active = _Turn();
-      try {
-        final response =
-            (await (client == null
-                    ? rhttp.Rhttp.request(
-                        method: rhttp.HttpMethod.post,
-                        url: model.endpoint.toString(),
-                        settings: settings,
-                        headers: headers,
-                        body: body,
-                        expectBody: rhttp.HttpExpectBody.stream,
-                        cancelToken: token,
-                      )
-                    : client.request(
-                        method: rhttp.HttpMethod.post,
-                        url: model.endpoint.toString(),
-                        headers: headers,
-                        body: body,
-                        expectBody: rhttp.HttpExpectBody.stream,
-                        cancelToken: token,
-                      )))
-                as rhttp.HttpStreamResponse;
-        expect(response.statusCode, 200);
-        final output = await AgentClient.readResponse(
-          response.body.cast<List<int>>(),
-          run,
-          (type, text) {
-            if (type == 'text' && text.isNotEmpty) turn.firstText ??= turn.us;
-          },
-        );
-        expect(output.text, '回复');
-      } finally {
-        await token.cancel();
-      }
+      final output = await client.complete(
+        model: model,
+        apiKey: 'synthetic-agent-benchmark-key',
+        thinkingId: null,
+        messages: [
+          {'role': 'user', 'content': text},
+          {'role': 'assistant', 'content': text},
+          {'role': 'user', 'content': '$text第${'x' * i}轮'},
+        ],
+        tools: [],
+        run: AgentRun(),
+        onDelta: (type, text) {
+          if (type == 'text' && text.isNotEmpty) turn.firstText ??= turn.us;
+        },
+      );
+      expect(output.text, '回复');
       turns.add(turn);
     }
+    expect(payloadLengths.length, _turns);
     expect(ports.length, accepted);
     final warm = turns.skip(2);
     print(
-      'agent tls added_rtt_ms=$extraRttMs reuse=$reuse '
-      'turns=${turns.length} connections=$accepted payload_bytes=$payloadLength '
+      'agent production tls added_rtt_ms=$extraRttMs '
+      'turns=${turns.length} connections=$accepted payload_bytes=${payloadLengths.first}..${payloadLengths.last} '
       'first_turn_text_ms=${(turns.first.firstText! / 1000).toStringAsFixed(3)} '
       'headers_ms=${_medianMs(warm.map((turn) => turn.serverHeaders!))} '
       'body_ms=${_medianMs(warm.map((turn) => turn.serverBody!))} '
       'first_text_ms=${_medianMs(warm.map((turn) => turn.firstText!))}',
     );
   } finally {
-    client?.dispose(cancelRunningRequests: true);
+    client.close();
     await relay.close();
     for (final link in links) {
       link.close();
@@ -302,12 +266,11 @@ void main() {
     addTearDown(() => root.delete(recursive: true));
     final cert = await _certificates(root);
     for (final extraRttMs in [0, 40]) {
-      for (final reuse in [false, true, true, false]) {
+      for (var sample = 0; sample < 2; sample++) {
         await _sample(
           context: cert.context,
           rootPem: cert.rootPem,
           extraRttMs: extraRttMs,
-          reuse: reuse,
         );
       }
     }

@@ -13,10 +13,18 @@
 
 加设 40 ms 时，首轮首字仍约 93–98 ms，收益出现在同源续轮。候选值得进入生产接入验证。本提交只有测量夹具和记录。需要验证主模型请求完成、收到终止事件后停止读取、取消后再发、连接失效、动态代理/DNS/TLS 配置，以及移除连接池条目时正确释放。以每个请求独立取消为回归门禁，并验证不可用连接下 POST 的重试行为，防止重复发送。
 
+第六轮的常用入口已经接到真实生产适配器。复跑本页原始传输夹具时从本轮提交取出对应源码。[生产适配器对照](performance-audit-20261208-agent-pool.md)
+
 ```sh
 RUSTFLAGS='--cfg reqwest_unstable' cargo build --locked --lib \
   --manifest-path packages/rhttp/rust/Cargo.toml
-flutter test --no-pub -j 1 -r expanded benchmark/agent/agent_tls_reuse_bench.dart
+(
+  set -eu
+  probe=$(mktemp benchmark/agent/agent_tls_transport_XXXXXX.dart)
+  trap 'rm "$probe"' EXIT
+  git show 203ef4e:benchmark/agent/agent_tls_reuse_bench.dart > "$probe"
+  flutter test --no-pub -j 1 -r expanded "$probe"
+)
 ```
 
 Linux 需可用的 `openssl` CLI 与可加载的 `librhttp.so`。夹具在临时目录签发证书并在结束后清理。

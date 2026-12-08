@@ -60,6 +60,7 @@ class AgentClient {
             responseType: ResponseType.stream,
             followRedirects: false,
             receiveTimeout: responseTimeout,
+            extra: {'agentModelId': model.id},
             headers: AgentProtocolCodec.headers(model, apiKey),
           ),
         ),

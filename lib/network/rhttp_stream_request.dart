@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -73,7 +74,7 @@ class RHttpStreamRequest {
     required this.options,
     required Future<rhttp.ClientSettings> settings,
     required Stream<Uint8List>? upload,
-    required String Function(int) statusMessage,
+    required String? Function(int) statusMessage,
     RHttpStreamCallFactory? start,
     bool allowImageHttp3Fallback = false,
   }) {
@@ -107,7 +108,7 @@ class RHttpStreamRequest {
   Future<void> _run(
     Future<rhttp.ClientSettings> settings,
     Stream<Uint8List>? upload,
-    String Function(int) statusMessage,
+    String? Function(int) statusMessage,
     RHttpStreamCallFactory? start,
     bool allowImageHttp3Fallback,
   ) async {
@@ -221,7 +222,7 @@ class _RHttpStreamAttempt {
     required this.options,
     required Future<rhttp.ClientSettings> settings,
     required Stream<Uint8List>? upload,
-    required String Function(int) statusMessage,
+    required String? Function(int) statusMessage,
     RHttpStreamCallFactory? start,
   }) {
     _body.onCancel = () {
@@ -276,7 +277,7 @@ class _RHttpStreamAttempt {
   Future<void> _run(
     Future<rhttp.ClientSettings> settings,
     Stream<Uint8List>? upload,
-    String Function(int) statusMessage,
+    String? Function(int) statusMessage,
     RHttpStreamCallFactory start,
   ) async {
     StreamSubscription<Uint8List>? subscription;
@@ -373,7 +374,7 @@ class _JoiningHandler extends BaseHandler {
 
 // Individual image attempts own their adapters. Only the registered native
 // client is shared, so closing one adapter still drains just its own calls.
-final _imageClients = <Object, _PooledImageClient>{};
+final _imageClients = <Object, _PooledRHttpClient>{};
 const _maxImageClients = 8;
 
 Future<RHttpStreamCall> startImageRHttpStreamCall(
@@ -385,7 +386,7 @@ Future<RHttpStreamCall> startImageRHttpStreamCall(
   if (key == null) return _startNativeCall(options, settings, upload);
 
   // Map iteration order keeps the least recently used entry at the front.
-  final pooled = _imageClients.remove(key) ?? _PooledImageClient(settings);
+  final pooled = _imageClients.remove(key) ?? _PooledRHttpClient(settings);
   _imageClients[key] = pooled;
   if (_imageClients.length > _maxImageClients) {
     _imageClients.remove(_imageClients.keys.first)!.retire();
@@ -399,6 +400,98 @@ Future<RHttpStreamCall> startImageRHttpStreamCall(
     }
     rethrow;
   }
+}
+
+/// Owns Agent connections for one adapter. Only streamed HTTPS POSTs with
+/// stable, explicitly resolved network settings are admitted.
+class AgentRHttpClientPool {
+  static const _maxClients = 8;
+  static const _maxConcurrentPerClient = 4;
+  final _clients = <Object, _PooledRHttpClient>{};
+  bool _closed = false;
+
+  Future<RHttpStreamCall> start(
+    RequestOptions options,
+    rhttp.ClientSettings settings,
+    Stream<Uint8List>? upload,
+  ) async {
+    if (_closed) throw StateError('Agent HTTP client is closed');
+    final key = _agentClientKey(options, settings, upload);
+    if (key == null) return _startNativeCall(options, settings, upload);
+
+    var pooled = _clients.remove(key);
+    if (pooled == null && _clients.length >= _maxClients) {
+      final idle = _clients.entries
+          .where((entry) => entry.value.isIdle)
+          .firstOrNull;
+      if (idle == null) return _startNativeCall(options, settings, upload);
+      _clients.remove(idle.key);
+      idle.value.retire();
+    }
+    pooled ??= _PooledRHttpClient(settings);
+    _clients[key] = pooled;
+    if (pooled.active >= _maxConcurrentPerClient) {
+      return _startNativeCall(options, settings, upload);
+    }
+    try {
+      // Rust wraps this upload as a non-cloneable reqwest stream. There is
+      // no second dispatch or fallback after a POST may have reached the peer.
+      return await pooled.start(options, settings, upload: upload);
+    } catch (_) {
+      if (identical(_clients[key], pooled)) {
+        _clients.remove(key);
+        pooled.retire();
+      }
+      rethrow;
+    }
+  }
+
+  void close() {
+    _closed = true;
+    for (final client in _clients.values) {
+      client.retire();
+    }
+    _clients.clear();
+  }
+}
+
+Object? _agentClientKey(
+  RequestOptions options,
+  rhttp.ClientSettings settings,
+  Stream<Uint8List>? upload,
+) {
+  if (options.method.toUpperCase() != 'POST' ||
+      upload == null ||
+      options.uri.scheme != 'https' ||
+      settings.httpVersionPref == rhttp.HttpVersionPref.http3 ||
+      settings.baseUrl != null ||
+      settings.cookieSettings != null) {
+    return null;
+  }
+  final network = _nativeClientSettingsKey(settings, allowCustomRoots: true);
+  if (network == null) return null;
+
+  // Keep endpoints, model profiles and provider-specific authorization
+  // separate. A varying upload length does not define a provider identity.
+  final headers = options.headers.entries.toList()
+    ..sort((a, b) => a.key.compareTo(b.key));
+  final provider = sha256.convert(
+    utf8.encode(
+      jsonEncode([
+        options.uri.toString(),
+        options.extra['agentModelId'],
+        [
+          for (final header in headers)
+            if (!const {
+              'content-length',
+              'transfer-encoding',
+            }.contains(header.key.toLowerCase()))
+              [header.key, header.value.toString().trim()],
+        ],
+      ]),
+    ),
+  );
+  return (options.uri.origin, provider.toString(), network);
 }
 
 Object? _imageClientKey(
@@ -420,6 +513,14 @@ Object? _imageClientKey(
       settings.cookieSettings != null) {
     return null;
   }
+  final network = _nativeClientSettingsKey(settings);
+  return network == null ? null : (uri.origin, network);
+}
+
+Object? _nativeClientSettingsKey(
+  rhttp.ClientSettings settings, {
+  bool allowCustomRoots = false,
+}) {
   final proxy = switch (settings.proxySettings) {
     NoProxy() => (null, null),
     rhttp.StaticProxy(:final url, :final condition) => (url, condition),
@@ -430,7 +531,7 @@ Object? _imageClientKey(
   if (proxy == null ||
       tls == null ||
       tls.clientCertificate != null ||
-      tls.trustedRootCertificates.isNotEmpty ||
+      (!allowCustomRoots && tls.trustedRootCertificates.isNotEmpty) ||
       dns is! StaticDnsSettings) {
     return null;
   }
@@ -448,13 +549,16 @@ Object? _imageClientKey(
         });
   final timeouts = settings.timeoutSettings;
   return (
-    uri.origin,
+    settings.httpVersionPref,
     proxy,
     redirects,
     dns.fallback,
     dnsKey,
     (
       tls.trustRootCertificates,
+      tls.trustedRootCertificates.isEmpty
+          ? null
+          : jsonEncode(tls.trustedRootCertificates),
       tls.verifyCertificates,
       tls.minTlsVersion,
       tls.maxTlsVersion,
@@ -473,26 +577,32 @@ Object? _imageClientKey(
   );
 }
 
-class _PooledImageClient {
-  _PooledImageClient(rhttp.ClientSettings settings)
+class _PooledRHttpClient {
+  _PooledRHttpClient(rhttp.ClientSettings settings)
     // ignore: invalid_use_of_internal_member
     : _registration = rust.registerClient(settings: settings.toRustType());
 
   final Future<RequestClient> _registration;
   int _active = 0;
+  int get active => _active;
+  bool get isIdle => _active == 0;
   bool _retired = false;
 
   Future<RHttpStreamCall> start(
     RequestOptions options,
-    rhttp.ClientSettings settings,
-  ) async {
+    rhttp.ClientSettings settings, {
+    Stream<Uint8List>? upload,
+  }) async {
     _active++;
     try {
+      final client = await _registration;
+      final cancelled = options.cancelToken?.cancelError;
+      if (cancelled != null) throw cancelled;
       final call = await _startNativeCall(
         options,
         settings,
-        null,
-        client: await _registration,
+        upload,
+        client: client,
       );
       return RHttpStreamCall(
         response: call.response,
@@ -521,7 +631,7 @@ class _PooledImageClient {
     if (_active == 0) {
       unawaited(
         _dispose().catchError((Object error, StackTrace stack) {
-          Log.error('Image HTTP', error, stack);
+          Log.error('HTTP client pool', error, stack);
         }),
       );
     }
