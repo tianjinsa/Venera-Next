@@ -234,18 +234,32 @@ class AgentController extends ChangeNotifier {
           ? 'queued'
           : 'done',
     );
+    var title = conversation.title;
     if (messages.isEmpty && _pendingMessages.isEmpty) {
-      final title = content.isNotEmpty
+      final firstContent = content.isNotEmpty
           ? content
           : images.isNotEmpty
           ? images.first.attachment.name
           : files.first.attachment.name;
-      conversation.title = title.runes.take(24).map(String.fromCharCode).join();
+      title = firstContent.runes.take(24).map(String.fromCharCode).join();
     }
-    conversation.modelId = selected.id;
-    conversation.thinkingId = thinkingId;
-    store.saveConversation(conversation);
-    store.saveMessageWithAttachments(message, images: images, files: files);
+    store.saveMessageWithAttachments(
+      message,
+      conversation: AgentConversation(
+        id: conversation.id,
+        title: title,
+        modelId: message.modelId,
+        thinkingId: message.thinkingId,
+        createdAt: conversation.createdAt,
+        updatedAt: conversation.updatedAt,
+      ),
+      images: images,
+      files: files,
+    );
+    conversation
+      ..title = title
+      ..modelId = message.modelId
+      ..thinkingId = message.thinkingId;
     if (mode == AgentSendMode.queue) {
       _pendingMessages.add(message);
       _notify();
@@ -786,7 +800,7 @@ class AgentController extends ChangeNotifier {
         );
         _activeMessage = assistant;
         messages.add(assistant);
-        store.saveMessage(assistant);
+        store.checkpointMessage(assistant);
         _notify();
         var awaitingFirstText = true;
         final response = await client.complete(

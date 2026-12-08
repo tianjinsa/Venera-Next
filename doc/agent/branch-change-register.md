@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-08 [Agent 发送前持久化优化](performance-audit-20261208-agent-send.md)。A05／A07 发送时会话元数据、消息和附件一起提交，生成前事务保存空助手检查点。保留保存后发布、失败回滚、排队及离线恢复。实现位于 `lib/features/agent/agent_controller.dart` 与 `agent_store.dart`，回归见 `test/agent/agent_images_resources_test.dart` 与 `agent_message_queue_test.dart`。
+
 - 2026-12-08 [阅读器网络图片末字节至首帧优化](performance-audit-20261208-image-tail.md)。缓存按到期时间和插入次序逐个淘汰文件，以原有十条窗口提交已完成的元数据删除。文件删除失败后可重试，缓存、共享请求和退出准入继续遵循原队列。实现位于 `lib/foundation/cache_manager.dart`，回归见 `test/foundation/cache_manager_test.dart`。
 
 - 2026-12-08 [阅读器单页收藏性能优化](performance-audit-20261208-image-favorites.md)。新增收藏只读取一次当前漫画，直接写入原有紧凑 JSON。保留首项去重、章节页码顺序、自动封面、事务和历史队列。实现位于 `lib/features/history/image_favorite_actions.dart` 与 `image_favorites_repository.dart`，回归覆盖阅读器动作和仓储格式。

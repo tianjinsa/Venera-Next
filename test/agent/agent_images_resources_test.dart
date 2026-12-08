@@ -92,6 +92,40 @@ void main() {
   });
 
   test(
+    'failed first send leaves the conversation and draft uncommitted',
+    () async {
+      final client = ScriptedClient((_, _, _, _) async {
+        throw StateError('An invalid draft must never reach the client');
+      });
+      final current = controller = AgentController(store, client: client);
+      current.selectModel(vision.id);
+      final id = current.conversation.id;
+      final title = current.conversation.title;
+      final image = resourceImage('invalid');
+      await expectLater(
+        current.send(
+          '不能成为新对话标题',
+          images: [AgentImageDraft(image.attachment, Uint8List(0))],
+        ),
+        throwsA(
+          isA<AgentException>().having((e) => e.code, 'code', 'INVALID_IMAGE'),
+        ),
+      );
+
+      expect(current.conversation.title, title);
+      expect(current.messages, isEmpty);
+      expect(client.requests, isEmpty);
+      final reopened = await AgentStore.open('${root.path}/agent');
+      try {
+        expect(reopened.conversations().single.title, title);
+        expect(reopened.messages(id), isEmpty);
+      } finally {
+        reopened.close();
+      }
+    },
+  );
+
+  test(
     'image validation uses bytes and rejects invalid or oversized files',
     () async {
       final original = resourceImage('content');

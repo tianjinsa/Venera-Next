@@ -405,13 +405,21 @@ class AgentStore {
     List<AgentImageDraft> images,
   ) => saveMessageWithAttachments(message, images: images);
 
-  /// Metadata, text and all attachment bytes commit in one transaction.
+  /// Conversation metadata, text and attachment bytes commit together.
   /// Each attachment belongs to one message and follows its deletion cascade.
   void saveMessageWithAttachments(
     AgentMessage message, {
+    AgentConversation? conversation,
     List<AgentImageDraft> images = const [],
     List<AgentTextDraft> files = const [],
   }) {
+    if (conversation != null && conversation.id != message.conversationId) {
+      throw ArgumentError.value(
+        conversation.id,
+        'conversation',
+        'Wrong message owner',
+      );
+    }
     _db.execute('BEGIN;');
     try {
       final existing = _db.select(
@@ -428,6 +436,7 @@ class AgentStore {
       if (message.files.length != files.length) {
         throw const AgentException('INVALID_TEXT_FILE', '文本附件信息不完整');
       }
+      if (conversation != null) saveConversation(conversation);
       saveMessage(message);
       for (final image in images) {
         if (!message.images.any(
