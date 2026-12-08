@@ -164,55 +164,81 @@ Future<({int openUs, int scanUs, int queueUs, int hitUs, int firstUs})> _reopen(
 
 enum _StatMode { asyncLength, syncLength }
 
+enum _OwnershipMode { indexed, snapshot }
+
 Future<
-  ({int openUs, int listUs, int statUs, int queryUs, int totalUs, int bytes})
+  ({
+    int openUs,
+    int setupUs,
+    int listUs,
+    int statUs,
+    int pathUs,
+    int queryUs,
+    int totalUs,
+    int bytes,
+  })
 >
-_profile(String root, _StatMode mode) => Isolate.run(() async {
-  final clock = Stopwatch()..start();
-  final db = openSqliteDatabase('$root/cache.db');
-  final open = clock.elapsedMicroseconds;
-  final ownsPath = db.prepare(
-    'SELECT 1 FROM cache WHERE dir = ? AND name = ? LIMIT 1',
-  );
-  final files = StreamIterator(Directory('$root/cache').list(recursive: true));
-  var listUs = 0, statUs = 0, queryUs = 0, bytes = 0;
-  try {
-    while (true) {
-      var start = clock.elapsedMicroseconds;
-      final next = await files.moveNext();
-      listUs += clock.elapsedMicroseconds - start;
-      if (!next) break;
-      final file = files.current;
-      if (file is! File) continue;
-      start = clock.elapsedMicroseconds;
-      final size = switch (mode) {
-        _StatMode.asyncLength => await file.length(),
-        _StatMode.syncLength => file.lengthSync(),
-      };
-      statUs += clock.elapsedMicroseconds - start;
-      start = clock.elapsedMicroseconds;
-      final path = file.uri.pathSegments;
-      final owned = ownsPath.select([
-        path[path.length - 2],
-        path.last,
-      ]).isNotEmpty;
-      queryUs += clock.elapsedMicroseconds - start;
-      if (owned) bytes += size;
-    }
-    return (
-      openUs: open,
-      listUs: listUs,
-      statUs: statUs,
-      queryUs: queryUs,
-      totalUs: clock.elapsedMicroseconds,
-      bytes: bytes,
-    );
-  } finally {
-    await files.cancel();
-    ownsPath.dispose();
-    db.dispose();
-  }
-});
+_profile(String root, _StatMode mode, _OwnershipMode ownership) =>
+    Isolate.run(() async {
+      final clock = Stopwatch()..start();
+      final db = openSqliteDatabase('$root/cache.db');
+      final open = clock.elapsedMicroseconds;
+      final ownsPath = ownership == _OwnershipMode.indexed
+          ? db.prepare('SELECT 1 FROM cache WHERE dir = ? AND name = ? LIMIT 1')
+          : null;
+      final paths = ownership == _OwnershipMode.snapshot
+          ? {
+              for (final row in db.select('SELECT dir, name FROM cache'))
+                (row['dir'] as String, row['name'] as String),
+            }
+          : null;
+      final setupUs = clock.elapsedMicroseconds - open;
+      final files = StreamIterator(
+        Directory('$root/cache').list(recursive: true),
+      );
+      var listUs = 0, statUs = 0, pathUs = 0, queryUs = 0, bytes = 0;
+      try {
+        while (true) {
+          var start = clock.elapsedMicroseconds;
+          final next = await files.moveNext();
+          listUs += clock.elapsedMicroseconds - start;
+          if (!next) break;
+          final file = files.current;
+          if (file is! File) continue;
+          start = clock.elapsedMicroseconds;
+          final size = switch (mode) {
+            _StatMode.asyncLength => await file.length(),
+            _StatMode.syncLength => file.lengthSync(),
+          };
+          statUs += clock.elapsedMicroseconds - start;
+          start = clock.elapsedMicroseconds;
+          final path = file.uri.pathSegments;
+          final dir = path[path.length - 2];
+          final name = path.last;
+          pathUs += clock.elapsedMicroseconds - start;
+          start = clock.elapsedMicroseconds;
+          final owned =
+              paths?.contains((dir, name)) ??
+              ownsPath!.select([dir, name]).isNotEmpty;
+          queryUs += clock.elapsedMicroseconds - start;
+          if (owned) bytes += size;
+        }
+        return (
+          openUs: open,
+          setupUs: setupUs,
+          pathUs: pathUs,
+          listUs: listUs,
+          statUs: statUs,
+          queryUs: queryUs,
+          totalUs: clock.elapsedMicroseconds,
+          bytes: bytes,
+        );
+      } finally {
+        await files.cancel();
+        ownsPath?.dispose();
+        db.dispose();
+      }
+    });
 
 void main() {
   test('indexed cache reopen breakdown and first image', () async {
@@ -234,18 +260,25 @@ void main() {
       'foreground_lookup_read_ms=${_medianMs(samples.map((s) => s.hitUs))} '
       'first_bytes_ms=${_medianMs(samples.map((s) => s.firstUs))}',
     );
-    for (final mode in _StatMode.values) {
-      await _profile(root.path, mode);
+    for (final (mode, ownership) in [
+      (_StatMode.asyncLength, _OwnershipMode.indexed),
+      (_StatMode.syncLength, _OwnershipMode.indexed),
+      (_StatMode.syncLength, _OwnershipMode.snapshot),
+    ]) {
+      await _profile(root.path, mode, ownership);
       final profiles = [
-        for (var i = 0; i < _samples; i++) await _profile(root.path, mode),
+        for (var i = 0; i < _samples; i++)
+          await _profile(root.path, mode, ownership),
       ];
       expect(profiles.map((p) => p.bytes).toSet(), {count * _payload.length});
       print(
-        'cache breakdown files=$count mode=${mode.name} '
+        'cache breakdown files=$count mode=${mode.name} ownership=${ownership.name} '
         'worker_open_ms=${_medianMs(profiles.map((p) => p.openUs))} '
         'directory_ms=${_medianMs(profiles.map((p) => p.listUs))} '
         'file_stat_ms=${_medianMs(profiles.map((p) => p.statUs))} '
-        'sqlite_lookup_ms=${_medianMs(profiles.map((p) => p.queryUs))} '
+        'ownership_setup_ms=${_medianMs(profiles.map((p) => p.setupUs))} '
+        'path_ms=${_medianMs(profiles.map((p) => p.pathUs))} '
+        'ownership_lookup_ms=${_medianMs(profiles.map((p) => p.queryUs))} '
         'total_ms=${_medianMs(profiles.map((p) => p.totalUs))}',
       );
     }
