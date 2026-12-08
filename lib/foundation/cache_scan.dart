@@ -27,7 +27,9 @@ Future<CacheScanResult> scanCacheDirectory(String dbPath, String dir) {
       try {
         await for (final file in Directory(dir).list(recursive: true)) {
           if (file is File) {
-            final size = await file.length();
+            // This scan owns a worker isolate, so metadata reads can run
+            // there without scheduling a separate async IO job for each file.
+            final size = file.lengthSync();
             final segments = file.uri.pathSegments;
             final name = segments.last;
             final folder = segments.elementAtOrNull(segments.length - 2) ?? '*';

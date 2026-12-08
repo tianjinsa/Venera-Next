@@ -285,6 +285,30 @@ void main() {
     expect(db.select('SELECT key FROM cache'), isEmpty);
   });
 
+  test(
+    'queued reads preserve initial eviction and same-key replacement',
+    () async {
+      final f = fixture();
+      await f.manager.writeCache(
+        'oldest',
+        Uint8List(128 * 1024),
+        const Duration(days: 1).inMilliseconds,
+      );
+      await f.manager.writeCache('retained', Uint8List(1024 * 1024));
+      f.manager.setLimitSize(1);
+
+      final scan = f.manager.start();
+      final evicted = f.manager.readCache('oldest');
+      final replace = f.manager.writeCache('retained', [1, 2, 3]);
+      final latest = f.manager.readCache('retained');
+      await scan;
+      expect(await evicted, isNull);
+      await replace;
+      expect(await latest, [1, 2, 3]);
+      expect(f.manager.currentSize, 3);
+    },
+  );
+
   test('owned cache paths and size limits are independent', () async {
     final first = fixture();
     final second = fixture();

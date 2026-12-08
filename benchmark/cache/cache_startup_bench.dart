@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/sqlite_connection.dart';
 import 'package:venera_next/network/images.dart';
@@ -82,7 +86,171 @@ String _medianMs(Iterable<int> values) {
   return (sorted[sorted.length ~/ 2] / 1000).toStringAsFixed(2);
 }
 
+class _ReopenProbe {
+  final clock = Stopwatch()..start();
+  late int requested, lookup;
+
+  int get us => clock.elapsedMicroseconds;
+}
+
+class _ObservedCache extends CacheManager {
+  _ObservedCache(Directory root, this.probe)
+    : super.open(
+        dataPath: root.path,
+        cacheRoot: root.path,
+        openDatabase: (path) =>
+            _ObservedDatabase(openSqliteDatabase(path), probe),
+      );
+
+  final _ReopenProbe probe;
+
+  @override
+  Future<Uint8List?> readCache(String key) {
+    probe.requested = probe.us;
+    return super.readCache(key);
+  }
+}
+
+class _ObservedDatabase implements Database {
+  _ObservedDatabase(this.inner, this.probe);
+
+  final Database inner;
+  final _ReopenProbe probe;
+
+  @override
+  ResultSet select(String sql, [List<Object?> parameters = const []]) {
+    if (sql.contains('WHERE key = ?') &&
+        parameters.single == '$_thumbnail@null') {
+      probe.lookup = probe.us;
+    }
+    return inner.select(sql, parameters);
+  }
+
+  @override
+  void execute(String sql, [List<Object?> parameters = const []]) =>
+      inner.execute(sql, parameters);
+
+  @override
+  void dispose() => inner.dispose();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<({int openUs, int scanUs, int queueUs, int hitUs, int firstUs})> _reopen(
+  Directory root,
+) async {
+  final probe = _ReopenProbe();
+  final previous = CacheManager.instance;
+  final manager = CacheManager.instance = _ObservedCache(root, probe);
+  final opened = probe.us;
+  try {
+    final scan = manager.start().then((_) => probe.us - opened);
+    final image = await ImageDownloader.loadThumbnail(_thumbnail, null).first;
+    final first = probe.us;
+    expect(image.imageBytes, _payload);
+    return (
+      openUs: opened,
+      scanUs: await scan,
+      queueUs: probe.lookup - probe.requested,
+      hitUs: first - probe.lookup,
+      firstUs: first - opened,
+    );
+  } finally {
+    await manager.dispose();
+    CacheManager.instance = previous;
+  }
+}
+
+enum _StatMode { asyncLength, syncLength }
+
+Future<
+  ({int openUs, int listUs, int statUs, int queryUs, int totalUs, int bytes})
+>
+_profile(String root, _StatMode mode) => Isolate.run(() async {
+  final clock = Stopwatch()..start();
+  final db = openSqliteDatabase('$root/cache.db');
+  final open = clock.elapsedMicroseconds;
+  final ownsPath = db.prepare(
+    'SELECT 1 FROM cache WHERE dir = ? AND name = ? LIMIT 1',
+  );
+  final files = StreamIterator(Directory('$root/cache').list(recursive: true));
+  var listUs = 0, statUs = 0, queryUs = 0, bytes = 0;
+  try {
+    while (true) {
+      var start = clock.elapsedMicroseconds;
+      final next = await files.moveNext();
+      listUs += clock.elapsedMicroseconds - start;
+      if (!next) break;
+      final file = files.current;
+      if (file is! File) continue;
+      start = clock.elapsedMicroseconds;
+      final size = switch (mode) {
+        _StatMode.asyncLength => await file.length(),
+        _StatMode.syncLength => file.lengthSync(),
+      };
+      statUs += clock.elapsedMicroseconds - start;
+      start = clock.elapsedMicroseconds;
+      final path = file.uri.pathSegments;
+      final owned = ownsPath.select([
+        path[path.length - 2],
+        path.last,
+      ]).isNotEmpty;
+      queryUs += clock.elapsedMicroseconds - start;
+      if (owned) bytes += size;
+    }
+    return (
+      openUs: open,
+      listUs: listUs,
+      statUs: statUs,
+      queryUs: queryUs,
+      totalUs: clock.elapsedMicroseconds,
+      bytes: bytes,
+    );
+  } finally {
+    await files.cancel();
+    ownsPath.dispose();
+    db.dispose();
+  }
+});
+
 void main() {
+  test('indexed cache reopen breakdown and first image', () async {
+    const count = 10000;
+    final root = Directory.systemTemp.createTempSync('venera-cache-reopen-');
+    addTearDown(() => root.delete(recursive: true));
+    _seed(root, count);
+    final db = openSqliteDatabase('${root.path}/cache.db');
+    db.execute('CREATE INDEX $_index ON cache (dir, name)');
+    db.dispose();
+
+    await _reopen(root);
+    final samples = [for (var i = 0; i < _samples; i++) await _reopen(root)];
+    print(
+      'cache reopen files=$count '
+      'open_ms=${_medianMs(samples.map((s) => s.openUs))} '
+      'scan_ms=${_medianMs(samples.map((s) => s.scanUs))} '
+      'foreground_queue_ms=${_medianMs(samples.map((s) => s.queueUs))} '
+      'foreground_lookup_read_ms=${_medianMs(samples.map((s) => s.hitUs))} '
+      'first_bytes_ms=${_medianMs(samples.map((s) => s.firstUs))}',
+    );
+    for (final mode in _StatMode.values) {
+      await _profile(root.path, mode);
+      final profiles = [
+        for (var i = 0; i < _samples; i++) await _profile(root.path, mode),
+      ];
+      expect(profiles.map((p) => p.bytes).toSet(), {count * _payload.length});
+      print(
+        'cache breakdown files=$count mode=${mode.name} '
+        'worker_open_ms=${_medianMs(profiles.map((p) => p.openUs))} '
+        'directory_ms=${_medianMs(profiles.map((p) => p.listUs))} '
+        'file_stat_ms=${_medianMs(profiles.map((p) => p.statUs))} '
+        'sqlite_lookup_ms=${_medianMs(profiles.map((p) => p.queryUs))} '
+        'total_ms=${_medianMs(profiles.map((p) => p.totalUs))}',
+      );
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   for (final count in [1000, 5000, 10000]) {
     test('cache startup with $count files', () async {
       final root = Directory.systemTemp.createTempSync('venera-cache-bench-');

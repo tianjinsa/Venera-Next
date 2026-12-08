@@ -4,6 +4,7 @@
 
 ## v1.19.0
 
+- 加快重开已建索引的大图片缓存后首张缓存图的读取。[性能对照](doc/agent/performance-audit-20261208-cache-reopen.md)。
 - 减少 Agent 发送前的本地持久化等待，首条消息与会话信息一起保存。[性能对照](doc/agent/performance-audit-20261208-agent-send.md)。
 - 缩短图片缓存快满时网络漫画图到首帧的等待。[性能对照](doc/agent/performance-audit-20261208-image-tail.md)。
 - 加快阅读器在已有大量图片收藏的章节中继续收藏单页的响应。[性能对照](doc/agent/performance-audit-20261208-image-favorites.md)。

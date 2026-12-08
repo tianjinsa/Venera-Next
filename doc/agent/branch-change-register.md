@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-08 [大缓存重开首图性能优化](performance-audit-20261208-cache-reopen.md)。在后台 isolate 同步取文件大小，沿用目录流、初扫计量、孤儿验证、超限淘汰和前台读写准入。实现位于 `lib/foundation/cache_scan.dart`，缓存重开和队列回归见 `test/foundation/cache_manager_test.dart`。
+
 - 2026-12-08 [Agent 发送前持久化优化](performance-audit-20261208-agent-send.md)。A05／A07 发送时会话元数据、消息和附件一起提交，生成前事务保存空助手检查点。保留保存后发布、失败回滚、排队及离线恢复。实现位于 `lib/features/agent/agent_controller.dart` 与 `agent_store.dart`，回归见 `test/agent/agent_images_resources_test.dart` 与 `agent_message_queue_test.dart`。
 
 - 2026-12-08 [阅读器网络图片末字节至首帧优化](performance-audit-20261208-image-tail.md)。缓存按到期时间和插入次序逐个淘汰文件，以原有十条窗口提交已完成的元数据删除。文件删除失败后可重试，缓存、共享请求和退出准入继续遵循原队列。实现位于 `lib/foundation/cache_manager.dart`，回归见 `test/foundation/cache_manager_test.dart`。
