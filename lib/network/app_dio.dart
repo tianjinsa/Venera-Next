@@ -161,6 +161,9 @@ class AppDio with DioMixin {
     this.options = options ?? BaseOptions();
     httpClientAdapter = RHttpAdapter(
       allowImageHttp3Fallback: allowImageHttp3Fallback,
+      startStreamCall: allowImageHttp3Fallback
+          ? startImageRHttpStreamCall
+          : null,
     );
     if (App.isInitialized) {
       final cache = NetworkCacheInterceptor(this);

@@ -3,6 +3,7 @@
 // ignore_for_file: implementation_imports
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -10,8 +11,16 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:rhttp/rhttp.dart' as rhttp;
 // ignore: invalid_use_of_internal_member
 import 'package:rhttp/src/model/exception.dart' show parseError;
-// ignore: invalid_use_of_internal_member
-import 'package:rhttp/src/model/settings.dart' show ClientSettingsExt, NoProxy;
+import 'package:rhttp/src/model/settings.dart'
+    show
+        // ignore: invalid_use_of_internal_member
+        ClientSettingsExt,
+        LimitedRedirects,
+        NoProxy,
+        NoRedirectSetting,
+        StaticDnsSettings;
+import 'package:rhttp/src/rust/api/client.dart' show RequestClient;
+import 'package:rhttp/src/rust/api/error.dart' show RhttpError;
 import 'package:rhttp/src/rust/api/http.dart' as rust;
 import 'package:rhttp/src/rust/api/stream.dart' as rust_stream;
 import 'package:rhttp/src/rust/frb_generated.dart';
@@ -362,11 +371,191 @@ class _JoiningHandler extends BaseHandler {
   }
 }
 
-Future<RHttpStreamCall> _startNativeCall(
+// Individual image attempts own their adapters. Only the registered native
+// client is shared, so closing one adapter still drains just its own calls.
+final _imageClients = <Object, _PooledImageClient>{};
+const _maxImageClients = 8;
+
+Future<RHttpStreamCall> startImageRHttpStreamCall(
   RequestOptions options,
   rhttp.ClientSettings settings,
   Stream<Uint8List>? upload,
 ) async {
+  final key = _imageClientKey(options, settings, upload);
+  if (key == null) return _startNativeCall(options, settings, upload);
+
+  // Map iteration order keeps the least recently used entry at the front.
+  final pooled = _imageClients.remove(key) ?? _PooledImageClient(settings);
+  _imageClients[key] = pooled;
+  if (_imageClients.length > _maxImageClients) {
+    _imageClients.remove(_imageClients.keys.first)!.retire();
+  }
+  try {
+    return await pooled.start(options, settings);
+  } catch (_) {
+    if (identical(_imageClients[key], pooled)) {
+      _imageClients.remove(key);
+      pooled.retire();
+    }
+    rethrow;
+  }
+}
+
+Object? _imageClientKey(
+  RequestOptions options,
+  rhttp.ClientSettings settings,
+  Stream<Uint8List>? upload,
+) {
+  // Limit sharing to the application's ordinary image GET. In particular,
+  // the HTTP/3 retry and custom cookie or client-certificate settings keep
+  // their independent native client.
+  final uri = options.uri;
+  if (options.method.toUpperCase() != 'GET' ||
+      options.data != null ||
+      upload != null ||
+      (uri.scheme != 'http' && uri.scheme != 'https') ||
+      uri.host.isEmpty ||
+      settings.httpVersionPref != rhttp.HttpVersionPref.all ||
+      settings.baseUrl != null ||
+      settings.cookieSettings != null) {
+    return null;
+  }
+  final proxy = switch (settings.proxySettings) {
+    NoProxy() => (null, null),
+    rhttp.StaticProxy(:final url, :final condition) => (url, condition),
+    _ => null,
+  };
+  final tls = settings.tlsSettings;
+  final dns = settings.dnsSettings;
+  if (proxy == null ||
+      tls == null ||
+      tls.clientCertificate != null ||
+      tls.trustedRootCertificates.isNotEmpty ||
+      dns is! StaticDnsSettings) {
+    return null;
+  }
+  final redirects = switch (settings.redirectSettings) {
+    NoRedirectSetting() => (false, null),
+    LimitedRedirects(:final maxRedirects) => (true, maxRedirects),
+    null => (true, null),
+  };
+  final overrides = dns.overrides;
+  final dnsKey = overrides.isEmpty
+      ? null
+      : jsonEncode({
+          for (final host in overrides.keys.toList()..sort())
+            host: overrides[host],
+        });
+  final timeouts = settings.timeoutSettings;
+  return (
+    uri.origin,
+    proxy,
+    redirects,
+    dns.fallback,
+    dnsKey,
+    (
+      tls.trustRootCertificates,
+      tls.verifyCertificates,
+      tls.minTlsVersion,
+      tls.maxTlsVersion,
+      tls.sni,
+    ),
+    timeouts == null
+        ? null
+        : (
+            timeouts.timeout,
+            timeouts.connectTimeout,
+            timeouts.keepAliveTimeout,
+            timeouts.keepAlivePing,
+          ),
+    settings.throwOnStatusCode,
+    settings.userAgent,
+  );
+}
+
+class _PooledImageClient {
+  _PooledImageClient(rhttp.ClientSettings settings)
+    // ignore: invalid_use_of_internal_member
+    : _registration = rust.registerClient(settings: settings.toRustType());
+
+  final Future<RequestClient> _registration;
+  int _active = 0;
+  bool _retired = false;
+
+  Future<RHttpStreamCall> start(
+    RequestOptions options,
+    rhttp.ClientSettings settings,
+  ) async {
+    _active++;
+    try {
+      final call = await _startNativeCall(
+        options,
+        settings,
+        null,
+        client: await _registration,
+      );
+      return RHttpStreamCall(
+        response: call.response,
+        body: call.body,
+        finished: call.finished.whenComplete(_release),
+        cancel: call.cancel,
+      );
+    } catch (error, stack) {
+      await _release();
+      if (error is RhttpError) {
+        // Registration happens before dispatch, but callers still receive
+        // the same public request exception as the one-shot path.
+        // ignore: invalid_use_of_internal_member
+        final mapped = parseError(
+          _requestDescription(options, settings),
+          error,
+        );
+        Error.throwWithStackTrace(mapped, stack);
+      }
+      rethrow;
+    }
+  }
+
+  void retire() {
+    _retired = true;
+    if (_active == 0) {
+      unawaited(
+        _dispose().catchError((Object error, StackTrace stack) {
+          Log.error('Image HTTP', error, stack);
+        }),
+      );
+    }
+  }
+
+  Future<void> _release() async {
+    _active--;
+    if (_retired && _active == 0) await _dispose();
+  }
+
+  Future<void> _dispose() async {
+    final client = await _registration.then<RequestClient?>(
+      (client) => client,
+      onError: (Object _, StackTrace _) => null,
+    );
+    client?.dispose();
+  }
+}
+
+rhttp.HttpRequest _requestDescription(
+  RequestOptions options,
+  rhttp.ClientSettings settings,
+) => rhttp.HttpRequest(
+  method: rhttp.HttpMethod(options.method),
+  url: options.uri.toString(),
+  settings: settings,
+);
+
+Future<RHttpStreamCall> _startNativeCall(
+  RequestOptions options,
+  rhttp.ClientSettings settings,
+  Stream<Uint8List>? upload, {
+  RequestClient? client,
+}) async {
   // These accesses deliberately bind this shim to the locked rhttp/FRB codegen.
   // ignore: invalid_use_of_internal_member
   final original = RustLib.instance.api as RustLibApiImpl;
@@ -379,11 +568,7 @@ Future<RHttpStreamCall> _startNativeCall(
     generalizedFrbRustBinding: original.generalizedFrbRustBinding,
     portManager: original.portManager,
   );
-  final request = rhttp.HttpRequest(
-    method: rhttp.HttpMethod(options.method),
-    url: options.uri.toString(),
-    settings: settings,
-  );
+  final request = _requestDescription(options, settings);
   final response =
       Completer<({int statusCode, Map<String, List<String>> headers})>();
   final tokenReady = Completer<CancellationToken>();
@@ -422,7 +607,8 @@ Future<RHttpStreamCall> _startNativeCall(
     body = api.crateApiHttpMakeHttpRequestReceiveStream(
       // The conversion preserves proxy, DNS, TLS, redirect and timeout settings.
       // ignore: invalid_use_of_internal_member
-      settings: settings.toRustType(),
+      settings: client == null ? settings.toRustType() : null,
+      client: client,
       method: rust.HttpMethod(method: options.method),
       url: '${settings.baseUrl ?? ''}${options.uri}',
       headers: rust.HttpHeaders.map({
