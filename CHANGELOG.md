@@ -4,6 +4,7 @@
 
 ## v1.19.0
 
+- 缩短图片缓存快满时网络漫画图到首帧的等待。[性能对照](doc/agent/performance-audit-20261208-image-tail.md)。
 - 加快阅读器在已有大量图片收藏的章节中继续收藏单页的响应。[性能对照](doc/agent/performance-audit-20261208-image-favorites.md)。
 - 同一来源的缩略图和阅读图片可复用连接，减少逐图建连的等待。[性能对照](doc/agent/performance-audit-20261208-rhttp.md)。
 - 启动时加速图片缓存初扫，缩短大缓存下首张缓存缩略图的等待。[性能对照](doc/agent/performance-audit-20261208.md)。

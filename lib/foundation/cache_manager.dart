@@ -281,7 +281,7 @@ class CacheManager {
     while (_currentSize > _limitSize) {
       var res = _db.select('''
           SELECT * FROM cache
-          ORDER BY expires ASC
+          ORDER BY expires ASC, rowid ASC
           limit 10
         ''');
       if (res.isEmpty) {
@@ -291,32 +291,26 @@ class CacheManager {
         Directory(_cachePath).createSync(recursive: true);
         break;
       }
-      for (var row in res) {
-        var key = row['key'] as String;
-        var dir = row['dir'] as String;
-        var name = row['name'] as String;
-        var file = File('$_cachePath/$dir/$name');
-        if (await file.exists()) {
-          var size = await file.length();
-          await file.delete();
-          _db.execute(
-            '''
-              DELETE FROM cache
-              WHERE key = ?
-            ''',
-            [key],
-          );
-          _currentSize = _currentSize - size;
-          if (_currentSize <= _limitSize) {
-            break;
+      final removed = <String>[];
+      try {
+        for (final row in res) {
+          final file = File('$_cachePath/${row['dir']}/${row['name']}');
+          if (await file.exists()) {
+            final size = await file.length();
+            await file.delete();
+            _currentSize -= size;
           }
-        } else {
+          removed.add(row['key'] as String);
+          if (_currentSize <= _limitSize) break;
+        }
+      } finally {
+        // Commit only missing files and completed deletions. If a later file
+        // fails, its row survives and the successful prefix is still recorded.
+        if (removed.isNotEmpty) {
+          final placeholders = List.filled(removed.length, '?').join(',');
           _db.execute(
-            '''
-              DELETE FROM cache
-              WHERE key = ?
-            ''',
-            [key],
+            'DELETE FROM cache WHERE key IN ($placeholders)',
+            removed,
           );
         }
       }

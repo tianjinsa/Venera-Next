@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
@@ -212,6 +213,78 @@ void main() {
     },
   );
 
+  test(
+    'eviction preserves expiry and insertion order across batches',
+    () async {
+      final f = fixture();
+      final db = sqlite3.open('${f.root.path}/cache.db');
+      addTearDown(db.dispose);
+      final expiry = DateTime.now()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch;
+      final cache = Directory('${f.root.path}/cache/7')..createSync();
+      final bytes = Uint8List(128 * 1024);
+      // Keys deliberately sort in the opposite order to equally old rows.
+      for (var index = 14; index >= 0; index--) {
+        final key = 'image-$index';
+        File('${cache.path}/$key').writeAsBytesSync(bytes);
+        db.execute(
+          'INSERT INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)',
+          [key, '7', key, expiry + (index == 14 ? 1 : 0)],
+        );
+      }
+      await f.manager.start();
+      f.manager.setLimitSize(1);
+      await f.manager.writeCache('visible', Uint8List(512 * 1024));
+
+      expect(f.manager.currentSize, 1024 * 1024);
+      expect(
+        db
+            .select('SELECT key FROM cache ORDER BY rowid')
+            .map((row) => row['key']),
+        ['image-14', 'image-2', 'image-1', 'image-0', 'visible'],
+      );
+      expect(
+        (await cache.list().map((file) => file.uri.pathSegments.last).toList())
+          ..sort(),
+        ['image-0', 'image-1', 'image-14', 'image-2'],
+      );
+    },
+  );
+
+  test('failed eviction persists prior removals and can be retried', () async {
+    final f = fixture();
+    final bytes = Uint8List(256 * 1024);
+    for (final key in ['first', 'blocked', 'last']) {
+      await f.manager.writeCache(key, bytes);
+    }
+    final db = sqlite3.open('${f.root.path}/cache.db');
+    addTearDown(db.dispose);
+    final blocked = db
+        .select("SELECT dir, name FROM cache WHERE key = 'blocked'")
+        .single;
+    final path = '${f.root.path}/cache/${blocked['dir']}/${blocked['name']}';
+    f.manager.setLimitSize(0);
+    await IOOverrides.runWithIOOverrides(
+      () => expectLater(
+        f.manager.checkCache(),
+        throwsA(isA<FileSystemException>()),
+      ),
+      _FailDelete(path),
+    );
+    expect(f.manager.currentSize, 2 * bytes.length);
+    expect(
+      db
+          .select('SELECT key FROM cache ORDER BY rowid')
+          .map((row) => row['key']),
+      ['blocked', 'last'],
+    );
+    expect(await File(path).exists(), isTrue);
+    await f.manager.checkCache();
+    expect(f.manager.currentSize, 0);
+    expect(db.select('SELECT key FROM cache'), isEmpty);
+  });
+
   test('owned cache paths and size limits are independent', () async {
     final first = fixture();
     final second = fixture();
@@ -226,4 +299,38 @@ void main() {
       3,
     ]);
   });
+}
+
+final class _FailDelete extends IOOverrides {
+  _FailDelete(this.path);
+
+  final String path;
+
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    return path == this.path ? _UndeletableFile(file) : file;
+  }
+}
+
+class _UndeletableFile implements File {
+  _UndeletableFile(this.file);
+
+  final File file;
+
+  @override
+  Future<FileStat> stat() => file.stat();
+
+  @override
+  Future<bool> exists() => file.exists();
+
+  @override
+  Future<int> length() => file.length();
+
+  @override
+  Future<File> delete({bool recursive = false}) async =>
+      throw FileSystemException('Injected cache deletion failure', file.path);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
