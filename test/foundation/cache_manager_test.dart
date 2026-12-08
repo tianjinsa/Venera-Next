@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/cache_scan.dart';
 
@@ -140,6 +141,74 @@ void main() {
         2,
         3,
       ]);
+    },
+  );
+
+  test(
+    'initial scan indexes a legacy cache before the first queued read',
+    () async {
+      final f = fixture();
+      final folder = Directory('${f.root.path}/cache/7')..createSync();
+      final cached = File('${folder.path}/cover')..writeAsBytesSync([1, 2, 3]);
+      final expired = File('${folder.path}/old')..writeAsBytesSync([4, 5]);
+      final unmanaged = File('${folder.path}/orphan')..writeAsBytesSync([6]);
+      final db = sqlite3.open('${f.root.path}/cache.db');
+      addTearDown(db.dispose);
+      final future = DateTime.now()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch;
+      for (final (key, name, expires) in [
+        ('cover', 'cover', future),
+        ('legacy-alias', 'cover', future),
+        ('expired', 'old', 0),
+        ('missing', 'missing', future),
+      ]) {
+        db.execute(
+          'INSERT INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)',
+          [key, '7', name, expires],
+        );
+      }
+      expect(db.select("PRAGMA index_info('cache_dir_name')"), isEmpty);
+
+      final scan = f.manager.start();
+      final firstRead = f.manager.readCache('cover');
+      expect(await firstRead, [1, 2, 3]);
+      await scan;
+      expect(await cached.exists(), isTrue);
+      expect(await expired.exists(), isFalse);
+      expect(await unmanaged.exists(), isFalse);
+      expect(f.manager.currentSize, 3);
+      expect(
+        db
+            .select('SELECT key FROM cache ORDER BY key')
+            .map((row) => row['key']),
+        ['cover', 'legacy-alias', 'missing'],
+      );
+
+      final plan = db.select(
+        'EXPLAIN QUERY PLAN SELECT 1 FROM cache WHERE dir = ? AND name = ? LIMIT 1',
+        ['7', 'cover'],
+      );
+      expect(
+        plan.single['detail'],
+        contains('USING COVERING INDEX cache_dir_name'),
+      );
+      expect(
+        db
+            .select("PRAGMA index_info('cache_dir_name')")
+            .map((row) => row['name']),
+        ['dir', 'name'],
+      );
+
+      await f.manager.dispose();
+      final reopened = CacheManager.open(
+        dataPath: f.root.path,
+        cacheRoot: f.root.path,
+      );
+      addTearDown(reopened.dispose);
+      await reopened.start();
+      expect(reopened.currentSize, 3);
+      expect(await reopened.readCache('legacy-alias'), [1, 2, 3]);
     },
   );
 
