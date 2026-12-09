@@ -173,6 +173,10 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 
 - O06／R01。收藏事务提交后才发布已存元数据，活动目录原位刷新匹配条目。全部收藏保留原首副本；待完成的加载及批量通知继续使用原代次保护。目录和滚动验证入口为 `test/features/favorites/local_favorites_refresh_test.dart`。[A/B 和回归](performance-audit-20261209-favorite-metadata.md)
 
+### 2026-12-09 大缓存重开路径归属
+
+- 初始化在工作 isolate 中对至多 20,000 条缓存记录批量读取归属，超限或不适用时复用预编译查询。保留旧库升级、逐文件长度统计、清理前归属复核、容量淘汰及读写退出队列。`test/foundation/cache_manager_test.dart` 验证扫描与清理之间新归属、同键操作等行为。[首字节及内存对照](performance-audit-20261209-cache-snapshot.md)
+
 ### 2026-12-01 首页、收藏和设置性能
 
 - O06／O10。首页历史摘要区分历史数据与收藏状态通知。收藏批操作进入弹窗时委托原窗口和数据库所有者捕获快照。设置队列复用 JSON 编解码结果。数据持久化、列表查询与选择、Agent 和阅读器的验证入口见[全项目性能记录](performance-audit-20261201.md)。

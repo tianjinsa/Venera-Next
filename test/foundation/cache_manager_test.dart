@@ -309,6 +309,45 @@ void main() {
     },
   );
 
+  test(
+    'startup rechecks claims made after the scan before clearing an orphan',
+    () async {
+      final scanned = Completer<void>();
+      final resume = Completer<void>();
+      final f = fixture(
+        scanner: (path, dir) async {
+          final result = await scanCacheDirectory(path, dir);
+          scanned.complete();
+          await resume.future;
+          return result;
+        },
+      );
+      final file = File('${f.root.path}/cache/7/recovered')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([1, 2, 3]);
+      final scanning = f.manager.start();
+      await scanned.future;
+      final external = sqlite3.open('${f.root.path}/cache.db');
+      try {
+        external.execute(
+          'INSERT INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)',
+          [
+            'key',
+            '7',
+            'recovered',
+            DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+          ],
+        );
+      } finally {
+        external.dispose();
+        resume.complete();
+      }
+      await scanning;
+      expect(await f.manager.readCache('key'), [1, 2, 3]);
+      expect(await file.exists(), isTrue);
+    },
+  );
+
   test('owned cache paths and size limits are independent', () async {
     final first = fixture();
     final second = fixture();

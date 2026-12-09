@@ -137,13 +137,20 @@ class _ObservedDatabase implements Database {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<({int openUs, int scanUs, int queueUs, int hitUs, int firstUs})> _reopen(
-  Directory root,
-) async {
+Future<
+  ({int openUs, int scanUs, int queueUs, int hitUs, int firstUs, int peakBytes})
+>
+_reopen(Directory root) async {
   final probe = _ReopenProbe();
   final previous = CacheManager.instance;
   final manager = CacheManager.instance = _ObservedCache(root, probe);
   final opened = probe.us;
+  final rssBefore = ProcessInfo.currentRss;
+  var peak = rssBefore;
+  final sampler = Timer.periodic(const Duration(milliseconds: 4), (_) {
+    final rss = ProcessInfo.currentRss;
+    if (rss > peak) peak = rss;
+  });
   try {
     final scan = manager.start().then((_) => probe.us - opened);
     final image = await ImageDownloader.loadThumbnail(_thumbnail, null).first;
@@ -155,8 +162,10 @@ Future<({int openUs, int scanUs, int queueUs, int hitUs, int firstUs})> _reopen(
       queueUs: probe.lookup - probe.requested,
       hitUs: first - probe.lookup,
       firstUs: first - opened,
+      peakBytes: peak - rssBefore,
     );
   } finally {
+    sampler.cancel();
     await manager.dispose();
     CacheManager.instance = previous;
   }
@@ -242,7 +251,10 @@ _profile(String root, _StatMode mode, _OwnershipMode ownership) =>
 
 void main() {
   test('indexed cache reopen breakdown and first image', () async {
-    const count = 10000;
+    const count = int.fromEnvironment(
+      'VENERA_CACHE_FILE_COUNT',
+      defaultValue: 10000,
+    );
     final root = Directory.systemTemp.createTempSync('venera-cache-reopen-');
     addTearDown(() => root.delete(recursive: true));
     _seed(root, count);
@@ -258,8 +270,10 @@ void main() {
       'scan_ms=${_medianMs(samples.map((s) => s.scanUs))} '
       'foreground_queue_ms=${_medianMs(samples.map((s) => s.queueUs))} '
       'foreground_lookup_read_ms=${_medianMs(samples.map((s) => s.hitUs))} '
-      'first_bytes_ms=${_medianMs(samples.map((s) => s.firstUs))}',
+      'first_bytes_ms=${_medianMs(samples.map((s) => s.firstUs))} '
+      'sampled_rss_delta_kib=${samples.map((s) => s.peakBytes ~/ 1024).join('/')}',
     );
+    if (const bool.fromEnvironment('VENERA_CACHE_REOPEN_ONLY')) return;
     for (final (mode, ownership) in [
       (_StatMode.asyncLength, _OwnershipMode.indexed),
       (_StatMode.syncLength, _OwnershipMode.indexed),
