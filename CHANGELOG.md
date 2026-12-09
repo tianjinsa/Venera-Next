@@ -4,6 +4,7 @@
 
 ## v1.19.0
 
+- 大型本地收藏修改单条元数据后原位更新当前列表，保留其余条目与滚动位置。[性能对照](doc/agent/performance-audit-20261209-favorite-metadata.md)。
 - 加快大型收藏夹按阅读状态筛选和接收进度更新的速度。[性能对照](doc/agent/performance-audit-20261208-collection-ui.md)。
 - Agent 同源 HTTPS 续轮复用连接，缩短等待首字的时间。[性能对照](doc/agent/performance-audit-20261208-agent-pool.md)。
 - 加快重开已建索引的大图片缓存后首张缓存图的读取。[性能对照](doc/agent/performance-audit-20261208-cache-reopen.md)。

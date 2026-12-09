@@ -454,9 +454,25 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
     );
   });
 
+  ({String folder, FavoriteItem item})? _publishedMetadata;
+
+  /// The committed row for the current synchronous publication, if it is
+  /// a single metadata edit. Deferred batches publish a general change.
+  ({String folder, FavoriteItem item})? get publishedMetadata =>
+      _publishedMetadata;
+
   @override
-  void notifyListeners() =>
+  void notifyListeners() => _publishChange();
+
+  void _publishChange([({String folder, FavoriteItem item})? metadata]) {
+    final previous = _publishedMetadata;
+    _publishedMetadata = metadata;
+    try {
       AppDataOperations.instance.publish(super.notifyListeners);
+    } finally {
+      _publishedMetadata = previous;
+    }
+  }
 
   @override
   void publishBatchedNotification() =>
@@ -1649,14 +1665,18 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
   bool hasNewUpdate(String id, ComicType type) =>
       _updates.contains(id, type.value);
 
-  void _updateInfo(String folder, FavoriteItem comic, [bool notify = true]) {
-    _commitFavoriteTransaction(() => _repository.updateInfo(folder, comic));
-    if (notify) {
-      try {
-        notifyListeners();
-      } catch (error, stack) {
-        _throwCommittedFailure(error, stack);
-      }
+  void _updateInfo(String folder, FavoriteItem comic) {
+    final row = _commitFavoriteTransaction(
+      () => runSqliteTransaction(_db, () {
+        final repository = _repository;
+        repository.updateInfo(folder, comic);
+        return repository.findComic(folder, comic.id, comic.type.value);
+      }),
+    );
+    try {
+      _publishChange(row == null ? null : (folder: folder, item: row));
+    } catch (error, stack) {
+      _throwCommittedFailure(error, stack);
     }
   }
 

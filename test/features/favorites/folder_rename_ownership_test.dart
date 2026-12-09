@@ -36,6 +36,9 @@ import '../../components/sidebar_presentation_test.dart'
 
 class _Manager extends Fake implements LocalFavoritesManager {
   @override
+  ({String folder, FavoriteItem item})? get publishedMetadata => null;
+
+  @override
   FavoriteFolderTree get folderTree => FavoriteFolderTree.flat(folderNames);
   @override
   int connectionGeneration = 1;

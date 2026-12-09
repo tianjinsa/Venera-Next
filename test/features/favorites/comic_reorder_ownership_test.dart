@@ -53,6 +53,9 @@ class _OtherPopGuard extends PopEntry<Object?> {
 
 class _Manager extends Fake implements LocalFavoritesManager {
   @override
+  ({String folder, FavoriteItem item})? get publishedMetadata => null;
+
+  @override
   FavoriteFolderTree get folderTree => FavoriteFolderTree.flat(folderNames);
   @override
   int connectionGeneration = 1;

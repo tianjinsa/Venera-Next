@@ -228,6 +228,39 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
     if (selectedComics.isEmpty) multiSelectMode = false;
   }
 
+  void _onFavoritesChanged() {
+    if (!_canReadObservedFolder) return;
+    final change = _observedManager.publishedMetadata;
+    if (change == null || isLoading || _loadError != null) {
+      updateComics();
+      return;
+    }
+    final item = change.item;
+    if (isAllFolder) {
+      try {
+        final displayFolder = _observedManager.find(item.id, item.type);
+        if (displayFolder.firstOrNull != change.folder) return;
+      } catch (_) {
+        updateComics();
+        return;
+      }
+    } else if (widget.folder != change.folder) {
+      return;
+    }
+    final index = comics.indexWhere(
+      (comic) => comic.id == item.id && comic.type == item.type,
+    );
+    if (index < 0) {
+      updateComics();
+      return;
+    }
+    // Metadata does not affect the persisted order. Keep the mounted grid
+    // and reuse every other row from its current snapshot.
+    final updated = List<FavoriteItem>.of(comics);
+    updated[index] = item.detached();
+    setState(() => _replaceComics(updated));
+  }
+
   void updateComics() {
     if (!_canReadObservedFolder) return;
     final manager = _observedManager;
@@ -328,7 +361,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
       networkFolder = null;
     }
     comics = [];
-    _observedManager.addListener(updateComics);
+    _observedManager.addListener(_onFavoritesChanged);
     _observedHistory = HistoryScope.read(context);
     _observedHistory.addListener(_onHistoryChanged);
   }
@@ -380,7 +413,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
   void dispose() {
     _cancelMetadataUpdates();
     _retireUpdateFlyout();
-    _observedManager.removeListener(updateComics);
+    _observedManager.removeListener(_onFavoritesChanged);
     _observedHistory.removeListener(_onHistoryChanged);
     _shortcutFocus.dispose();
     _searchController.dispose();

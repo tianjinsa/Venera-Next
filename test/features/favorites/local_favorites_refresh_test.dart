@@ -18,6 +18,7 @@ import 'package:venera_next/features/comic_source/comic_source_api.dart'
         configureComicSourceRegistry,
         configureFavoriteDataResolver;
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
+import 'package:venera_next/features/favorites/favorites_constants.dart';
 import 'package:venera_next/features/favorites/favorite_models.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 import 'package:venera_next/features/favorites/favorites_scope.dart';
@@ -1159,6 +1160,104 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('all favorites preserves the first copy of a repeated comic', (
+    tester,
+  ) async {
+    final fixture = await _prepare(tester, 1);
+    await tester.runAsync(
+      () => fixture.manager.addComic('A', _comic('seed-0', 'Other copy')),
+    );
+    final folders = fixture.manager.find('seed-0', const ComicType(17));
+    expect(folders, hasLength(2));
+    await tester.pumpWidget(fixture.host(folder: localAllFolderLabel));
+    await _settle(tester);
+    final grid = find.byType(SliverGridComics);
+    Comic shown() => tester.widget<SliverGridComics>(grid).comics.single;
+    final first = shown();
+
+    Future<void> rename(String folder, String title) =>
+        fixture.manager.updateInfo(
+          folder,
+          _comic('seed-0', title),
+          generation: fixture.manager.connectionGeneration,
+        );
+    await tester.runAsync(() => rename(folders.last, 'Hidden copy updated'));
+    await tester.pump();
+    expect(shown(), same(first));
+    await tester.runAsync(() => rename(folders.first, 'Shown copy updated'));
+    await tester.pump();
+    expect(shown().title, 'Shown copy updated');
+  });
+
+  for (final folder in ['B', localAllFolderLabel]) {
+    testWidgets('metadata keeps the grid snapshot and scroll in $folder', (
+      tester,
+    ) async {
+      final fixture = await _prepare(tester, 505);
+      await tester.pumpWidget(fixture.host(folder: folder));
+      await _settle(tester);
+      final grid = find.byType(SliverGridComics);
+      final state = tester.state(grid);
+      List<Comic> displayed() => tester.widget<SliverGridComics>(grid).comics;
+      final before = displayed();
+      final offset = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      offset.jumpTo(450);
+      await tester.pumpAndSettle();
+
+      Future<void> rename(String title) => fixture.manager.updateInfo(
+        'B',
+        _comic('seed-0', title),
+        generation: fixture.manager.connectionGeneration,
+      );
+      await tester.runAsync(() => rename('Updated'));
+      await tester.pump();
+      expect(tester.state(grid), same(state));
+      expect(offset.offset, 450);
+      final after = displayed();
+      expect(after.map((item) => item.id), before.map((item) => item.id));
+      expect(after.where((item) => item.title == 'Updated'), hasLength(1));
+      final saved = fixture.manager
+          .getFolderComics('B')
+          .singleWhere((item) => item.id == 'seed-0');
+      expect(saved.name, 'Updated');
+      expect(
+        saved.time,
+        (before.singleWhere((item) => item.id == saved.id) as FavoriteItem)
+            .time,
+      );
+      expect([
+        for (var i = 0; i < before.length; i++)
+          if (identical(before[i], after[i])) after[i],
+      ], hasLength(504));
+
+      await tester.runAsync(
+        () => fixture.manager.batchNotifications(() async {
+          await rename('Batched title');
+          await fixture.manager.addComic('B', _comic('new', 'New comic'));
+        }),
+      );
+      await _settle(tester);
+      expect(
+        displayed().where((item) => item.title == 'Batched title'),
+        hasLength(1),
+      );
+      expect(displayed().where((item) => item.id == 'new'), hasLength(1));
+
+      await tester.runAsync(() async {
+        await fixture.manager.addComic('B', _comic('overlap', 'New addition'));
+        await rename('Title during refresh');
+      });
+      await _settle(tester);
+      expect(
+        displayed().where((item) => item.title == 'Title during refresh'),
+        hasLength(1),
+      );
+      expect(displayed().where((item) => item.id == 'overlap'), hasLength(1));
+    });
+  }
 
   testWidgets('completed view updates in place when one reading changes', (
     tester,
