@@ -6,6 +6,7 @@
 
 ## 维护基线与状态
 
+- 分页的远端编码预取只检查当前窗口的有效文件，近邻解码和实际显示保留独立消费者。普通滑动采样只累计坐标，动作执行及目标变更时校验归属；连续按键沿用现有页序与动画。[回归与对照](reader-paging-work-20261209.md)。
 - 2026-12-08 [收藏阅读状态筛选性能优化](performance-audit-20261208-collection-ui.md)。本地收藏按漫画与来源批量读取历史完成状态，保留在途进度、筛选次序与网格选择。实现位于 `lib/features/favorites/local_favorites_page.dart` 与 `lib/features/history/history_repository.dart`，回归见 `local_favorites_refresh_test.dart`、`history_repository_test.dart` 和 `reader_history_progress_test.dart`。
 
 - 2026-12-08 [Agent 生产 HTTPS 连接复用](performance-audit-20261208-agent-pool.md)。A03 的正文流保持逐请求取消，按 API、认证、代理、DNS、TLS 和超时配置复用有界客户端。保留禁用重定向和已送达 POST 的单次派发。实现位于 `lib/features/agent/agent_http_adapter.dart` 与 `lib/network/rhttp_stream_request.dart`，真实回归见 `test/agent/agent_tls_pool_test.dart`。

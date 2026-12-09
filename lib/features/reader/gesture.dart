@@ -297,7 +297,9 @@ class ReaderGestureDetectorState extends State<ReaderGestureDetector>
   void _onMove(PointerMoveEvent event) {
     final request = _sequence;
     if (request == null || !_pointers.contains(event.pointer)) return;
-    if (!_accepts(request)) {
+    // Ordinary PageView motion only records coordinates here. Revalidate at
+    // the action boundary (timer/up), or immediately when the owner notifies.
+    if ((_drag.isNotEmpty || _releaseZoom != null) && !_accepts(request)) {
       _retire();
       return;
     }
@@ -305,6 +307,7 @@ class ReaderGestureDetectorState extends State<ReaderGestureDetector>
       _movement += event.delta;
       _lastPosition = event.position;
     }
+    if (_drag.isEmpty) return;
     for (final listener in List.of(_drag)) {
       if (!_drag.contains(listener)) continue;
       if (!_accepts(request)) {

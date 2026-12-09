@@ -906,7 +906,8 @@ class ReaderState extends State<Reader>
   late final controller = ReaderController(
     pageCount: () => totalPages,
     chapterCount: () => maxChapter,
-    animationEnabled: () => preferences.enablePageAnimation,
+    animationEnabled: () =>
+        scopedPreferences.read(ReaderPreferences.enablePageAnimation),
     viewport: () => imageViewController,
     onChanged: update,
     onPageNavigationChanged: _onPageNavigationChanged,
@@ -1014,8 +1015,9 @@ class ReaderState extends State<Reader>
     if (widget.chapters == null) return false;
     var source = ComicSource.find(type.sourceKey);
     if (source?.chapterCommentsLoader == null) return false;
-    final settings = preferences;
-    return settings.showChapterComments && settings.showChapterCommentsAtEnd;
+    final settings = scopedPreferences;
+    return settings.read(ReaderPreferences.showChapterComments) &&
+        settings.read(ReaderPreferences.showChapterCommentsAtEnd);
   }
 
   @override

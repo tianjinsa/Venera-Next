@@ -68,6 +68,7 @@ class _Fixture {
   final calls = <String>[];
   final pauses = <Object>{};
   var identity = Object();
+  var targetChecks = 0;
   var viewport = _Viewport();
   var menu = false,
       doubleTap = true,
@@ -80,7 +81,10 @@ class _Fixture {
     final original = identity;
     return ReaderGestureRequest(
       identity: original,
-      isCurrent: () => identical(identity, original),
+      isCurrent: () {
+        targetChecks++;
+        return identical(identity, original);
+      },
       viewport: viewport,
       imageSelection: (image) => ReaderImageSelection(
         imageKey: image.address.imageKey,
@@ -173,6 +177,30 @@ class _Fixture {
 }
 
 void main() {
+  testWidgets(
+    'ordinary move samples do not rescan the captured target; stale timer is retired',
+    (tester) async {
+      final f = _Fixture();
+      await f.mount(tester);
+      final gesture = await tester.startGesture(f.center(tester));
+      final atDown = f.targetChecks;
+      expect(atDown, greaterThan(0));
+      for (var i = 0; i < 64; i++) {
+        await gesture.moveBy(const Offset(1, 0));
+      }
+      expect(f.targetChecks, atDown);
+      final old = f.viewport;
+      f.replace(notify: false);
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(f.targetChecks, greaterThan(atDown));
+      await gesture.up();
+      expect(f.pauses, isEmpty);
+      expect(old.calls, isEmpty);
+      expect(f.calls, isEmpty);
+      await f.dispose(tester);
+    },
+  );
+
   testWidgets('accepted menu image read drains after its owner is removed', (
     tester,
   ) async {

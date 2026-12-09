@@ -128,6 +128,7 @@ class GalleryModeState extends State<ReaderGalleryView>
 
   void _refreshPrecache() {
     _lastPrecache = null;
+    _imageDownloads.replaceWindow(const []);
     if (mounted && !_disposed) _schedulePrecache(page);
   }
 
@@ -339,6 +340,7 @@ class GalleryModeState extends State<ReaderGalleryView>
         concurrencyLimit: _imagePrecache.concurrencyLimit,
       );
       _imagePrecache.replace(const [], ImageConfiguration.empty);
+      _imageDownloads.replaceWindow(const []);
       return;
     }
     final identity = (
@@ -404,28 +406,23 @@ class GalleryModeState extends State<ReaderGalleryView>
       candidates: decoded.length,
       concurrencyLimit: _imagePrecache.concurrencyLimit,
     );
-    if (limited) return;
-    for (var distance = 2; distance <= preCacheCount; distance++) {
-      final i = startPage + _precacheDirection * distance;
-      if (i < 1 || i > totalPages || isChapterCommentsPage(i)) {
-        continue;
-      }
-      _downloadPage(i);
-    }
+    _imageDownloads.replaceWindow(
+      limited ? const [] : _encodedWindow(startPage),
+    );
   }
 
-  void _downloadPage(int page) {
-    if (isChapterCommentsPage(page)) return;
-    var (startIndex, endIndex) = getPageImagesRange(page);
-    for (int i = startIndex; i < endIndex; i++) {
-      final key = data.images[i];
-      if (!key.startsWith('file://')) {
-        _imageDownloads.preload(
-          key,
-          data.sourceKey,
-          data.comicId,
-          data.chapterId,
-        );
+  Iterable<ReaderDownloadKey> _encodedWindow(int startPage) sync* {
+    for (var distance = 2; distance <= preCacheCount; distance++) {
+      final target = startPage + _precacheDirection * distance;
+      if (target < 1 || target > totalPages || isChapterCommentsPage(target)) {
+        continue;
+      }
+      final (start, end) = getPageImagesRange(target);
+      for (var i = start; i < end; i++) {
+        final key = data.images[i];
+        if (!key.startsWith('file://')) {
+          yield (key, data.sourceKey, data.comicId, data.chapterId);
+        }
       }
     }
   }

@@ -380,7 +380,7 @@ void main() {
             same(viewport),
           );
           expect(shell.isOpen, open);
-          expect(reader.preferenceSnapshots, lessThanOrEqualTo(15));
+          expect(reader.preferenceSnapshots, lessThanOrEqualTo(6));
           expectWork(6);
         }
         await tester.tap(edgeFinder.first);

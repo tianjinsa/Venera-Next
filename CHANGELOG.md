@@ -4,6 +4,7 @@
 
 ## v1.19.0
 
+- 减少分页阅读中重复的图片缓存读取、连续按键的设置解析和手动滑页的章节校验。[读图与输入对照](doc/agent/reader-paging-work-20261209.md)。
 - 缩短已建索引的万文件图片缓存重开的首图读取等待。[性能对照](doc/agent/performance-audit-20261209-cache-snapshot.md)。
 - 大型本地收藏修改单条元数据后原位更新当前列表，保留其余条目与滚动位置。[性能对照](doc/agent/performance-audit-20261209-favorite-metadata.md)。
 - 加快大型收藏夹按阅读状态筛选和接收进度更新的速度。[性能对照](doc/agent/performance-audit-20261208-collection-ui.md)。

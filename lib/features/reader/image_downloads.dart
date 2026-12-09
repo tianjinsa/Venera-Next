@@ -9,24 +9,42 @@ import 'package:venera_next/network/request_scope.dart';
 
 import 'package:venera_next/foundation/image_work.dart';
 
+typedef ReaderDownloadKey = (String, String?, String, String);
+typedef _CacheProbe = Future<bool> Function(String, String?, String, String);
+
 /// A view owns its subscriptions; the reading session owns their actual finish.
 class ReaderImageDownloads {
   ReaderImageDownloads({
     required ImageWork work,
     Stream<ImageDownloadProgress> Function(String, String?, String, String)?
     loader,
+    Future<bool> Function(String, String?, String, String)? isCached,
   }) : _work = work,
-       _loader = loader ?? ImageDownloader.loadComicImage;
+       _loader = loader ?? ImageDownloader.loadComicImage,
+       _isCached =
+           isCached ??
+           (loader == null ? ImageDownloader.isComicImageCached : null);
 
   final ImageWork _work;
   final Stream<ImageDownloadProgress> Function(String, String?, String, String)
   _loader;
+  final _CacheProbe? _isCached;
+  Set<ReaderDownloadKey> _window = {};
+  final _warmed = <ReaderDownloadKey>{};
   final _pending =
-      <
-        (String, String?, String, String),
-        ({ImageWorkTask task, RequestScope scope})
-      >{};
+      <ReaderDownloadKey, ({ImageWorkTask task, RequestScope scope})>{};
   Future<void>? _disposal;
+
+  /// Retain only successfully warmed entries that are still in the far window.
+  /// A reverse, chapter change or cache-pressure reset makes dropped keys eligible again.
+  void replaceWindow(Iterable<ReaderDownloadKey> keys) {
+    if (_disposal != null) return;
+    _window = keys.toSet();
+    _warmed.retainAll(_window);
+    for (final key in _window) {
+      if (!_warmed.contains(key)) preload(key.$1, key.$2, key.$3, key.$4);
+    }
+  }
 
   void preload(String imageKey, String? sourceKey, String cid, String eid) {
     if (_disposal != null || imageKey.startsWith('file://')) return;
@@ -44,18 +62,34 @@ class ReaderImageDownloads {
   }
 
   Future<void> _download(
-    (String, String?, String, String) key,
+    ReaderDownloadKey key,
     ({ImageWorkTask task, RequestScope scope}) download,
   ) async {
     try {
       download.task.check();
+      final probe = _window.contains(key) ? _isCached : null;
+      if (probe != null) {
+        final hit = await probe(key.$1, key.$2, key.$3, key.$4);
+        download.task.check();
+        if (!_window.contains(key)) return;
+        if (hit) {
+          _warmed.add(key);
+          return;
+        }
+      }
       final stream = _loader(key.$1, key.$2, key.$3, key.$4);
       download.task.check();
-      await readImageStream(
+      final bytes = await readImageStream(
         stream,
         cancelSignal: download.scope.whenCancelled,
         checkStop: download.scope.check,
       );
+      if (bytes != null &&
+          bytes.isNotEmpty &&
+          !download.task.isCancelled &&
+          _window.contains(key)) {
+        _warmed.add(key);
+      }
     } on RequestCancelled {
       // Only this view's subscription is released on cancellation.
     } on ImageWorkTaskCancelled {
@@ -79,6 +113,8 @@ class ReaderImageDownloads {
 
   Future<void> dispose() {
     if (_disposal != null) return _disposal!;
+    _window = {};
+    _warmed.clear();
     final pending = _pending.values.toList();
     final completion = Completer<void>();
     _disposal = completion.future;

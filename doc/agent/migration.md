@@ -866,3 +866,7 @@ Linux Flutter 测试进程，临时探针放在分组循环、Markdown 分块器
 
 - 实际手机宽度 Agent 对话接收 32 个 512 字节包，C++ 与中文两种正文各 16 KiB。C++ 的根布局累计较高，单独重放的 Markdown AST 解析仅约 9 ms，单包测试泵中位数接近。保留现有渲染并提交可复跑探针。[数据、计时边界和 Android 最小复测](performance-audit-20261209-agent-long-fence.md)
 - 合并定向回归通过 385 项，1 项按 Windows 条件跳过。Agent 对照的两个实际组件场景通过，Dart 严格分析、格式、结构导入和架构依赖检查通过。
+
+## 2026-12-09 分页读图与输入开销
+
+分页远窗复用、手指移动采样和按键设置读取随分支保留。[旧版对照、复现条件与 Android 验收](reader-paging-work-20261209.md)。

@@ -48,6 +48,24 @@ void main() {
     expect(sourceCalls, 0);
   });
 
+  test(
+    'encoded look-ahead validates the same file key without a body read',
+    () async {
+      Future<bool> cached([String eid = 'chapter']) =>
+          ImageDownloader.isComicImageCached('image', 'source', 'comic', eid);
+      expect(await cached(), isFalse);
+      await cache.writeCache('image@source@comic@chapter', [1, 2, 3]);
+      expect(await cached(), isTrue);
+      expect(await cached('different'), isFalse);
+      final file = (await cache.findCache('image@source@comic@chapter'))!;
+      await file.writeAsBytes([]);
+      expect(await cached(), isFalse);
+      await cache.writeCache('image@source@comic@chapter', [7]);
+      await (await cache.findCache('image@source@comic@chapter'))!.delete();
+      expect(await cached(), isFalse);
+    },
+  );
+
   test('last release cancels production source resolution scope', () async {
     final started = Completer<RequestScope>();
     final configuration = Completer<Map<String, dynamic>>();

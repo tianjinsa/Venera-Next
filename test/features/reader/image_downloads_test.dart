@@ -16,6 +16,116 @@ void main() {
     return owner;
   }
 
+  ReaderDownloadKey key(int i, [String chapter = 'ch']) =>
+      ('$i', 's', 'c', chapter);
+
+  test('two moving far-window handoffs per turn only probe new keys', () async {
+    var probes = 0, bodyLoads = 0;
+    final owner = ReaderImageDownloads(
+      work: work(),
+      isCached: (_, _, _, _) async {
+        probes++;
+        return true;
+      },
+      loader: (_, _, _, _) {
+        bodyLoads++;
+        return const Stream.empty();
+      },
+    );
+    addTearDown(owner.dispose);
+    for (var page = 0; page < 32; page++) {
+      for (var handoff = 0; handoff < 2; handoff++) {
+        owner.replaceWindow([for (var d = 2; d <= 4; d++) key(page + d)]);
+        await pumpEventQueue(times: 1);
+      }
+    }
+    expect(probes, 34); // 3 initial, then just 1 new far page per turn.
+    expect(bodyLoads, 0);
+    owner.replaceWindow([key(1), key(2), key(3)]); // Reverse to old keys.
+    await pumpEventQueue(times: 1);
+    owner.replaceWindow([key(1, 'other'), key(2, 'other'), key(3, 'other')]);
+    await pumpEventQueue(times: 1);
+    owner.replaceWindow([]);
+    owner.replaceWindow([key(3, 'other')]);
+    await pumpEventQueue(times: 1);
+    expect(probes, 41);
+    expect(bodyLoads, 0);
+  });
+
+  test(
+    'only completed files are retained; missed or incomplete warmups retry',
+    () async {
+      var attempts = 0;
+      final owner = ReaderImageDownloads(
+        work: work(),
+        isCached: (_, _, _, _) async => false,
+        loader: (_, _, _, _) {
+          attempts++;
+          if (attempts == 1) return const Stream.empty();
+          return Stream.value(
+            ImageDownloadProgress(
+              currentBytes: 1,
+              totalBytes: 1,
+              imageBytes: Uint8List(attempts == 2 ? 0 : 1),
+            ),
+          );
+        },
+      );
+      addTearDown(owner.dispose);
+      for (var i = 0; i < 4; i++) {
+        owner.replaceWindow([key(1)]);
+        await pumpEventQueue();
+      }
+      expect(attempts, 3);
+    },
+  );
+
+  test(
+    'retiring a window owner during a disk probe never starts a network load',
+    () async {
+      final pending = Completer<bool>();
+      var bodyLoads = 0;
+      final owner = ReaderImageDownloads(
+        work: work(),
+        isCached: (_, _, _, _) => pending.future,
+        loader: (_, _, _, _) {
+          bodyLoads++;
+          return const Stream.empty();
+        },
+      );
+      owner.replaceWindow([key(1)]);
+      final closing = owner.dispose();
+      pending.complete(false);
+      await closing;
+      expect(bodyLoads, 0);
+    },
+  );
+
+  test(
+    'a departed window does not start an obsolete fetch after a probe',
+    () async {
+      final pending = Completer<bool>();
+      var loads = 0;
+      final owner = ReaderImageDownloads(
+        work: work(),
+        isCached: (_, _, _, _) => pending.future,
+        loader: (_, _, _, _) {
+          loads++;
+          return const Stream.empty();
+        },
+      );
+      addTearDown(owner.dispose);
+      owner.replaceWindow([key(4)]);
+      owner.replaceWindow([]);
+      pending.complete(false);
+      await pumpEventQueue();
+      expect(loads, 0);
+      owner.replaceWindow([key(4)]);
+      await pumpEventQueue();
+      expect(loads, 1);
+    },
+  );
+
   test('deduplicates locally and preserves other shared consumers', () async {
     final requests = SharedImageRequests<ImageDownloadProgress>();
     addTearDown(requests.cancelAll);

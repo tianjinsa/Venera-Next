@@ -386,6 +386,26 @@ abstract class ImageDownloader {
 
   static Future<void Function()> prepareForExit() => _requests.prepareForExit();
 
+  static String _comicImageCacheKey(
+    String imageKey,
+    String? sourceKey,
+    String cid,
+    String eid,
+  ) => "$imageKey@$sourceKey@$cid@$eid";
+
+  /// Encoded look-ahead only needs to know that a valid, non-empty file exists.
+  /// Actual image subscribers still receive the original cached bytes.
+  static Future<bool> isComicImageCached(
+    String imageKey,
+    String? sourceKey,
+    String cid,
+    String eid,
+  ) async =>
+      await CacheManager().findCache(
+        _comicImageCacheKey(imageKey, sourceKey, cid, eid),
+      ) !=
+      null;
+
   /// Load a comic image from the network or cache.
   /// The function will prevent multiple requests for the same image.
   static Stream<ImageDownloadProgress> loadComicImage(
@@ -394,7 +414,7 @@ abstract class ImageDownloader {
     String cid,
     String eid,
   ) {
-    final cacheKey = "$imageKey@$sourceKey@$cid@$eid";
+    final cacheKey = _comicImageCacheKey(imageKey, sourceKey, cid, eid);
     return _requests.open(
       (scope) => _loadComicImage(imageKey, sourceKey, cid, eid, scope: scope),
       key: cacheKey,
@@ -420,7 +440,7 @@ abstract class ImageDownloader {
     RequestScope? scope,
   }) async* {
     scope?.check();
-    final cacheKey = "$imageKey@$sourceKey@$cid@$eid";
+    final cacheKey = _comicImageCacheKey(imageKey, sourceKey, cid, eid);
     final cache = await CacheManager().findCache(cacheKey);
 
     scope?.check();
