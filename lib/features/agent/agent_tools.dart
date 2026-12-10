@@ -334,6 +334,11 @@ class AgentTools {
         final results = <AgentJson>[];
         for (var i = 0; i < pages.length; i++) {
           c.run.check();
+          final input = pages[i];
+          final rawUrl = input is Map ? input['url'] : null;
+          final requestedUrl = rawUrl is String
+              ? agentWebUri(rawUrl)?.toString()
+              : null;
           try {
             final args = _AgentToolArguments._checkedRow(
               name,
@@ -352,6 +357,7 @@ class AgentTools {
             results.add({
               'index': i + 1,
               'status': 'ok',
+              'requested_url': ?requestedUrl,
               ...await webReader.read(
                 url,
                 c.run,
@@ -364,6 +370,7 @@ class AgentTools {
             results.add({
               'index': i + 1,
               'status': 'failed',
+              'requested_url': ?requestedUrl,
               'reason': e.code,
               'message': e.message,
               ...e.details,

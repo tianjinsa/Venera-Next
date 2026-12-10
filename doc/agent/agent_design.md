@@ -129,7 +129,7 @@
 | 源代码 | source_code_read / source_code_grep | 一次读取多个源或片段（带行号，合计≤1000行）；跨源按文本或正则搜索并附上下文 |
 | 源代码 | source_code_edit | 对一个已安装源按顺序做精确替换；任一处不匹配、不唯一或新代码不能以同一 key 解析则不写入；成功后立即生效并自动备份原代码；不创建新源 |
 | 源代码 | source_backups / source_backup_update | 分页查看备份；批量创建、还原（还原前自动备份当前代码）、删除。自动备份与手动备份分别限额（设置页可配，默认每源10/20个）：自动备份超出时删最旧的自动备份，手动备份从不自动删除，达到上限后新建失败（BACKUP_LIMIT）；设置页可查看和清理 |
-| 查找 | search_source / search_all | 单源或多源；页码式返回 page、max_page、next_page，游标式返回 next_cursor；多源逐源返回，失败互不影响 |
+| 查找 | search_source / search_all | 单源整页。多源按 per_source 分段，逐源返回，失败互不影响。使用 next_continuations 先续完各自源页，再按各自页码或游标继续 |
 | 查找 | comic_resolve | query、可选 source_key → 候选和 resolved_by |
 | 查找 | explore_load / category_comics / ranking_comics | 发现页（列表、多分区、混合）、分类（默认筛选按分类页规则）、排行，均分页 |
 | 漫画 | comic_read_cover | covers 数组批量读取1–10张封面，每项 source_key + comic_id 或 cover_url；要求识图模型，逐项回执并在下一次请求附带全部成功图片，旧单张调用兼容 |
@@ -163,6 +163,8 @@
 
 收藏、稍后再看和展示优先复用会话或本地列表元数据，没有资料时自行请求源详情，每次最多并发4个。查询结果记入会话 seen 表；不采用模型在引用对象中附带的 title/cover/tags。已有资料无需重新验证漫画是否在线。添加先检查目标列表，重复项直接跳过；移除只检查本地列表，不依赖源是否可用。单条不存在、源不支持详情或请求失败均逐项返回原因，其余条目继续处理；展示全部失败时保留已有分组。
 
+`search_all` 首次调用仍可指定 `source_keys`、全局 `page` 和逐源 `cursors`。续读保留 `keyword`，把 `next_continuations` 或其中所需的源传入 `continuations`，这时省略上述三个旧选择参数。源页还有条目时，位置包含该页的页码或游标（首页游标省略）、从 0 起算的条目偏移 `offset` 和位置校验值 `page_revision`。读到源页末尾才返回下一源页位置。源重新加载后结果顺序变化会报 `SEARCH_CONTINUATION_EXPIRED`，可去掉偏移与校验值重新读该源页。
+
 源和 ID 已明确时，comic_open_by_id 和 comic_get 直接请求详情，不用 idMatcher 阻挡。comic_resolve 保留名称搜索、ID 格式判别和受支持域名的 URL 解析，来源不明确时返回候选源。写入授权统一遵循控制器的 never、destructive、all 配置，不另设 ID 来源确认。
 
 本地列表、搜索、状态、移除、移动和创建收藏夹不初始化漫画源，只初始化所需的本地管理器。添加或展示先使用已有缓存，只有缺资料时才按需打开其他本地列表或请求源详情；重复添加和已缓存的展示不会打开无关数据库。comic_open_by_id 的 include_status=false 不初始化本地列表。收藏夹可直接创建，同名已存在返回 skipped/ALREADY_EXISTS；添加和移动指定的目标收藏夹不存在仍返回 FOLDER_NOT_FOUND，不隐式创建其他资源。
@@ -182,6 +184,8 @@
 - 首期可能全量读取大收藏夹；后续根据性能证据决定是否增加上游通用分页接口。
 
 ### 5.4 批量写入与撤销
+
+参数校验沿用原有 `error.code`，提供 `field`、`type` 与 `hint`。批次级结构问题在可行时先于写入确认返回。已有逐项回执的工具保留成功、跳过与失败条目。
 
 一批最多50条、主动展示最多30条。空数组、非法类型和超限参数在任何副作用之前拒绝。按身份去重，每个输入都有 added/removed/moved/skipped/failed 结果和原因；summary 提供总数、成功、跳过、失败、missing 和 already_exists 数量，missing 数组完整列出源/ID、已知标题和原因。NOT_PRESENT 表示不在本地目标列表；NOT_FOUND 表示源未返回元数据，不能把网络失败断言为漫画不存在。
 
@@ -287,6 +291,8 @@ Google 需要脚本时使用既有 WebView 插件，导航仅限所选搜索引�
 ### 6.7 网页正文读取
 
 `read_web(pages)` 对已知链接批量读取，不依赖搜索引擎开关。每批1–5项，按输入顺序返回 index/status、最终 URL、标题、抓取时间与 Markdown。单项验证、超时或格式失败不丢弃其他项；全局停止终止剩余读取。
+
+模型请求每项最多携带 4,000 个 UTF-16 代码单元的 Markdown，并按实际发送长度生成下一次偏移。继续读取优先使用 `requested_url`，引用使用最终 `url`。搜索回执保留匹配条目、来源和翻页信息。长摘要和过多标签用预览表示，需要核对时读取网页或漫画详情。会话保留本地原始回执和原生调用配对。
 
 使用独立 Dio + AgentHttpAdapter 沿用应用代理/DNS/TLS，不继承聊天模型密钥、账号 Cookie 或 AppDio 日志。每页总等待25秒、响应上限4 MiB、最多5次 HTTP(S)/立即 HTML meta refresh 跳转（合用计数），拒绝带账号密码的 URL 和非文本文件。支持 UTF-8、GBK/GB2312、Big5 及 Latin-1 文本；HTML 在 compute isolate 按非链接文字、段落结构、标点和语义容器评分，降低菜单/链接区权重，避免短摘要或最长侧栏覆盖正文。清理脚本、广告/推荐/导航/隐藏节点，保留文内注释、警告、引用、论坛多帖和必要静态 noscript 回退（有可见正文时不重复回退内容）。相对链接支持有效 HTTP(S) base；转换标题、列表、定义列表、引用、代码和表格，正文空白归一化不改变代码块空行；图片只保留 alt 描述，不下载。静态提取不承诺完整复现页面布局或运行 JavaScript，验证页面不能冒充正文。
 

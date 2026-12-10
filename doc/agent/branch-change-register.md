@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-10 [Agent 工具续读、参数错误与模型回执](migration.md#agent-工具续读参数错误与模型回执2026-12-10)。A06/A10/A16 保留逐源分页、写入确认、局部批次回执和本地完整记录。模型请求保留原生工具配对，网页能按实际收到的偏移续读。回归见 `agent_more_tools_test.dart`、`agent_controller_test.dart`、`agent_web_reader_test.dart` 和 `agent_tool_projection_test.dart`。
+
 - 2026-12-10 [Agent 长对话出字与滚动对照](performance-audit-20261210-agent-stream.md)。A14 按已布局高度平滑跟随，长代码复用已排版的完整行。手动阅读、回到底部、逐行显现、跨段复制和末包收尾有专门回归。
 
 - 分页的远端编码预取只检查当前窗口的有效文件，近邻解码和实际显示保留独立消费者。普通滑动采样只累计坐标，动作执行及目标变更时校验归属；连续按键沿用现有页序与动画。[回归与对照](reader-paging-work-20261209.md)。
