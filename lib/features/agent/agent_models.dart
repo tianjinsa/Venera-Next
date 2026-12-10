@@ -83,12 +83,27 @@ class AgentException implements Exception {
   final String code;
   final String message;
   const AgentException(this.code, this.message);
-  AgentJson toJson() => {
-    'ok': false,
-    'error': {'code': code, 'message': message},
-  };
+  AgentJson get details => const {};
+  AgentJson get error => {'code': code, 'message': message, ...details};
+  AgentJson toJson() => {'ok': false, 'error': error};
   @override
   String toString() => message;
+}
+
+class AgentArgumentException extends AgentException {
+  final String field;
+  final String type;
+  final String hint;
+
+  AgentArgumentException(
+    this.field,
+    this.type,
+    this.hint, {
+    String code = 'INVALID_ARGUMENT',
+  }) : super(code, '$field：$hint');
+
+  @override
+  AgentJson get details => {'field': field, 'type': type, 'hint': hint};
 }
 
 /// Source requests cannot be aborted, but their late results must be ignored.

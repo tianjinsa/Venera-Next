@@ -395,6 +395,17 @@ void main() {
         4,
         5,
       ]);
+      final rows = result['data']['results'] as List;
+      for (final (index, field, type) in [
+        (1, 'pages[2].url', 'invalid_format'),
+        (2, 'pages[3].start_char', 'type_mismatch'),
+        (3, 'pages[4].unknown', 'unknown_field'),
+      ]) {
+        expect(rows[index]['reason'], 'INVALID_ARGUMENT');
+        expect(rows[index]['field'], field);
+        expect(rows[index]['type'], type);
+        expect(rows[index]['hint'], isNotEmpty);
+      }
       expect(adapter.requests, hasLength(1));
       expect(AgentTools.writeTools, isNot(contains('read_web')));
       expect(jsonEncode(result), isNot(contains('untrusted script')));

@@ -257,13 +257,19 @@ extension _AgentCatalogTools on AgentTools {
     }
     final cursors = Map<String, String>.from(rawCursors);
     final continuation = a['continuations'];
+    if (continuation is Map && continuation.isEmpty) {
+      throw AgentArgumentException(
+        'continuations',
+        'out_of_range',
+        '请至少提供一个需要续读的源；为空时表示已读完',
+      );
+    }
     if (continuation != null &&
-        (continuation is! Map ||
-            continuation.isEmpty ||
-            ['source_keys', 'page', 'cursors'].any(a.containsKey))) {
-      throw const AgentException(
-        'INVALID_ARGUMENT',
-        'continuations 需要非空的逐源续读对象，请使用 next_continuations 并省略 source_keys、page、cursors',
+        ['source_keys', 'page', 'cursors'].any(a.containsKey)) {
+      throw AgentArgumentException(
+        'continuations',
+        'conflicting_fields',
+        '使用续读对象时请省略 source_keys、page、cursors',
       );
     }
     final positions = continuation == null ? null : agentObject(continuation);
@@ -401,11 +407,7 @@ extension _AgentCatalogTools on AgentTools {
               };
             } on AgentException catch (e) {
               if (e.code == 'CANCELLED') rethrow;
-              entries[i] = {
-                ...base,
-                'status': 'failed',
-                'error': {'code': e.code, 'message': e.message},
-              };
+              entries[i] = {...base, 'status': 'failed', 'error': e.error};
             }
           }(),
       ]);
@@ -434,24 +436,34 @@ extension _AgentCatalogTools on AgentTools {
   }
 
   AgentJson _searchPosition(Object? value, String source, bool cursor) {
-    if (value is! Map ||
-        value.keys.any(
-          (key) => !['page', 'cursor', 'offset', 'page_revision'].contains(key),
-        ) ||
-        (cursor ? value.containsKey('page') : value.containsKey('cursor')) ||
-        (value.containsKey('cursor') && value['cursor'] is! String) ||
-        (value.containsKey('page_revision') &&
-            value['page_revision'] is! String) ||
-        (value.containsKey('offset') &&
-            (value['offset'] is! int || (value['offset'] as int) < 0))) {
-      throw AgentException(
-        'INVALID_ARGUMENT',
-        'continuations[$source] 需要本源的${cursor ? ' cursor' : ' page'}及可选非负整数 offset；请使用 next_continuations 原值',
+    final field = 'continuations[$source]';
+    final parameters = _AgentToolArguments._parameters('search_all').first;
+    final spec =
+        (parameters['properties']
+                as Map)['continuations']['additionalProperties']
+            as Map;
+    _AgentToolArguments._checkValue(value, spec, field, name: 'search_all');
+    final position = agentObject(value)
+      ..removeWhere((_, value) => value == null);
+    final incompatible = cursor ? 'page' : 'cursor';
+    if (position.containsKey(incompatible)) {
+      throw AgentArgumentException(
+        '$field.$incompatible',
+        'conflicting_fields',
+        '请使用本源的 next_continuations 原值',
       );
     }
-    final position = agentObject(value);
-    if (!cursor)
-      position['page'] = AgentTools._number(position, 'page', 1, 10000);
+    if (!cursor) {
+      final page = position['page'] as int? ?? 1;
+      if (page > 10000) {
+        throw AgentArgumentException(
+          '$field.page',
+          'out_of_range',
+          '请提供 1 至 10000 的整数',
+        );
+      }
+      position['page'] = page;
+    }
     return position;
   }
 
@@ -868,11 +880,20 @@ extension _AgentCatalogTools on AgentTools {
 
   static List<String> _keys(AgentJson a, String name, int maximum) {
     final keys = a[name];
-    if (keys is! List ||
-        keys.isEmpty ||
-        keys.length > maximum ||
-        keys.any((k) => k is! String || k.trim().isEmpty)) {
-      throw AgentException('INVALID_ARGUMENT', '$name 需要1到$maximum个非空字符串');
+    if (keys is! List) {
+      throw AgentArgumentException(name, 'type_mismatch', '请提供字符串数组');
+    }
+    if (keys.isEmpty || keys.length > maximum) {
+      throw AgentArgumentException(name, 'out_of_range', '请提供 1 至 $maximum 项');
+    }
+    for (final (index, key) in keys.indexed) {
+      final field = '$name[${index + 1}]';
+      if (key is! String) {
+        throw AgentArgumentException(field, 'type_mismatch', '请提供字符串');
+      }
+      if (key.trim().isEmpty) {
+        throw AgentArgumentException(field, 'out_of_range', '请提供非空字符串');
+      }
     }
     return keys.cast<String>();
   }

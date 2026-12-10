@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -362,6 +363,74 @@ void main() {
       await c.resume();
       expect(later.getAll(), isEmpty);
       expect(c.messages.last.text, '已根据现有记录继续。');
+    },
+  );
+
+  test(
+    'argument errors skip confirmation; valid folder deletion still asks',
+    () async {
+      await store.saveSettings(
+        const AgentSettings(models: [model], confirmPolicy: 'destructive'),
+        {},
+      );
+      await favorites.createFolder('指定收藏夹');
+      var calls = 0;
+      final client = ScriptedClient((_, messages, _, _) async {
+        if (calls++ == 0) {
+          return const AgentResponse('', '', [
+            AgentToolCall('missing', 'fav_delete_folder', '{}'),
+            AgentToolCall(
+              'unknown',
+              'fav_delete_folder',
+              '{"names":["指定收藏夹"],"typo":1}',
+            ),
+            AgentToolCall('type', 'fav_delete_folder', '{"names":[42]}'),
+            AgentToolCall('range', 'fav_delete_folder', '{"names":[]}'),
+            AgentToolCall('blank', 'fav_delete_folder', '{"names":[" "]}'),
+            AgentToolCall(
+              'enum',
+              'download_control',
+              '{"action":"stop","comics":["jm:1"]}',
+            ),
+            AgentToolCall('valid', 'fav_delete_folder', '{"names":["指定收藏夹"]}'),
+          ]);
+        }
+        final receipts = {
+          for (final message in messages.where((m) => m['role'] == 'tool'))
+            message['tool_call_id']: jsonDecode(message['content'] as String),
+        };
+        for (final (id, field, type) in [
+          ('missing', 'names', 'missing_field'),
+          ('unknown', 'typo', 'unknown_field'),
+          ('type', 'names[1]', 'type_mismatch'),
+          ('range', 'names', 'out_of_range'),
+          ('blank', 'names[1]', 'out_of_range'),
+          ('enum', 'action', 'invalid_enum'),
+        ]) {
+          final error = receipts[id]['error'];
+          expect(error['code'], 'INVALID_ARGUMENT');
+          expect(error['field'], field);
+          expect(error['type'], type);
+          expect(error['hint'], isNotEmpty);
+        }
+        expect(receipts['valid']['error']['code'], 'USER_DENIED');
+        return const AgentResponse('已结束', '', []);
+      });
+      controller = AgentController(store, client: client, tools: tools);
+      final c = controller!;
+      final prompts = <AgentConfirmation>{};
+      c.addListener(() {
+        final prompt = c.confirmation;
+        if (prompt != null && prompts.add(prompt)) c.answerConfirmation(false);
+      });
+      await c.send('删除指定收藏夹');
+      expect(calls, 2);
+      expect(c.messages.last.text, '已结束');
+      expect(prompts.single.name, 'fav_delete_folder');
+      expect(prompts.single.arguments, {
+        'names': ['指定收藏夹'],
+      });
+      expect(favorites.existsFolder('指定收藏夹'), true);
     },
   );
 

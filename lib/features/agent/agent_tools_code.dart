@@ -116,11 +116,17 @@ extension _AgentCodeTools on AgentTools {
     }
     var budget = 1000;
     final results = <AgentJson>[];
-    for (final raw in reads) {
+    for (final (index, raw) in reads.indexed) {
       c.run.check();
       final item = agentObject(raw);
       final key = item['source_key'] as String;
       try {
+        _AgentToolArguments._checkedRow(
+          'source_code_read',
+          'reads',
+          index,
+          item,
+        );
         final start = AgentTools._number(item, 'start_line', 1, 10000000);
         final count = AgentTools._number(item, 'line_count', 200, 500);
         final source = await _source(key, c);

@@ -496,24 +496,29 @@ class AgentController extends ChangeNotifier {
     final stopwatch = Stopwatch()..start();
     final args = agentObject(call['arguments']);
     final name = call['name'] as String;
-    final allowed = await _confirm(name, args, run);
+    final invalid = AgentTools.writeTools.contains(name)
+        ? tools.preflight(name, args)
+        : null;
+    final allowed = invalid == null && await _confirm(name, args, run);
     run.check();
     if (_hasQueuedInput) {
       _skipForNewInput(message, call);
       return;
     }
-    final result = allowed
-        ? await tools.execute(
-            name,
-            args,
-            AgentToolContext(
-              conversation.id,
-              run,
-              messageId: message.id,
-              supportsVision: model?.supportsVision == true,
-            ),
-          )
-        : const AgentException('USER_DENIED', '用户拒绝了该操作，不要重复请求').toJson();
+    final result =
+        invalid ??
+        (allowed
+            ? await tools.execute(
+                name,
+                args,
+                AgentToolContext(
+                  conversation.id,
+                  run,
+                  messageId: message.id,
+                  supportsVision: model?.supportsVision == true,
+                ),
+              )
+            : const AgentException('USER_DENIED', '用户拒绝了该操作，不要重复请求').toJson());
     run.check();
     call['result'] = result;
     call['state'] = result['ok'] == true ? 'done' : 'failed';

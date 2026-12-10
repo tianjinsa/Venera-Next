@@ -99,7 +99,7 @@ extension _AgentLibraryTools on AgentTools {
 
   Future<AgentJson> _createFolder(String raw, AgentToolContext c) async {
     final folder = raw.trim();
-    _validateFolderName(folder);
+    AgentTools._validateFolderName(folder, 'name');
     if (favorites.existsFolder(folder)) {
       return {'name': folder, 'status': 'skipped', 'reason': 'ALREADY_EXISTS'};
     }
@@ -149,7 +149,7 @@ extension _AgentLibraryTools on AgentTools {
     }
     final results = <AgentJson>[];
     var settingsChanged = false;
-    for (final raw in renames) {
+    for (final (index, raw) in renames.indexed) {
       c.run.check();
       final item = agentObject(raw);
       final row = <String, dynamic>{
@@ -158,9 +158,15 @@ extension _AgentLibraryTools on AgentTools {
       };
       results.add(row);
       try {
+        _AgentToolArguments._checkedRow(
+          'fav_rename_folder',
+          'renames',
+          index,
+          item,
+        );
         final from = _folder(item, 'folder');
         final to = AgentTools._text(item, 'new_name').trim();
-        _validateFolderName(to);
+        AgentTools._validateFolderName(to, 'renames[${index + 1}].new_name');
         if (from == to) {
           row.addAll({'status': 'skipped', 'reason': 'SAME_NAME'});
           continue;
@@ -184,6 +190,7 @@ extension _AgentLibraryTools on AgentTools {
           'status': 'failed',
           'reason': e.code,
           'message': e.message,
+          ...e.details,
         });
       }
     }
@@ -368,7 +375,7 @@ extension _AgentLibraryTools on AgentTools {
 
   Future<AgentJson> _localChapters(AgentJson a, AgentToolContext c) async {
     await c.run.wait(app.initLocal());
-    final ref = _canonicalRef(AgentTools._ref(a), c);
+    final ref = _canonicalRef(AgentTools._ref(a, 'comic'), c);
     final comic =
         app.findLocal(ref.$2, AgentTools._type(ref.$1)) ??
         (throw const AgentException('NOT_PRESENT', '该漫画没有下载到本地'));
@@ -389,16 +396,17 @@ extension _AgentLibraryTools on AgentTools {
 
   /// Chapter ids requested for one comic of local_delete, or null to delete
   /// the whole comic.
-  static List<String>? _chapterArgs(Object? item) {
+  static List<String>? _chapterArgs(Object? item, {String field = 'chapters'}) {
     final chapters = item is Map ? item['chapters'] : null;
     if (chapters == null) return null;
     if (chapters is! List ||
         chapters.isEmpty ||
         chapters.length > 500 ||
         chapters.any((e) => e is! String || e.trim().isEmpty)) {
-      throw const AgentException(
-        'INVALID_ARGUMENT',
-        'chapters 需要1到500个章节 ID 或章节名',
+      throw AgentArgumentException(
+        field,
+        'invalid_format',
+        '请提供 1 至 500 个非空章节 ID 或章节名',
       );
     }
     return chapters.cast<String>();
@@ -477,31 +485,27 @@ extension _AgentLibraryTools on AgentTools {
     };
   }
 
-  Future<AgentJson> _downloadStart(AgentJson a, AgentToolContext c) async {
+  static List<(String, String, List<String>?, int?)> _downloadRequests(
+    AgentJson a,
+  ) {
     final raw = a['comics'];
     if (raw is! List || raw.isEmpty || raw.length > 20) {
       throw const AgentException('BATCH_TOO_LARGE', 'comics 需要1到20项');
     }
     final requests = <(String, String, List<String>?, int?)>[];
-    for (final item in raw) {
+    for (final (index, item) in raw.indexed) {
       if (item is! Map) {
         throw const AgentException('INVALID_ARGUMENT', 'comics 每项需要对象');
       }
       final value = agentObject(item);
       final chapters = value['chapters'];
       final latest = value['latest'];
-      if (latest != null &&
-          (latest is! int || latest < 1 || latest > 500 || chapters != null)) {
-        throw const AgentException(
-          'INVALID_ARGUMENT',
-          'latest 需要1到500的整数，且不能与 chapters 同用',
+      if (latest != null && chapters != null) {
+        throw AgentArgumentException(
+          'comics[${index + 1}].latest',
+          'conflicting_fields',
+          '请在 latest 和 chapters 中只保留一项',
         );
-      }
-      if (chapters != null &&
-          (chapters is! List ||
-              chapters.isEmpty ||
-              chapters.any((id) => id is! String))) {
-        throw const AgentException('INVALID_ARGUMENT', 'chapters 需要章节 ID 数组');
       }
       requests.add((
         AgentTools._text(value, 'source_key'),
@@ -510,6 +514,11 @@ extension _AgentLibraryTools on AgentTools {
         latest as int?,
       ));
     }
+    return requests;
+  }
+
+  Future<AgentJson> _downloadStart(AgentJson a, AgentToolContext c) async {
+    final requests = _downloadRequests(a);
     await c.run.wait(app.initLocal());
     final results = <AgentJson>[];
     final seen = <String>{};

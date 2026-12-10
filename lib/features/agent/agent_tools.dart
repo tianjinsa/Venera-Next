@@ -19,8 +19,10 @@ import 'agent_images.dart';
 import 'agent_store.dart';
 import 'agent_web_search.dart';
 import 'agent_web_reader.dart';
+import 'agent_web_links.dart';
 
 part 'agent_tool_schemas.dart';
+part 'agent_tool_arguments.dart';
 part 'agent_tools_cover.dart';
 part 'agent_tools_catalog.dart';
 part 'agent_tools_code.dart';
@@ -131,21 +133,29 @@ class AgentTools {
 
   static String _text(AgentJson args, String key, {String? fallback}) {
     final value = args[key] ?? fallback;
-    if (value is! String || value.trim().isEmpty || value.length > 4096) {
-      throw AgentException('INVALID_ARGUMENT', '$key 需要非空文本，最长4096字');
+    if (value is! String) {
+      throw args.containsKey(key)
+          ? AgentArgumentException(key, 'type_mismatch', '请提供字符串')
+          : AgentArgumentException(key, 'missing_field', '请补充此必填字段');
+    }
+    if (value.trim().isEmpty || value.length > 4096) {
+      throw AgentArgumentException(key, 'out_of_range', '请提供非空文本，最长 4096 字');
     }
     return value;
   }
 
   static int _number(AgentJson args, String key, int fallback, int maximum) {
     final value = args[key] ?? fallback;
-    if (value is! int || value < 1 || value > maximum) {
-      throw AgentException('INVALID_ARGUMENT', '$key 应为1到$maximum的整数');
+    if (value is! int) {
+      throw AgentArgumentException(key, 'type_mismatch', '请提供整数');
+    }
+    if (value < 1 || value > maximum) {
+      throw AgentArgumentException(key, 'out_of_range', '请提供 1 至 $maximum 的整数');
     }
     return value;
   }
 
-  static (String, String) _ref(Object? item) {
+  static (String, String) _ref(Object? item, String field) {
     String? source;
     String? id;
     if (item is String) {
@@ -164,9 +174,10 @@ class AgentTools {
         id.trim().isEmpty ||
         source.length > 128 ||
         id.length > 4096) {
-      throw const AgentException(
-        'INVALID_ARGUMENT',
-        '漫画引用需要 source_key 和 comic_id',
+      throw AgentArgumentException(
+        field,
+        'invalid_format',
+        '请提供 source_key:comic_id 或包含两个非空字段的对象（源最长 128 字，ID 最长 4096 字）',
       );
     }
     return (source, id);
@@ -180,7 +191,9 @@ class AgentTools {
     if (list.length > maximum) {
       throw AgentException('BATCH_TOO_LARGE', '一次最多处理$maximum本，请分批');
     }
-    return list.map(_ref).toList();
+    return [
+      for (final (i, item) in list.indexed) _ref(item, 'comics[${i + 1}]'),
+    ];
   }
 
   static AgentJson _identity((String, String) ref) => {
@@ -235,6 +248,16 @@ class AgentTools {
           time: time,
         );
 
+  /// Pure preflight. Stateful checks belong to execution after confirmation.
+  AgentJson? preflight(String name, AgentJson args) {
+    try {
+      _AgentToolArguments._checkedArguments(name, args);
+      return null;
+    } on AgentException catch (e) {
+      return e.toJson();
+    }
+  }
+
   Future<AgentJson> execute(
     String name,
     AgentJson args,
@@ -242,38 +265,7 @@ class AgentTools {
   ) async {
     try {
       context.run.check();
-      bool matches(AgentJson spec) {
-        final function = spec['function'] as Map;
-        if (function['name'] != name) return false;
-        final params = function['parameters'] as Map;
-        final properties = params['properties'] as Map;
-        return args.keys.every(properties.containsKey) &&
-            (params['required'] as List).every(args.containsKey);
-      }
-
-      // Names used by earlier versions, kept for saved conversations.
-      if (name.startsWith('net_fav_') &&
-          args.containsKey('folder') &&
-          !args.containsKey('folder_id')) {
-        args = {...args, 'folder_id': args['folder']}..remove('folder');
-      }
-      if (name == 'open_page' && args['page'] == 'read_later') {
-        args = {...args, 'page': 'later'};
-      }
-      final known = [
-        ..._agentToolSchemas,
-        ..._legacySchemas,
-      ].where((s) => s['function']['name'] == name);
-      if (known.isEmpty) {
-        throw const AgentException('UNKNOWN_TOOL', '工具不在应用允许的清单中');
-      }
-      if (!known.any(matches)) {
-        throw const AgentException('INVALID_ARGUMENT', '工具参数缺失或包含未知字段');
-      }
-      // Validate all array references before entering any write path.
-      if (args.containsKey('comics') && name != 'download_start') {
-        _refs(args, maximum: name == 'showcase_comics' ? 30 : 50);
-      }
+      args = _AgentToolArguments._checkedArguments(name, args);
       final needsStatus =
           ['comic_open_by_id', 'comic_get'].contains(name) &&
               args['include_status'] != false ||
@@ -343,31 +335,27 @@ class AgentTools {
         for (var i = 0; i < pages.length; i++) {
           c.run.check();
           try {
-            final page = pages[i];
-            if (page is! Map ||
-                page.keys.any(
-                  (key) => !['url', 'start_char', 'max_chars'].contains(key),
-                )) {
-              throw const AgentException(
-                'INVALID_ARGUMENT',
-                '网页项需要 url，可附 start_char、max_chars',
-              );
-            }
-            final args = agentObject(page);
-            final start = args['start_char'] ?? 0;
-            if (start is! int || start < 0) {
-              throw const AgentException(
-                'INVALID_ARGUMENT',
-                'start_char 需要非负整数',
+            final args = _AgentToolArguments._checkedRow(
+              name,
+              'pages',
+              i,
+              pages[i],
+            );
+            final url = _text(args, 'url');
+            if (agentWebUri(url) == null) {
+              throw AgentArgumentException(
+                'pages[${i + 1}].url',
+                'invalid_format',
+                '请提供有效的 HTTP(S) 网页链接',
               );
             }
             results.add({
               'index': i + 1,
               'status': 'ok',
               ...await webReader.read(
-                _text(args, 'url'),
+                url,
                 c.run,
-                startChar: start,
+                startChar: args['start_char'] as int? ?? 0,
                 maxChars: _number(args, 'max_chars', 12000, 30000),
               ),
             });
@@ -378,6 +366,7 @@ class AgentTools {
               'status': 'failed',
               'reason': e.code,
               'message': e.message,
+              ...e.details,
             });
           }
         }
@@ -905,19 +894,23 @@ class AgentTools {
     };
   }
 
-  void _validateFolderName(String folder) {
+  static void _validateFolderName(String folder, String field) {
     if (folder.trim().isEmpty ||
         folder.length > 64 ||
         folder.contains('"') ||
         folder.codeUnits.any((v) => v < 32 || v == 127) ||
         ['folder_order', 'folder_sync'].contains(folder)) {
-      throw const AgentException('INVALID_ARGUMENT', '收藏夹名称无效');
+      throw AgentArgumentException(
+        field,
+        'invalid_format',
+        '请使用 1 至 64 字、无双引号和控制字符、且非保留字的收藏夹名称',
+      );
     }
   }
 
   String _folder(AgentJson a, String key) {
     final folder = _text(a, key);
-    _validateFolderName(folder);
+    _validateFolderName(folder, key);
     if (!favorites.existsFolder(folder)) {
       throw AgentException('FOLDER_NOT_FOUND', '收藏夹 $folder 不存在');
     }

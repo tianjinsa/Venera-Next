@@ -557,7 +557,7 @@ final _agentToolSchemas = <AgentJson>[
   ),
   _schema(
     'fav_delete_folder',
-    '批量删除本地收藏夹及其中的收藏；只在用户明确要求时使用。可撤销，撤销会重建收藏夹并恢复收藏',
+    '批量删除指定的本地叶子收藏夹及其中的收藏；只在用户明确要求时使用，遵守应用的写入确认策略。有子目录的收藏夹会被拒绝。撤销可重建收藏夹并恢复收藏',
     {
       'names': {
         'type': 'array',
@@ -580,6 +580,7 @@ final _agentToolSchemas = <AgentJson>[
           'type': 'object',
           'properties': {'folder': _stringArg, 'new_name': _stringArg},
           'required': ['folder', 'new_name'],
+          'additionalProperties': false,
         },
       },
     },

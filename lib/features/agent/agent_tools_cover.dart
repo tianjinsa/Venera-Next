@@ -26,16 +26,13 @@ extension _AgentCoverTools on AgentTools {
       c.run.check();
       final item = covers[index];
       try {
-        if (item is! Map ||
-            item.keys.any(
-              (key) => !['source_key', 'comic_id', 'cover_url'].contains(key),
-            )) {
-          throw const AgentException(
-            'INVALID_ARGUMENT',
-            '封面项需要 source_key + comic_id 或 cover_url',
-          );
-        }
-        final data = await _readOneCover(agentObject(item), c);
+        final args = _AgentToolArguments._checkedRow(
+          'comic_read_cover',
+          'covers',
+          index,
+          item,
+        );
+        final data = await _readOneCover(args, c);
         results.add({'index': index + 1, 'status': 'ok', ...data});
       } on AgentException catch (e) {
         if (e.code == 'CANCELLED') rethrow;
@@ -44,6 +41,7 @@ extension _AgentCoverTools on AgentTools {
           'status': 'failed',
           'reason': e.code,
           'message': e.message,
+          ...e.details,
         });
       } catch (_) {
         results.add({
@@ -73,9 +71,10 @@ extension _AgentCoverTools on AgentTools {
         ? AgentTools._text(args, 'comic_id')
         : null;
     if (comicId != null && sourceKey == null) {
-      throw const AgentException(
-        'INVALID_ARGUMENT',
-        'comic_id 需要同时提供 source_key',
+      throw AgentArgumentException(
+        'source_key',
+        'missing_field',
+        '使用 comic_id 时请同时提供 source_key',
       );
     }
     AgentComic? comic;
@@ -84,8 +83,9 @@ extension _AgentCoverTools on AgentTools {
       url = AgentTools._text(args, 'cover_url');
     } else {
       if (sourceKey == null || comicId == null) {
-        throw const AgentException(
-          'INVALID_ARGUMENT',
+        throw AgentArgumentException(
+          'source_key / comic_id / cover_url',
+          'missing_field',
           '请提供 source_key + comic_id 或 cover_url',
         );
       }
@@ -103,7 +103,11 @@ extension _AgentCoverTools on AgentTools {
             !['http', 'https'].contains(uri.scheme) ||
             uri.host.isEmpty ||
             uri.userInfo.isNotEmpty)) {
-      throw const AgentException('INVALID_ARGUMENT', '封面地址需要有效的 HTTP(S) 图片地址');
+      throw AgentArgumentException(
+        'cover_url',
+        'invalid_format',
+        '请提供有效的 HTTP(S) 图片地址',
+      );
     }
     if (sourceKey != null) await _source(sourceKey, c);
     try {
