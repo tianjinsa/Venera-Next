@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_message_view.dart';
@@ -217,6 +218,86 @@ void main() {
     expect(find.byType(AdaptiveTextSelectionToolbar), findsNothing);
     expect(tester.takeException(), isNull);
   }, variant: _phones);
+
+  testWidgets(
+    'long code keeps one horizontal viewport and copies line breaks',
+    (tester) async {
+      String? copiedText;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedText = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final code = List.generate(
+        24,
+        (i) => i > 0 && i % 5 == 0
+            ? ''
+            : '  line ${i.toString().padLeft(2, '0')}: ${'x' * 85}',
+      ).join('\n');
+      final source = '```text\n$code\n```';
+      final vertical = await _pumpMessage(tester, source);
+      final style = tester
+          .widget<MarkdownBody>(find.byType(MarkdownBody))
+          .styleSheet;
+      final horizontal = find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.right,
+      );
+      expect(horizontal, findsOneWidget);
+      final horizontalPosition = tester
+          .state<ScrollableState>(horizontal)
+          .position;
+      final height = tester.getSize(horizontal).height;
+      final width = horizontalPosition.maxScrollExtent;
+      await tester.dragFrom(
+        _glyphCenter(tester, '  line 00'),
+        const Offset(-140, 0),
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pumpAndSettle();
+      expect(horizontalPosition.pixels, greaterThan(60));
+      expect(vertical.offset, 0);
+      horizontalPosition.jumpTo(0);
+      await tester.pumpAndSettle();
+
+      await tester.longPressAt(_glyphCenter(tester, '  line 00'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AdaptiveTextSelectionToolbar), findsOneWidget);
+      final selection = tester.state<SelectableRegionState>(
+        find.byType(SelectableRegion),
+      );
+      selection.selectAll(SelectionChangedCause.toolbar);
+      await tester.pumpAndSettle();
+      selection.contextMenuButtonItems
+          .singleWhere((button) => button.type == ContextMenuButtonType.copy)
+          .onPressed!();
+      await tester.pumpAndSettle();
+      expect(copiedText, code);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(20),
+              child: MarkdownBody(data: source, styleSheet: style),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(horizontal).height, closeTo(height, 1));
+      expect(
+        tester.state<ScrollableState>(horizontal).position.maxScrollExtent,
+        closeTo(width, 1),
+      );
+    },
+    variant: _phones,
+  );
 
   for (final streaming in [false, true]) {
     testWidgets(

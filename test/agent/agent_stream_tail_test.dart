@@ -206,44 +206,60 @@ void main() {
     },
   );
 
-  testWidgets(
-    'an open code fence streams in place and remounting does not replay it',
-    (tester) async {
-      final part = <String, dynamic>{
-        'type': 'text',
-        'text': '示例\n\n```dart\nx=1',
-      };
-      final msg = AgentMessage(
-        id: 'code',
-        conversationId: 'c',
-        role: 'assistant',
-        createdAt: 1,
-        parts: [part],
-        state: 'running',
-      );
-      await tester.pumpWidget(_reply(msg));
-      await tester.pumpAndSettle();
-      final before = await _ink(tester, 'x=1');
-      part['text'] += '1';
-      await tester.pumpWidget(_reply(msg));
-      final early = await _ink(tester, 'x=11');
-      expect(early.take(3), before);
-      await tester.pumpAndSettle();
-      final settled = await _ink(tester, 'x=11');
-      expect(early.last, greaterThan(settled.last + 25));
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpWidget(_reply(msg));
-      expect(await _ink(tester, 'x=11'), settled);
-      part['text'] += '\n```';
-      await tester.pumpWidget(_reply(msg));
-      expect(await _ink(tester, 'x=11'), settled);
-      msg.state = 'done';
-      await tester.pumpWidget(_reply(msg));
-      expect(await _ink(tester, 'x=11'), settled);
-      await tester.pumpAndSettle();
-      expect(find.byType(AgentStreamTail), findsNothing);
-    },
-  );
+  for (final prefix in ['', '${'a' * 79}\n' * 10]) {
+    testWidgets(
+      'an open code fence streams in place without replay, prefix=${prefix.length}',
+      (tester) async {
+        final part = <String, dynamic>{
+          'type': 'text',
+          'text': '示例\n\n```dart\n${prefix}x=1',
+        };
+        final msg = AgentMessage(
+          id: 'code',
+          conversationId: 'c',
+          role: 'assistant',
+          createdAt: 1,
+          parts: [part],
+          state: 'running',
+        );
+        await tester.pumpWidget(_reply(msg));
+        await tester.pumpAndSettle();
+        final completeCode = find.byWidgetPredicate(
+          (widget) =>
+              widget is RichText &&
+              widget.text.toPlainText() == prefix.trimRight(),
+        );
+        final laidOut = prefix.isEmpty
+            ? null
+            : tester.renderObject<RenderParagraph>(completeCode);
+        final before = await _ink(tester, 'x=1');
+        part['text'] += '1';
+        await tester.pumpWidget(_reply(msg));
+        final early = await _ink(tester, 'x=11');
+        if (laidOut != null) {
+          expect(
+            tester.renderObject<RenderParagraph>(completeCode),
+            same(laidOut),
+          );
+        }
+        expect(early.take(3), before);
+        await tester.pumpAndSettle();
+        final settled = await _ink(tester, 'x=11');
+        expect(early.last, greaterThan(settled.last + 25));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(_reply(msg));
+        expect(await _ink(tester, 'x=11'), settled);
+        part['text'] += '\n```';
+        await tester.pumpWidget(_reply(msg));
+        expect(await _ink(tester, 'x=11'), settled);
+        msg.state = 'done';
+        await tester.pumpWidget(_reply(msg));
+        expect(await _ink(tester, 'x=11'), settled);
+        await tester.pumpAndSettle();
+        expect(find.byType(AgentStreamTail), findsNothing);
+      },
+    );
+  }
 
   testWidgets('soft wrap continues the writing front on the next visual line', (
     tester,

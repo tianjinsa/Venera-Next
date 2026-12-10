@@ -596,6 +596,7 @@
     "features/agent/agent_app_bridge.dart",
     "features/agent/agent_attachment_view.dart",
     "features/agent/agent_backup_settings.dart",
+    "features/agent/agent_code_block.dart",
     "features/agent/agent_controller.dart",
     "features/agent/agent_dialog.dart",
     "features/agent/agent_disclosure.dart",

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:venera_next/routing/app_links.dart';
 import 'agent_attachment_view.dart';
 import 'agent_action_button.dart';
+import 'agent_code_block.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'agent_disclosure.dart';
 import 'agent_image_view.dart';
@@ -822,30 +823,32 @@ class _MarkdownChunkState extends State<_MarkdownChunk> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // Returning the same widget lets an unchanged chunk skip its subtree.
-    return _body ??= MarkdownBody(
+    if (_body case final body?) return body;
+    final baseStyleSheet = MarkdownStyleSheet.fromTheme(theme);
+    final styleSheet = baseStyleSheet.copyWith(
+      p: theme.textTheme.bodyMedium?.copyWith(fontSize: 16, height: 1.7),
+      blockSpacing: 14,
+      code: baseStyleSheet.code!.copyWith(
+        fontSize: 13,
+        backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      ),
+      tableColumnWidth: const IntrinsicColumnWidth(),
+      tableCellsPadding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 8,
+      ),
+      tableBorder: TableBorder.all(
+        color: theme.colorScheme.outlineVariant.withValues(alpha: .65),
+        width: .6,
+      ),
+    );
+    return _body = MarkdownBody(
       data: widget.text,
       selectable: false,
       imageBuilder: (_, _, _) => const Text('[图片已省略]'),
       onTapLink: (_, href, _) => widget.onLink(href),
-      styleSheet: MarkdownStyleSheet.fromTheme(theme).copyWith(
-        p: theme.textTheme.bodyMedium?.copyWith(fontSize: 16, height: 1.7),
-        blockSpacing: 14,
-        code: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 13,
-          backgroundColor: theme.colorScheme.surfaceContainerHighest,
-        ),
-        tableColumnWidth: const IntrinsicColumnWidth(),
-        tableCellsPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
-        tableBorder: TableBorder.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: .65),
-          width: .6,
-        ),
-      ),
+      styleSheet: styleSheet,
+      builders: {'pre': AgentCodeBlockBuilder(styleSheet)},
     );
   }
 }

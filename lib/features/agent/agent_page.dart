@@ -111,7 +111,6 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         return;
       }
       controller.addListener(_onUpdate);
-      controller.streamRevision.addListener(_scheduleFollow);
       setState(() {
         _controller = controller;
         _loadError = null;
@@ -158,44 +157,41 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _userScrolling = false;
     final position = _scroll.position;
     if (position.extentAfter <= 0) return;
-    if (MobileUi.enabledOf(context)) {
-      _moveToLatest(position);
+    final mobile = MobileUi.enabledOf(context);
+    if (mobile && !_smoothFollow) {
+      position.jumpTo(position.maxScrollExtent);
       return;
     }
     position
         .animateTo(
           position.maxScrollExtent,
           duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
+          curve: mobile ? Curves.easeInOut : Curves.easeOut,
         )
         // A lazy list may grow its extent while animating; settle at the end.
         .whenComplete(_scheduleFollow);
   }
 
   void _scheduleFollow() {
-    if (!_followOutput ||
-        _userScrolling ||
-        _scrollPointers.isNotEmpty ||
-        _followScheduled) {
-      return;
-    }
+    if (!_canFollow || _followScheduled) return;
     _followScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _followScheduled = false;
-      // A queued frame must not reclaim the scroll position after a drag starts.
-      if (!mounted ||
-          !_followOutput ||
-          _userScrolling ||
-          _scrollPointers.isNotEmpty ||
-          !_scroll.hasClients) {
-        return;
-      }
-      final position = _scroll.position;
-      if (!position.isScrollingNotifier.value && position.extentAfter > 0) {
-        _moveToLatest(position);
-      }
+      _followIfIdle();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  bool get _canFollow =>
+      mounted && _followOutput && !_userScrolling && _scrollPointers.isEmpty;
+
+  void _followIfIdle() {
+    // A queued frame must not reclaim the scroll position after a drag starts.
+    if (!_canFollow || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.isScrollingNotifier.value && position.extentAfter > 0) {
+      _moveToLatest(position);
+    }
   }
 
   void _moveToLatest(ScrollPosition position) {
@@ -246,7 +242,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   bool _onMessageMetrics(ScrollMetricsNotification notification) {
     if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
       _trackBottom(notification.metrics);
-      _scheduleFollow();
+      // ScrollPosition delivers metrics after layout. Start here so the next
+      // tick can already move; packets that leave geometry unchanged do no work.
+      _followIfIdle();
     }
     return false;
   }
@@ -297,7 +295,6 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     if (widget.controller == null) AgentSession.setPageVisible(context, false);
     if (_controller != null) widget.modelHeaderBridge?.unbind(_controller!);
     _controller?.removeListener(_onUpdate);
-    _controller?.streamRevision.removeListener(_scheduleFollow);
     if (widget.controller != null) _controller?.dispose();
     _draft.dispose();
     _historySearch.dispose();
@@ -1588,21 +1585,46 @@ class _FollowLatest extends ScrollActivity {
   final ScrollPositionWithSingleContext position;
   final bool Function() motionEnabled;
   late final Ticker _ticker;
-  Duration _last = Duration.zero;
+  Duration _last = WidgetsBinding.instance.currentSystemFrameTimeStamp;
+  late double _lastEnd = position.maxScrollExtent;
+  double _speed = 0;
+  double _growthRate = 0;
+  static const _maxSpeed = 3600.0;
+  static const _acceleration = 16000.0;
+  static const _deceleration = 24000.0;
 
-  void _tick(Duration elapsed) {
-    final seconds = (elapsed - _last).inMicroseconds / 1e6;
-    _last = elapsed;
-    final remaining = position.extentAfter;
-    if (remaining < 0.75 || !motionEnabled()) {
-      position.setPixels(position.maxScrollExtent);
+  void _tick(Duration _) {
+    final now = WidgetsBinding.instance.currentSystemFrameTimeStamp;
+    final seconds = (now - _last).inMicroseconds / 1e6;
+    _last = now;
+    final end = position.maxScrollExtent;
+    final remaining = end - position.pixels;
+    if (remaining <= .5 || !motionEnabled()) {
+      position.setPixels(end);
       position.goIdle();
     } else if (seconds > 0) {
-      // A 38 ms time constant is frame-rate independent. New targets grow
-      // the step without restarting an easing curve for every packet.
-      position.setPixels(
-        position.pixels + remaining * (1 - math.exp(-seconds / .038)),
+      // Estimate how fast revealed rows are extending the laid-out list.
+      // The estimate fades between deliveries, and can only help close a
+      // visible gap. A packet waiting for layout cannot move the viewport.
+      final rate = ((end - _lastEnd) / seconds).clamp(0.0, _maxSpeed);
+      _growthRate += (rate - _growthRate) * (1 - math.exp(-seconds / .09));
+      _lastEnd = end;
+      final feedback = remaining * (18 + 12 * remaining / (remaining + 72));
+      final feedForward = math.min(_growthRate * .5, remaining * 8);
+      final brakingSpeed = math.sqrt(2 * _deceleration * remaining);
+      final target = math.min(
+        feedback + feedForward,
+        math.min(brakingSpeed, _maxSpeed),
       );
+      // Limit velocity changes and the distance of a single tick after a hitch.
+      final dt = math.min(seconds, .024);
+      final next = target.clamp(
+        _speed - _deceleration * dt,
+        _speed + _acceleration * dt,
+      );
+      final step = math.min(remaining, (_speed + next) * .5 * dt);
+      _speed = next;
+      position.setPixels(position.pixels + step);
     }
   }
 
@@ -1611,6 +1633,7 @@ class _FollowLatest extends ScrollActivity {
   @override
   bool get isScrolling => true;
   @override
+  // A finger can take over at any time without inheriting automatic momentum.
   double get velocity => 0;
   @override
   void dispose() {
