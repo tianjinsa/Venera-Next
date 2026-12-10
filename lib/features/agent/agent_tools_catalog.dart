@@ -256,12 +256,23 @@ extension _AgentCatalogTools on AgentTools {
       throw const AgentException('INVALID_ARGUMENT', 'cursors 需要源到游标字符串的映射');
     }
     final cursors = Map<String, String>.from(rawCursors);
+    final continuation = a['continuations'];
+    if (continuation != null &&
+        (continuation is! Map ||
+            continuation.isEmpty ||
+            ['source_keys', 'page', 'cursors'].any(a.containsKey))) {
+      throw const AgentException(
+        'INVALID_ARGUMENT',
+        'continuations 需要非空的逐源续读对象，请使用 next_continuations 并省略 source_keys、page、cursors',
+      );
+    }
+    final positions = continuation == null ? null : agentObject(continuation);
     await c.run.wait(initializeSources());
     final installed = sources();
     final results = <AgentJson>[];
     final selected = <ComicSource>[];
-    if (a.containsKey('source_keys')) {
-      final keys = a['source_keys'];
+    if (positions != null || a.containsKey('source_keys')) {
+      final keys = positions?.keys.toList() ?? a['source_keys'];
       if (keys is! List || keys.isEmpty || keys.any((k) => k is! String)) {
         throw const AgentException('INVALID_ARGUMENT', 'source_keys 需要字符串数组');
       }
@@ -280,7 +291,7 @@ extension _AgentCatalogTools on AgentTools {
     } else {
       final configured = app.setting('searchSources');
       if (configured is List) {
-        for (final key in configured) {
+        for (final key in configured.toSet()) {
           final source = installed.where((s) => s.key == key).firstOrNull;
           if (source?.searchPageData != null) selected.add(source!);
         }
@@ -293,6 +304,7 @@ extension _AgentCatalogTools on AgentTools {
       throw const AgentException('NO_SEARCH_SUPPORT', '没有可搜索的漫画源');
     }
     final entries = List<AgentJson?>.filled(selected.length, null);
+    final nextPositions = <String, AgentJson>{};
     for (var offset = 0; offset < selected.length; offset += 4) {
       await Future.wait([
         for (var i = offset; i < math.min(offset + 4, selected.length); i++)
@@ -301,7 +313,10 @@ extension _AgentCatalogTools on AgentTools {
             final search = source.searchPageData;
             final cursor = search?.loadPage == null;
             final base = {'source_key': source.key, 'name': source.name};
-            if (cursor && page > 1 && cursors[source.key] == null) {
+            if (positions == null &&
+                cursor &&
+                page > 1 &&
+                cursors[source.key] == null) {
               entries[i] = {
                 ...base,
                 'status': 'skipped',
@@ -311,26 +326,78 @@ extension _AgentCatalogTools on AgentTools {
               return;
             }
             try {
+              final position = positions == null
+                  ? <String, dynamic>{
+                      if (cursor)
+                        'cursor': cursors[source.key]
+                      else
+                        'page': page,
+                    }
+                  : _searchPosition(positions[source.key], source.key, cursor);
+              final start = position['offset'] as int? ?? 0;
               final result = await _search(
                 {
                   'source_key': source.key,
                   'keyword': keyword,
-                  if (!cursor) 'page': page,
-                  if (cursor && cursors[source.key] != null)
-                    'cursor': cursors[source.key],
+                  'page': ?position['page'],
+                  'cursor': ?position['cursor'],
                 },
                 c,
                 resolvedSource: source,
               );
               final items = result.remove('items') as List;
               result.remove('keyword');
+              final end = math.min(start + perSource, items.length);
+              final withinPage = end < items.length;
+              final revision = start > 0 || withinPage
+                  ? sha256
+                        .convert(
+                          utf8.encode(
+                            jsonEncode([
+                              source.key,
+                              keyword,
+                              position['page'],
+                              position['cursor'],
+                              result['options'],
+                              for (final item in items) item['comic_id'],
+                            ]),
+                          ),
+                        )
+                        .toString()
+                  : null;
+              if (start > 0 &&
+                  (start >= items.length ||
+                      revision != position['page_revision'])) {
+                throw const AgentException(
+                  'SEARCH_CONTINUATION_EXPIRED',
+                  '源页已变化或续读位置无效；请去掉 offset 和 page_revision 重新读取该源页',
+                );
+              }
+              if (withinPage) {
+                nextPositions[source.key] = {
+                  ...position,
+                  'offset': end,
+                  'page_revision': revision,
+                }..removeWhere((_, value) => value == null);
+                result.addAll({
+                  'next_page': null,
+                  'next_cursor': null,
+                  'has_more': true,
+                  'exhausted': false,
+                });
+              } else if (result['has_more'] == true) {
+                nextPositions[source.key] = cursor
+                    ? {'cursor': result['next_cursor']}
+                    : {'page': result['next_page']};
+              }
               entries[i] = {
                 ...base,
                 'status': 'ok',
                 ...result,
                 'count_on_page': items.length,
-                'items': items.take(perSource).toList(),
-                if (items.length > perSource) 'truncated': true,
+                'offset': start,
+                'items': items.sublist(start, end),
+                if (withinPage) 'truncated': true,
               };
             } on AgentException catch (e) {
               if (e.code == 'CANCELLED') rethrow;
@@ -349,7 +416,13 @@ extension _AgentCatalogTools on AgentTools {
         results.where((r) => r['status'] == status).length;
     return {
       'keyword': keyword,
-      'page': page,
+      if (positions == null) 'page': page,
+      'per_source': perSource,
+      'next_continuations': {
+        for (final source in selected)
+          if (nextPositions.containsKey(source.key))
+            source.key: nextPositions[source.key],
+      },
       'summary': {
         'total': results.length,
         'ok': count('ok'),
@@ -358,6 +431,28 @@ extension _AgentCatalogTools on AgentTools {
       },
       'results': results,
     };
+  }
+
+  AgentJson _searchPosition(Object? value, String source, bool cursor) {
+    if (value is! Map ||
+        value.keys.any(
+          (key) => !['page', 'cursor', 'offset', 'page_revision'].contains(key),
+        ) ||
+        (cursor ? value.containsKey('page') : value.containsKey('cursor')) ||
+        (value.containsKey('cursor') && value['cursor'] is! String) ||
+        (value.containsKey('page_revision') &&
+            value['page_revision'] is! String) ||
+        (value.containsKey('offset') &&
+            (value['offset'] is! int || (value['offset'] as int) < 0))) {
+      throw AgentException(
+        'INVALID_ARGUMENT',
+        'continuations[$source] 需要本源的${cursor ? ' cursor' : ' page'}及可选非负整数 offset；请使用 next_continuations 原值',
+      );
+    }
+    final position = agentObject(value);
+    if (!cursor)
+      position['page'] = AgentTools._number(position, 'page', 1, 10000);
+    return position;
   }
 
   Future<AgentJson> _comicChapters(AgentJson a, AgentToolContext c) async {

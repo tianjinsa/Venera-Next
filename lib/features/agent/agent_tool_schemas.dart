@@ -363,7 +363,7 @@ final _agentToolSchemas = <AgentJson>[
   ),
   _schema(
     'search_all',
-    '一次在多个源搜索同一关键词（默认选项），逐源返回当前页、总页数、翻页信息和结果；单个源失败不影响其他源。翻页时保持关键词和源不变',
+    '一次在多个源搜索同一关键词（默认选项），逐源返回当前页、总页数、翻页信息和结果；单个源失败不影响其他源。续读时保持关键词，直接把 next_continuations 传入 continuations；它会先读完当前源页剩余条目，再分别进入各源下一页',
     {
       'keyword': _stringArg,
       'source_keys': {
@@ -378,6 +378,21 @@ final _agentToolSchemas = <AgentJson>[
         'type': 'object',
         'additionalProperties': _stringArg,
         'description': '游标式源的 source_key 到 next_cursor 映射；省略则读第一页',
+      },
+      'continuations': {
+        'type': 'object',
+        'description':
+            '直接使用 next_continuations 或其中需要的源；只请求此对象中的源，不能和 source_keys、page、cursors 混用',
+        'additionalProperties': {
+          'type': 'object',
+          'properties': {
+            'page': _pageArg,
+            'cursor': _cursorArg,
+            'offset': {'type': 'integer', 'minimum': 0},
+            'page_revision': _stringArg,
+          },
+          'additionalProperties': false,
+        },
       },
       'per_source': {
         'type': 'integer',

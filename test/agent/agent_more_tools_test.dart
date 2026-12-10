@@ -524,7 +524,8 @@ void main() {
     final paged = results[1];
     expect(paged['page'], 1);
     expect(paged['max_page'], 4);
-    expect(paged['next_page'], 2);
+    expect(paged['next_page'], isNull);
+    expect(first['next_continuations']['paged'], containsPair('offset', 10));
     expect(paged['count_on_page'], 30);
     expect(paged['items'], hasLength(10));
     expect(paged['truncated'], true);
@@ -570,6 +571,142 @@ void main() {
     });
     expect(skipped['results'][0]['reason'], 'CURSOR_REQUIRED');
   });
+
+  test(
+    'multi-source search finishes each 40-item page before advancing',
+    () async {
+      final loads = <String>[];
+      sources.addAll([
+        RichSource(
+          'paged',
+          searchPageData: SearchPageData(null, (_, page, _) async {
+            loads.add('paged:$page');
+            return Res(
+              List.generate(
+                page == 1 ? 40 : 1,
+                (i) => comic('paged', '$page-$i'),
+              ),
+              subData: 2,
+            );
+          }, null),
+        ),
+        RichSource(
+          'cursor',
+          searchPageData: SearchPageData(null, null, (_, cursor, _) async {
+            loads.add('cursor:$cursor');
+            return Res(
+              List.generate(
+                cursor == null ? 40 : 1,
+                (i) => comic('cursor', '${cursor ?? 'first'}-$i'),
+              ),
+              subData: cursor == null ? 'next' : null,
+            );
+          }),
+        ),
+        RichSource(
+          'broken',
+          searchPageData: SearchPageData(null, (_, _, _) async {
+            return const Res.error('fixture failure');
+          }, null),
+        ),
+      ]);
+      Future<Map<String, dynamic>> search(Map<String, dynamic> arguments) =>
+          call('search_all', {
+            'keyword': 'sample',
+            'per_source': 20,
+            ...arguments,
+          });
+
+      final first = await search({
+        'source_keys': ['paged', 'cursor', 'broken', 'missing'],
+      });
+      expect(first['summary'], {
+        'total': 4,
+        'ok': 2,
+        'skipped': 0,
+        'failed': 2,
+      });
+      final positions = first['next_continuations'] as Map;
+      expect(positions.keys, ['paged', 'cursor']);
+      expect(positions['paged'], {
+        'page': 1,
+        'offset': 20,
+        'page_revision': isA<String>(),
+      });
+      expect(positions['cursor'], {
+        'offset': 20,
+        'page_revision': isA<String>(),
+      });
+      final initial = (first['results'] as List).where(
+        (r) => r['status'] == 'ok',
+      );
+      for (final row in initial) {
+        expect(row['next_page'], isNull);
+        expect(row['next_cursor'], isNull);
+        expect(row['items'], hasLength(20));
+        expect(row['has_more'], true);
+      }
+
+      final second = await search({
+        'continuations': first['next_continuations'],
+      });
+      final remaining = second['results'] as List;
+      for (final (index, prefix) in ['1', 'first'].indexed) {
+        final rows = [initial.elementAt(index), remaining[index]];
+        expect(
+          rows.expand(
+            (r) => (r['items'] as List).map((item) => item['comic_id']),
+          ),
+          List.generate(40, (i) => '$prefix-$i'),
+        );
+        expect(remaining[index]['count_on_page'], 40);
+        expect(remaining[index]['offset'], 20);
+      }
+      expect(loads, ['paged:1', 'cursor:null']);
+      expect(second['next_continuations'], {
+        'paged': {'page': 2},
+        'cursor': {'cursor': 'next'},
+      });
+      final third = await search({
+        'continuations': second['next_continuations'],
+      });
+      expect(loads, ['paged:1', 'cursor:null', 'paged:2', 'cursor:next']);
+      expect(third['next_continuations'], isEmpty);
+      expect(
+        (third['results'] as List).map((row) => row['items'][0]['comic_id']),
+        ['2-0', 'next-0'],
+      );
+
+      final changed = await call('search_all', {
+        'keyword': 'different sample',
+        'continuations': {'cursor': positions['cursor']},
+      });
+      expect(
+        changed['results'][0]['error']['code'],
+        'SEARCH_CONTINUATION_EXPIRED',
+      );
+      expect(changed['next_continuations'], isEmpty);
+
+      final subset = await search({
+        'continuations': {
+          'paged': second['next_continuations']['paged'],
+          'cursor': first['next_continuations']['cursor'],
+        },
+      });
+      expect((subset['results'] as List).map((row) => row['offset']), [0, 20]);
+      expect((subset['results'] as List).map((row) => row['count_on_page']), [
+        1,
+        40,
+      ]);
+      expect(loads, [
+        'paged:1',
+        'cursor:null',
+        'paged:2',
+        'cursor:next',
+        'cursor:null',
+      ]);
+    },
+  );
 
   test('categories, explore pages and rankings are paged by source', () async {
     final loads = <String>[];
