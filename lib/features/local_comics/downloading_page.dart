@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/menu.dart';
 import 'package:venera_next/components/pop_up_widget.dart';
@@ -187,9 +188,9 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
 
   void _showErrorDetails() {
     final message = widget.task.message;
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: Text(
           widget.task.isAwaitingMissingPages
               ? 'Missing page details'.tl
@@ -198,11 +199,11 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
         scrollable: true,
         content: SelectableText(message),
         actions: [
-          TextButton(
+          AppDialogAction(
             onPressed: () => Clipboard.setData(ClipboardData(text: message)),
             child: Text('Copy'.tl),
           ),
-          TextButton(
+          AppDialogAction(
             onPressed: () => Navigator.of(context).pop(),
             child: Text('Close'.tl),
           ),
@@ -287,9 +288,9 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
                                 );
                               } catch (error) {
                                 if (context.mounted) {
-                                  showDialog<void>(
+                                  showAppDialog<void>(
                                     context: context,
-                                    builder: (_) => AlertDialog(
+                                    builder: (_) => AppAlertDialog(
                                       content: Text(error.toString()),
                                     ),
                                   );

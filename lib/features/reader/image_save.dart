@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/file_save_task.dart';
 import 'package:venera_next/components/window_selection_task.dart';
 import 'package:venera_next/foundation/app.dart';
@@ -112,20 +113,20 @@ Future<bool> _chooseAnotherFolder(
   WindowSelectionTask task,
 ) async {
   final navigator = Navigator.of(context, rootNavigator: true);
-  final route = DialogRoute<bool>(
+  final route = ResourceDialogRoute<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
+    builder: (dialogContext) => AppAlertDialog(
       title: Text('Image save directory unavailable'.tl),
       content: Text(
         'The folder was removed or access was lost. Choose another folder to save this image.'
             .tl,
       ),
       actions: [
-        TextButton(
+        AppDialogAction(
           onPressed: () => Navigator.of(dialogContext).pop(false),
           child: Text('Cancel'.tl),
         ),
-        TextButton(
+        AppDialogAction(
           onPressed: () => Navigator.of(dialogContext).pop(true),
           child: Text('Choose folder'.tl),
         ),

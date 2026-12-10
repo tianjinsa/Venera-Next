@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/mobile_content_surface.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 import 'package:venera_next/components/gesture.dart';
@@ -105,20 +106,21 @@ class SyncStatusSummary extends StatelessWidget {
                   tooltip: 'Download'.tl,
                   onPressed: () async {
                     if (controller.hasPendingChanges) {
-                      final confirmed = await showDialog<bool>(
+                      final confirmed = await showAppDialog<bool>(
                         context: context,
-                        builder: (context) => AlertDialog(
+                        builder: (context) => AppAlertDialog(
                           title: Text('Overwrite local data?'.tl),
                           content: Text(
                             'Local changes will be overwritten by the downloaded backup. Continue?'
                                 .tl,
                           ),
                           actions: [
-                            TextButton(
+                            AppDialogAction(
                               onPressed: context.pop,
                               child: Text('Cancel'.tl),
                             ),
-                            FilledButton(
+                            AppDialogAction(
+                              primary: true,
                               onPressed: () => context.pop(true),
                               child: Text('Download'.tl),
                             ),

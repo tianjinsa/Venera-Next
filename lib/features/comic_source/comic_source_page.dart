@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:venera_next/components/appbar.dart';
@@ -94,8 +95,9 @@ AppBar _sourceAppbar(BuildContext context, String title) => AppBar(
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
   ),
-  titleTextStyle: Theme.of(context).textTheme.titleLarge
-      ?.copyWith(fontSize: 20),
+  titleTextStyle: Theme.of(
+    context,
+  ).textTheme.titleLarge?.copyWith(fontSize: 20),
   toolbarHeight: (MediaQuery.textScalerOf(context).scale(20) * 1.5 + 16).clamp(
     56,
     double.infinity,
@@ -214,8 +216,9 @@ class _BodyState extends State<_Body> with SingleTickerProviderStateMixin {
                           child: SourceManagementEmptyState(
                             icon: Icons.extension_outlined,
                             title: 'No installed sources'.tl,
-                            description: 'Add a source link or JS/JSON file, or browse your saved repositories.'
-                                .tl,
+                            description:
+                                'Add a source link or JS/JSON file, or browse your saved repositories.'
+                                    .tl,
                           ),
                         ),
                       for (var source in sources)
@@ -374,7 +377,7 @@ class _BodyState extends State<_Body> with SingleTickerProviderStateMixin {
       checkOrigin();
       if (!mounted) return;
       if (prepared.draft case final draft?) {
-        await showDialog<void>(
+        await showAppDialog<void>(
           context: context,
           builder: (_) => SourceScriptReloadDialog(
             read: () => files.read(draft),
@@ -457,7 +460,7 @@ class _BodyState extends State<_Body> with SingleTickerProviderStateMixin {
     ),
   );
 
-  Future<void> _addSource() => showDialog<void>(
+  Future<void> _addSource() => showAppDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => const SourceImportDialog(),
@@ -891,7 +894,7 @@ class _SliverComicSourceState extends SettingsSaveState<_SliverComicSource> {
               tooltip: 'Edit'.tl,
               onPressed: () async {
                 if (!acceptsSettingsChanges || !_current(target)) return;
-                await showDialog<void>(
+                await showAppDialog<void>(
                   context: context,
                   barrierDismissible: false,
                   builder: (_) => _SourceSettingInput(
@@ -1066,7 +1069,7 @@ class _SourceSettingInputState extends SettingsSaveState<_SourceSettingInput> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     title: Text(widget.title),
     scrollable: true,
     content: Semantics(
@@ -1082,8 +1085,9 @@ class _SourceSettingInputState extends SettingsSaveState<_SourceSettingInput> {
     ),
     actions: [
       settingsSaveStatus,
-      TextButton(onPressed: leaveSettings, child: Text('Cancel'.tl)),
-      FilledButton(
+      AppDialogAction(onPressed: leaveSettings, child: Text('Cancel'.tl)),
+      AppDialogAction(
+        primary: true,
         onPressed:
             acceptsSettingsChanges && !savingSettings && !hasSettingsSaveError
             ? save

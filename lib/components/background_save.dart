@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'app_dialog.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -68,15 +69,15 @@ class _BackgroundSaveHost {
     _reviewing = true;
     final failures = Map.of(_failures);
     try {
-      final acknowledged = await showDialog<bool>(
+      final acknowledged = await showAppDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           title: Text('Background save failed'.tl),
           scrollable: true,
           content: SelectableText(failures.values.join('\n\n')),
           actions: [
-            TextButton(
+            AppDialogAction(
               onPressed: () => Navigator.of(context).pop(true),
               child: Text('Close'.tl),
             ),

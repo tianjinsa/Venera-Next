@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'app_dialog.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:venera_next/foundation/application_update_service.dart';
 import 'package:venera_next/foundation/context.dart';
@@ -105,9 +106,9 @@ class ApplicationUpdatePrompt {
       }
       if (delay > Duration.zero) await _scope.wait(delay);
       if (!context.mounted || !_active) return;
-      final dialog = DialogRoute<void>(
+      final dialog = ResourceDialogRoute<void>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => AppAlertDialog(
           scrollable: service.forHarmonyOS,
           title: Text('New version available'.tl),
           content: Text(
@@ -121,7 +122,7 @@ class ApplicationUpdatePrompt {
                       .tlParams({'v': version}),
           ),
           actions: [
-            TextButton(
+            AppDialogAction(
               onPressed: () {
                 if (!_scope.isCancelled &&
                     _dialog?.isCurrent == true &&
@@ -131,7 +132,7 @@ class ApplicationUpdatePrompt {
               },
               child: Text('Cancel'.tl),
             ),
-            TextButton(
+            AppDialogAction(
               onPressed: () async {
                 if (_scope.isCancelled ||
                     _dialog?.isCurrent != true ||

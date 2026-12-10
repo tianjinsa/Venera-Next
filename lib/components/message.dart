@@ -8,9 +8,13 @@ import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
+import 'app_dialog.dart';
 import 'appbar.dart';
 import 'button.dart';
+import 'mobile_ui.dart';
 import 'window_selection_task.dart';
+
+export 'app_dialog.dart' show ResourceDialogRoute;
 
 void showToast({
   required String message,
@@ -219,12 +223,18 @@ class OverlayWidgetState extends State<OverlayWidget> {
 }
 
 void showDialogMessage(BuildContext context, String title, String message) {
-  showDialog(
+  showAppDialog(
     context: context,
     builder: (context) => ContentDialog(
       title: title,
       content: Text(message).paddingHorizontal(16),
-      actions: [FilledButton(onPressed: context.pop, child: Text("OK".tl))],
+      actions: [
+        AppDialogAction(
+          primary: true,
+          onPressed: context.pop,
+          child: Text("OK".tl),
+        ),
+      ],
     ),
   );
 }
@@ -237,13 +247,14 @@ Future<void> showConfirmDialog({
   String confirmText = "Confirm",
   Color? btnColor,
 }) {
-  return showDialog(
+  return showAppDialog(
     context: context,
     builder: (context) => ContentDialog(
       title: title,
       content: Text(content).paddingHorizontal(16).paddingVertical(8),
       actions: [
-        FilledButton(
+        AppDialogAction(
+          primary: true,
           onPressed: () {
             context.pop();
             onConfirm();
@@ -254,30 +265,6 @@ Future<void> showConfirmDialog({
       ],
     ),
   );
-}
-
-/// Route disposal runs even if the navigator disappears before the first build.
-class ResourceDialogRoute<T> extends DialogRoute<T> {
-  ResourceDialogRoute({
-    required super.context,
-    required super.builder,
-    super.themes,
-    super.barrierColor,
-    super.barrierDismissible,
-    super.animationStyle,
-    required this.onDispose,
-  });
-
-  final VoidCallback onDispose;
-
-  @override
-  void dispose() {
-    try {
-      onDispose();
-    } finally {
-      super.dispose();
-    }
-  }
 }
 
 /// Releases dialog-owned resources even when its navigator is unmounted.
@@ -426,7 +413,8 @@ LoadingDialogController showLoadingDialog(
               backgroundColor: context.colorScheme.surfaceContainer,
             ).paddingHorizontal(16).paddingVertical(16),
             actions: [
-              FilledButton(
+              AppDialogAction(
+                primary: true,
                 onPressed: allowCancel
                     ? () {
                         if (isCancelling ||
@@ -491,7 +479,9 @@ class ContentDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var content = SingleChildScrollView(
+    final mobile = MobileUi.enabledOf(context);
+    final body = SingleChildScrollView(
+      primary: mobile ? false : null,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,16 +504,33 @@ class ContentDialog extends StatelessWidget {
                   backgroundColor: Colors.transparent,
                 )
               : const SizedBox.shrink(),
-          this.content,
+          content,
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: actions,
-          ).paddingRight(12),
+          if (mobile)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final action in actions)
+                    action is Flexible ? action.child : action,
+                ],
+              ),
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: actions,
+            ).paddingRight(12),
           const SizedBox(height: 16),
         ],
       ),
     );
+    if (mobile) {
+      return AppDialog(child: SizedBox(width: 400, child: body));
+    }
     final sizedContent = IntrinsicWidth(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -534,7 +541,7 @@ class ContentDialog extends StatelessWidget {
           removeTop: true,
           removeBottom: true,
           context: context,
-          child: content,
+          child: body,
         ),
       ),
     );
@@ -568,7 +575,7 @@ void showInfoDialog({
   required String content,
   String confirmText = "OK",
 }) {
-  showDialog(
+  showAppDialog(
     context: context,
     builder: (context) {
       return ContentDialog(

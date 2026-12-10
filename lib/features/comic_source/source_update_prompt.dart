@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/window_selection_task.dart';
 import 'package:venera_next/foundation/app.dart';
@@ -32,7 +33,7 @@ Future<bool?> showSourceActionDialog({
   }
 
   late final DialogRoute<bool> route;
-  route = DialogRoute<bool>(
+  route = ResourceDialogRoute<bool>(
     context: context,
     builder: (context) => DialogResourceScope(
       onDispose: () => complete(null),
@@ -245,7 +246,7 @@ class _SourceUpdateCheckButtonState extends State<SourceUpdateCheckButton> {
     context: context,
     task: task,
     canPresent: canPresent,
-    builder: (context, finish) => AlertDialog(
+    builder: (context, finish) => AppAlertDialog(
       title: Text('Source update check'.tl),
       content: SizedBox(
         width: 440,
@@ -299,9 +300,16 @@ class _SourceUpdateCheckButtonState extends State<SourceUpdateCheckButton> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => finish(false), child: Text('Close'.tl)),
+        AppDialogAction(
+          onPressed: () => finish(false),
+          child: Text('Close'.tl),
+        ),
         if (result.updates.isNotEmpty)
-          FilledButton(onPressed: () => finish(true), child: Text('Update'.tl)),
+          AppDialogAction(
+            primary: true,
+            onPressed: () => finish(true),
+            child: Text('Update'.tl),
+          ),
       ],
     ),
   );

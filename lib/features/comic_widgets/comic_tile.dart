@@ -9,6 +9,7 @@ import 'package:venera_next/components/settings_save_state.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/gesture.dart';
 import 'package:venera_next/components/image.dart';
 import 'package:venera_next/components/menu.dart';
@@ -791,7 +792,7 @@ class ComicTile extends StatelessWidget {
     final work = comicTileContext
         .getInheritedWidgetOfExactType<SettingsSaveScope>()
         ?.work;
-    showDialog<void>(
+    showAppDialog<void>(
       context: comicTileContext,
       builder: (_) {
         final dialog = _BlockComicDialog(

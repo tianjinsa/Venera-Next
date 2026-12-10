@@ -2,6 +2,7 @@ import 'mobile_setting_row.dart';
 
 import 'package:venera_next/features/history/history_scope.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -120,7 +121,7 @@ class CacheLimitSetting extends StatelessWidget {
       subtitle:
           '${GlobalPreferenceStore(appdata.settings).read(AppPreferences.cacheSize).toInt()} MB',
       actionTitle: 'Set'.tl,
-      callback: () => showDialog<void>(
+      callback: () => showAppDialog<void>(
         context: context,
         builder: (_) => const _CacheLimitDialog(),
       ),

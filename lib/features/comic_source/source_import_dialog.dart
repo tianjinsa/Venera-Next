@@ -6,6 +6,7 @@ import 'source_failure_presentation.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/foundation/file_interaction.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/network/app_dio.dart';
@@ -317,7 +318,7 @@ class _SourceImportDialogState extends SettingsSaveState<SourceImportDialog> {
     final catalog = preview?.catalog;
     final canSaveRepository = catalog != null && preview?.url != null;
     return protectSettings(
-      AlertDialog(
+      AppAlertDialog(
         scrollable: true,
         title: Text('Add source'.tl),
         content: SizedBox(
@@ -494,17 +495,19 @@ class _SourceImportDialogState extends SettingsSaveState<SourceImportDialog> {
           ),
         ),
         actions: [
-          TextButton(
+          AppDialogAction(
             onPressed: acceptsSettingsChanges ? leaveSettings : null,
             child: Text('Cancel'.tl),
           ),
           if (preview == null)
-            FilledButton(
+            AppDialogAction(
+              primary: true,
               onPressed: _busy ? null : _identify,
               child: Text('Detect and preview'.tl),
             )
           else
-            FilledButton(
+            AppDialogAction(
+              primary: true,
               onPressed:
                   _installing ||
                       (catalog != null &&

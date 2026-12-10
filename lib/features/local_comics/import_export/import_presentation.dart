@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:venera_next/components/message.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/window_selection_task.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -206,7 +207,7 @@ class _CollectionLayoutDialogState extends State<_CollectionLayoutDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     scrollable: true,
     title: Text('Choose collection layout'.tl),
     content: SizedBox(
@@ -267,8 +268,9 @@ class _CollectionLayoutDialogState extends State<_CollectionLayoutDialog> {
       ),
     ),
     actions: [
-      TextButton(onPressed: () => _finish(null), child: Text('Cancel'.tl)),
-      FilledButton(
+      AppDialogAction(onPressed: () => _finish(null), child: Text('Cancel'.tl)),
+      AppDialogAction(
+        primary: true,
         onPressed: _separate == null ? null : () => _finish(_separate),
         child: Text('Import'.tl),
       ),

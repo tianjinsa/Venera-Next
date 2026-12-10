@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:venera_next/foundation/log.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:venera_next/components/mobile_collection_ui.dart';
 import 'package:venera_next/components/mobile_ui.dart';
@@ -571,7 +572,7 @@ class _HistoryPageState extends State<HistoryPage> {
                                       final binding = FavoritesScope.capture(
                                         context,
                                       );
-                                      showDialog<void>(
+                                      showAppDialog<void>(
                                         context: context,
                                         builder: (context) => ContentDialog(
                                           title: 'Clear History'.tl,

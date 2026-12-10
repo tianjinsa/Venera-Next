@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/background_save.dart';
 import 'package:venera_next/foundation/navigation_admission.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -283,7 +284,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
                           context,
                         ).colorScheme.scrim.withValues(alpha: 0.45),
                         child: Center(
-                          child: AlertDialog(
+                          child: AppAlertDialog(
                             scrollable: true,
                             title: Semantics(
                               liveRegion: true,

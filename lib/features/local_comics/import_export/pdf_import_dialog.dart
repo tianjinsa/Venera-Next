@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/foundation/file_interaction.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -43,7 +44,7 @@ Future<void> showPdfImportTasksDialog({
   PdfImportTasks? tasks,
 }) {
   final manager = tasks ?? PdfImportTasks.instance;
-  return showDialog<void>(
+  return showAppDialog<void>(
     context: context,
     builder: (context) => ListenableBuilder(
       listenable: manager,
@@ -119,7 +120,7 @@ Future<PdfImportBatchResult?> showPdfImportDialog({
 }) async {
   final disposed = Completer<void>();
   final navigator = Navigator.of(context, rootNavigator: true);
-  final route = DialogRoute<void>(
+  final route = ResourceDialogRoute<void>(
     context: context,
     builder: (context) => DialogResourceScope(
       onDispose: () {

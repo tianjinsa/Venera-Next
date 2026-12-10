@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/loading.dart';
 import 'package:venera_next/components/message.dart';
@@ -159,7 +160,7 @@ class _ComicArchivePageState extends State<ComicArchivePage> {
   Future<void> deleteSelected() async {
     final targets = selected.toList();
     if (targets.isEmpty) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       builder: (context) => ContentDialog(
         title: "Delete".tl,
@@ -233,7 +234,7 @@ class _ComicArchivePageState extends State<ComicArchivePage> {
     setState(() {
       isWorking = true;
     });
-    await showDialog(
+    await showAppDialog(
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {

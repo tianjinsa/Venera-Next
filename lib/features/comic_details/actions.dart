@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:prism_ui/card.dart' as prism;
 import 'package:prism_ui/checkbox.dart' as prism;
 import 'package:prism_ui/common_button.dart' as prism;
@@ -506,7 +507,7 @@ abstract mixin class ComicPageActions {
     final source = comicSource;
     if (!source.isLogged) return;
     final id = comic.id;
-    showDialog<void>(
+    showAppDialog<void>(
       context: context,
       builder: (_) => ComicRatingDialog(
         submit: (rating) => source.starRatingFunc!(id, rating),

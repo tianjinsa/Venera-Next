@@ -544,7 +544,7 @@ class _FollowUpdatesPageState extends State<FollowUpdatesPage> {
       return;
     }
     final runtime = _runtime!;
-    final route = DialogRoute<void>(
+    final route = ResourceDialogRoute<void>(
       context: context,
       builder: (_) => FollowUpdatesFolderDialog(
         runtime: runtime,

@@ -1,6 +1,7 @@
 import 'package:venera_next/features/favorites/favorites_scope.dart';
 import 'package:venera_next/features/local_comics/import_export/comic_import_service.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/mobile_content_surface.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -176,7 +177,7 @@ class _LocalComicsSummaryState extends State<LocalComicsSummary> {
   }
 
   void import() {
-    showDialog(
+    showAppDialog(
       barrierDismissible: false,
       context: appNavigation.rootContext,
       builder: (context) {

@@ -6,6 +6,7 @@ import 'package:venera_next/foundation/application_preferences.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/button.dart';
@@ -285,9 +286,9 @@ class _WebdavSettingState extends State<_WebdavSetting> {
                   suffixIcon: IconButton(
                     icon: Icon(Icons.help_outline),
                     onPressed: () {
-                      showDialog(
+                      showAppDialog(
                         context: context,
-                        builder: (_) => AlertDialog(
+                        builder: (_) => AppAlertDialog(
                           title: Text("Skip Setting Fields".tl),
                           content: Column(
                             mainAxisSize: MainAxisSize.min,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/foundation/reader_diagnostics.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -36,7 +37,7 @@ class _ReaderDiagnosticsDialogState extends State<ReaderDiagnosticsDialog> {
       final diagnostics = widget.diagnostics;
       final report = diagnostics.hasCapture ? diagnostics.exportJson() : null;
       final lines = report?.split('\n') ?? const <String>[];
-      return AlertDialog(
+      return AppAlertDialog(
         title: Text('Reading diagnostics'.tl),
         scrollable: true,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -97,12 +98,12 @@ class _ReaderDiagnosticsDialogState extends State<ReaderDiagnosticsDialog> {
           ),
         ),
         actions: [
-          TextButton(
+          AppDialogAction(
             onPressed: () => Navigator.of(context).pop(false),
             child: Text('Close'.tl),
           ),
           if (report != null && !diagnostics.isRecording) ...[
-            TextButton(
+            AppDialogAction(
               onPressed: _copying
                   ? null
                   : () {
@@ -111,18 +112,20 @@ class _ReaderDiagnosticsDialogState extends State<ReaderDiagnosticsDialog> {
                     },
               child: Text('Clear report'.tl),
             ),
-            TextButton(
+            AppDialogAction(
               onPressed: _copying ? null : () => _copy(report),
               child: Text('Copy report'.tl),
             ),
           ],
           if (diagnostics.isRecording)
-            FilledButton(
+            AppDialogAction(
+              primary: true,
               onPressed: () => diagnostics.stop(ReaderDiagnosticStop.review),
               child: Text('Stop and review'.tl),
             )
           else
-            FilledButton(
+            AppDialogAction(
+              primary: true,
               onPressed: _copying
                   ? null
                   : () => Navigator.of(context).pop(true),

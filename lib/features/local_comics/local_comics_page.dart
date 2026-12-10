@@ -3,6 +3,7 @@ import 'import_export/comic_export_service.dart';
 import 'package:venera_next/components/window_selection_task.dart';
 import 'package:venera_next/foundation/selection_operation.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:venera_next/components/mobile_collection_ui.dart';
@@ -106,7 +107,7 @@ class _LocalComicsPageState extends SettingsSaveState<LocalComicsPage> {
   }
 
   void sort() {
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (context) {
         return StatefulBuilder(
@@ -683,7 +684,7 @@ class _LocalComicsPageState extends SettingsSaveState<LocalComicsPage> {
   }) async {
     if (isCurrent?.call() == false) return false;
     bool isDeleted = false;
-    await showDialog(
+    await showAppDialog(
       context: appNavigation.rootContext,
       builder: (context) {
         bool removeComicFile = true;

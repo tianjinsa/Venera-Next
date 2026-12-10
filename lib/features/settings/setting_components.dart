@@ -10,6 +10,7 @@ import 'package:venera_next/foundation/preferences.dart';
 import 'setting_field.dart';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:flutter_reorderable_grid_view/widgets/reorderable_builder.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/mobile_choice.dart';
@@ -407,7 +408,7 @@ class _DoubleLineSelectSettingsState
                 size: 18,
                 icon: const Icon(Icons.help_outline),
                 onPressed: () {
-                  showDialog(
+                  showAppDialog(
                     context: context,
                     builder: (context) {
                       return ContentDialog(
@@ -559,7 +560,7 @@ class _EndSelectorSelectSettingState
             size: 18,
             icon: const Icon(Icons.help_outline),
             onPressed: () {
-              showDialog(
+              showAppDialog(
                 context: context,
                 builder: (context) {
                   return ContentDialog(
@@ -918,7 +919,7 @@ class _MultiPagesFilterState
       }
     });
     var selected = <String>[];
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (context) {
         return StatefulBuilder(

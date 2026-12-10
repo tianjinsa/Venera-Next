@@ -10,6 +10,7 @@ import 'package:venera_next/components/adaptive_action_menu.dart';
 import 'source_failure_presentation.dart';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:dio/dio.dart' show Dio;
 import 'package:venera_next/components/pop_up_widget.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -52,8 +53,9 @@ class SourceRepositoriesPanel extends StatelessWidget {
             SourceManagementEmptyState(
               icon: Icons.inventory_2_outlined,
               title: 'No repositories yet'.tl,
-              description: 'Add a repository using its source list URL. Installed sources are managed in the Installed tab.'
-                  .tl,
+              description:
+                  'Add a repository using its source list URL. Installed sources are managed in the Installed tab.'
+                      .tl,
             ),
           for (final repository in store.all)
             Card.outlined(
@@ -151,7 +153,7 @@ class SourceRepositoriesPanel extends StatelessWidget {
   Future<void> _editRepository(
     BuildContext context, [
     SourceRepository? repository,
-  ]) => showDialog<void>(
+  ]) => showAppDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) =>
@@ -162,16 +164,17 @@ class SourceRepositoriesPanel extends StatelessWidget {
     BuildContext context,
     SourceRepository repository,
   ) async {
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _RepositoryActionDialog(
         title: 'Remove repository'.tl,
-        content: 'Remove "@name"? Its @count linked sources, their settings and your reading data will be kept. These sources will no longer be included in repository update checks.'
-            .tlParams({
-              'name': repository.name,
-              'count': _linkedCount(repository).toString(),
-            }),
+        content:
+            'Remove "@name"? Its @count linked sources, their settings and your reading data will be kept. These sources will no longer be included in repository update checks.'
+                .tlParams({
+                  'name': repository.name,
+                  'count': _linkedCount(repository).toString(),
+                }),
         perform: () => SourceRepositories.instance.remove(repository),
       ),
     );
@@ -246,7 +249,7 @@ class _RepositoryEditorState extends SettingsSaveState<_RepositoryEditor> {
 
   @override
   Widget build(BuildContext context) => protectSettings(
-    AlertDialog(
+    AppAlertDialog(
       scrollable: true,
       title: Text(
         (widget.repository == null ? 'Add repository' : 'Edit repository').tl,
@@ -318,11 +321,12 @@ class _RepositoryEditorState extends SettingsSaveState<_RepositoryEditor> {
         ),
       ),
       actions: [
-        TextButton(
+        AppDialogAction(
           onPressed: acceptsSettingsChanges ? leaveSettings : null,
           child: Text('Cancel'.tl),
         ),
-        FilledButton(
+        AppDialogAction(
+          primary: true,
           onPressed: busy ? null : save,
           child: Text((saving ? 'Validating repository' : 'Save').tl),
         ),
@@ -378,7 +382,7 @@ class _RepositoryActionDialogState
 
   @override
   Widget build(BuildContext context) => protectSettings(
-    AlertDialog(
+    AppAlertDialog(
       scrollable: true,
       title: Text(widget.title),
       content: Column(
@@ -394,11 +398,12 @@ class _RepositoryActionDialogState
         ],
       ),
       actions: [
-        TextButton(
+        AppDialogAction(
           onPressed: acceptsSettingsChanges ? leaveSettings : null,
           child: Text('Cancel'.tl),
         ),
-        FilledButton(
+        AppDialogAction(
+          primary: true,
           onPressed: savingSettings || hasSettingsSaveError ? null : submit,
           child: Text(widget.title),
         ),
@@ -495,13 +500,17 @@ class _SourceRepositoryCatalogPageState
     final source = SourceInstallationsScope.of(context).manager.find(entry.key);
     if (source != null) {
       final repository = widget.repository;
-      await showDialog<void>(
+      await showAppDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _RepositoryActionDialog(
           title: 'Link repository'.tl,
-          content: 'Use "@repository" for future updates of "@source"? The installed script and its settings will be kept until you update it.'
-              .tlParams({'repository': repository.name, 'source': source.name}),
+          content:
+              'Use "@repository" for future updates of "@source"? The installed script and its settings will be kept until you update it.'
+                  .tlParams({
+                    'repository': repository.name,
+                    'source': source.name,
+                  }),
           perform: () =>
               SourceRepositories.instance.link(source.key, repository, entry),
         ),
@@ -518,8 +527,9 @@ class _SourceRepositoryCatalogPageState
           'Repository changed. Refresh the list and try again.'.tl,
         );
       }
-      SourceInstallationsScope.of(context)
-          .enqueueRepository(widget.repository, entry);
+      SourceInstallationsScope.of(
+        context,
+      ).enqueueRepository(widget.repository, entry);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -639,8 +649,9 @@ class _SourceRepositoryCatalogPageState
   Widget _entry(BuildContext context, SourceCatalogEntry entry) {
     final installed =
         SourceInstallationsScope.of(context).manager.find(entry.key) != null;
-    final matchingTask = SourceInstallationsScope.of(context)
-        .taskFor(sourceKey: entry.key, url: entry.url);
+    final matchingTask = SourceInstallationsScope.of(
+      context,
+    ).taskFor(sourceKey: entry.key, url: entry.url);
     // Share active work across repositories. A past failure belongs only to
     // its original entry, so another repository can start a fresh attempt.
     final task =
@@ -743,7 +754,7 @@ Future<void> showSourceOriginPicker(
   BuildContext context,
   ComicSource source,
 ) async {
-  final repository = await showDialog<SourceRepository>(
+  final repository = await showAppDialog<SourceRepository>(
     context: context,
     builder: (_) => _SourceOriginPicker(source: source),
   );

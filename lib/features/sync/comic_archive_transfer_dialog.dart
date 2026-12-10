@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/features/sync/comic_archive_batch.dart';
 import 'package:venera_next/features/sync/comic_backup.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -11,7 +12,7 @@ Future<BackupResult> showComicArchiveTransferDialog(
   required ComicArchiveBatch batch,
 }) async {
   try {
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => ComicArchiveTransferDialog(title: title, batch: batch),
@@ -71,7 +72,7 @@ class _TransferDialogState extends State<ComicArchiveTransferDialog> {
     final colors = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !batch.running,
-      child: Dialog(
+      child: AppDialog(
         insetPadding: const EdgeInsets.all(12),
         child: SizedBox(
           width: 600,
@@ -196,7 +197,7 @@ class _TransferDialogState extends State<ComicArchiveTransferDialog> {
                   runSpacing: 8,
                   children: [
                     if (batch.running)
-                      TextButton(
+                      AppDialogAction(
                         onPressed: batch.cancelRequested ? null : batch.cancel,
                         child: Text('Cancel'.tl),
                       )
@@ -212,7 +213,8 @@ class _TransferDialogState extends State<ComicArchiveTransferDialog> {
                           onPressed: () => unawaited(batch.run()),
                           child: Text('Continue unstarted items'.tl),
                         ),
-                      FilledButton(
+                      AppDialogAction(
+                        primary: true,
                         onPressed: () => Navigator.of(context).pop(),
                         child: Text('Close'.tl),
                       ),

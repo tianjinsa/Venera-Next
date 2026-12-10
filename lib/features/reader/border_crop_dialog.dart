@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/reader_border_crop.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -14,7 +15,7 @@ Future<ReaderBorderCrop?> showReaderBorderCropDialog(
     context.showMessage(message: 'No pages to preview'.tl);
     return Future.value();
   }
-  return showDialog<ReaderBorderCrop>(
+  return showAppDialog<ReaderBorderCrop>(
     context: context,
     useRootNavigator: false,
     builder: (_) => _ReaderBorderCropDialog(crop: crop, preview: preview),
@@ -252,7 +253,7 @@ class _ReaderBorderCropDialogState extends State<_ReaderBorderCropDialog> {
         ],
       ),
     );
-    return Dialog(
+    return AppDialog(
       insetPadding: const EdgeInsets.all(12),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(

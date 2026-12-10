@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/code.dart';
 import 'package:venera_next/components/window_selection_task.dart';
@@ -70,16 +71,16 @@ class _SourceScriptEditorState extends State<SourceScriptEditor> {
     final navigator = Navigator.of(context);
     if (route?.isCurrent != true) return;
     confirmingExit = true;
-    final discard = await showDialog<bool>(
+    final discard = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppAlertDialog(
         title: Text('Discard unsaved changes?'.tl),
         actions: [
-          TextButton(
+          AppDialogAction(
             onPressed: () => Navigator.pop(context, false),
             child: Text('Keep editing'.tl),
           ),
-          TextButton(
+          AppDialogAction(
             onPressed: () => Navigator.pop(context, true),
             child: Text('Discard changes'.tl),
           ),
@@ -196,18 +197,18 @@ class _SourceScriptReloadDialogState extends State<SourceScriptReloadDialog> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !saving,
-    child: AlertDialog(
+    child: AppAlertDialog(
       title: Text('Reload Configs'.tl),
       scrollable: true,
       content: SelectableText(
         message ?? 'Save the file in your editor, then reload it here.'.tl,
       ),
       actions: [
-        TextButton(
+        AppDialogAction(
           onPressed: saving ? null : () => Navigator.pop(context),
           child: Text('Cancel'.tl),
         ),
-        TextButton(
+        AppDialogAction(
           onPressed: saving || !widget.canSave() ? null : reload,
           child: Text(saving ? 'Loading'.tl : 'Reload'.tl),
         ),

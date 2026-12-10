@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:venera_next/components/app_dialog.dart';
 
 import 'comic_blocking.dart';
 
@@ -104,8 +105,9 @@ class SliverGridComicsState extends State<SliverGridComics> {
     if (identical(filter, _blockFilter) &&
         _filterWords == widget.filterBlockedWords &&
         _sourceComics.length == widget.comics.length &&
-        Iterable.generate(_sourceComics.length)
-            .every((i) => identical(_sourceComics[i], widget.comics[i]))) {
+        Iterable.generate(
+          _sourceComics.length,
+        ).every((i) => identical(_sourceComics[i], widget.comics[i]))) {
       return;
     }
     final previousIDs = <(String, String), List<int>>{};
@@ -327,8 +329,9 @@ class _SliverGridComics extends StatelessWidget {
             duration: const Duration(milliseconds: 150),
             decoration: BoxDecoration(
               color: isSelected
-                  ? Theme.of(context).colorScheme.secondaryContainer
-                        .toOpacity(0.72)
+                  ? Theme.of(
+                      context,
+                    ).colorScheme.secondaryContainer.toOpacity(0.72)
                   : null,
               borderRadius: BorderRadius.circular(12),
             ),
@@ -363,8 +366,9 @@ String? isBlocked(
       tags: item.tags ?? const [],
     );
   }
-  return ComicBlockFilter.fromSettings(appdata.settings)
-      .firstReason(item, filterBlockedWords: filterBlockedWords);
+  return ComicBlockFilter.fromSettings(
+    appdata.settings,
+  ).firstReason(item, filterBlockedWords: filterBlockedWords);
 }
 
 class ComicList extends StatefulWidget {
@@ -561,7 +565,7 @@ class ComicListState extends State<ComicList> {
                 borderRadius: BorderRadius.circular(8),
                 onTap: () {
                   String value = '';
-                  showDialog(
+                  showAppDialog(
                     context: appNavigation.rootContext,
                     builder: (context) {
                       return ContentDialog(
@@ -713,8 +717,9 @@ class ComicListState extends State<ComicList> {
 
   @override
   Widget build(BuildContext context) {
-    final type = GlobalPreferenceStore(appdata.settings)
-        .read(DiscoveryPreferences.comicListDisplayMode);
+    final type = GlobalPreferenceStore(
+      appdata.settings,
+    ).read(DiscoveryPreferences.comicListDisplayMode);
     return type == 'paging' ? buildPagingMode() : buildContinuousMode();
   }
 

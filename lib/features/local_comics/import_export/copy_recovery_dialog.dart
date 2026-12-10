@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -19,7 +20,7 @@ Future<ComicCopyRecoveryChoice?> showComicCopyRecoveryDialog({
 }) async {
   final disposed = Completer<ComicCopyRecoveryChoice?>();
   final navigator = Navigator.of(context, rootNavigator: true);
-  final route = DialogRoute<ComicCopyRecoveryChoice>(
+  final route = ResourceDialogRoute<ComicCopyRecoveryChoice>(
     context: context,
     animationStyle: MediaQuery.disableAnimationsOf(context)
         ? AnimationStyle.noAnimation
@@ -75,7 +76,7 @@ class _ComicCopyRecoveryDialogState extends State<ComicCopyRecoveryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) => AppAlertDialog(
     scrollable: true,
     title: Text('Recover comic'.tl),
     content: SizedBox(
@@ -125,8 +126,9 @@ class _ComicCopyRecoveryDialogState extends State<ComicCopyRecoveryDialog> {
       ),
     ),
     actions: [
-      TextButton(onPressed: () => _finish(null), child: Text('Later'.tl)),
-      FilledButton(
+      AppDialogAction(onPressed: () => _finish(null), child: Text('Later'.tl)),
+      AppDialogAction(
+        primary: true,
         onPressed: _selected == null
             ? null
             : () => _finish((
