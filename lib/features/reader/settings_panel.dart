@@ -19,6 +19,7 @@ class ReaderSettingsPanel extends StatelessWidget {
     required this.colorPreview,
     required this.onChanged,
     required this.isCurrent,
+    this.useMobileSurface = true,
   });
 
   final ReaderSettingsRequest request;
@@ -27,6 +28,7 @@ class ReaderSettingsPanel extends StatelessWidget {
   final ReaderColorPreview colorPreview;
   final void Function(String) onChanged;
   final bool Function() isCurrent;
+  final bool useMobileSurface;
 
   @override
   Widget build(BuildContext context) {
@@ -43,8 +45,12 @@ class ReaderSettingsPanel extends StatelessWidget {
         brightnessPreview: brightnessPreview,
         colorPreview: colorPreview,
         isCropTargetCurrent: isCurrent,
-        editManualCrop: (context, crop) =>
-            showReaderBorderCropDialog(context, crop, request.cropPreview),
+        editManualCrop: (context, crop) => showReaderBorderCropDialog(
+          context,
+          crop,
+          request.cropPreview,
+          useMobileSurface: useMobileSurface,
+        ),
       ),
     );
     final animation = ModalRoute.of(context)?.animation;

@@ -152,25 +152,39 @@ class ReaderState extends State<Reader>
   int _diagnosticsRequest = 0;
   Listenable get shellChanges => _shellChanges;
 
+  bool _allowsMobileDialogSurface() =>
+      !scopedPreferences.read(ReaderPreferences.eInkRefreshEnabled);
+
   Future<void> openDiagnostics() async {
     if (_stateDisposed || _sessionFrozen || _session.isHeld) return;
     final request = ++_diagnosticsRequest;
     readerDiagnostics.stop(ReaderDiagnosticStop.review);
     final comic = cid, comicType = type, currentMode = mode, ep = chapter;
     final source = ComicSource.find(comicType.sourceKey);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final useMobileSurface = _allowsMobileDialogSurface();
+    final route = ResourceDialogRoute<bool>(
+      context: context,
+      mobile: useMobileSurface,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (_) => ReaderDiagnosticsDialog(
+        diagnostics: readerDiagnostics,
+        useMobileSurface: useMobileSurface,
+      ),
+    );
     final release = acquireAutomaticReadingPause();
     bool? start;
     try {
-      start = await showDialog<bool>(
-        context: context,
-        builder: (_) => ReaderDiagnosticsDialog(diagnostics: readerDiagnostics),
-      );
+      start = await navigator.push(route);
     } finally {
       release();
     }
     if (start != true) return;
-    // Let the dialog/menu transition settle before registering frame sampling.
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    // Include the actual departure in the wait before sampling reader frames.
+    await Future.wait([
+      route.completed,
+      Future<void>.delayed(const Duration(milliseconds: 350)),
+    ]);
     if (!mounted ||
         _stateDisposed ||
         _sessionFrozen ||
@@ -2061,6 +2075,7 @@ class ReaderState extends State<Reader>
     _checkImagesPerPageChange();
     return ReaderExitGuard(
       key: _exitGuardKey,
+      useMobileSurface: _allowsMobileDialogSurface,
       onBackRequested: () {
         final shell = scaffoldKey.currentState;
         if (!AppProfile.current.isTv || shell?.isOpen != true) return false;

@@ -3,6 +3,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/color.dart' as prism;
+import 'package:prism_ui/theme_data.dart' as prism;
+import 'package:venera_next/foundation/translations.dart';
+
+import 'app_dialog.dart';
+import 'mobile_ui.dart';
 import 'package:venera_next/components/window_selection_task.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_page_route.dart';
@@ -22,6 +28,8 @@ class SideBarRoute<T> extends PopupRoute<T> {
     this.transitionDuration = const Duration(milliseconds: 300),
     this.onDispose,
     this.isOwnerActive,
+    this.mobileScrim,
+    this.allowGlass = true,
   });
 
   final Widget widget;
@@ -42,6 +50,9 @@ class SideBarRoute<T> extends PopupRoute<T> {
 
   final bool Function()? isOwnerActive;
 
+  final Color? mobileScrim;
+  final bool allowGlass;
+
   bool _barrierSawPointerDown = false;
 
   bool get _canInteract =>
@@ -51,13 +62,14 @@ class SideBarRoute<T> extends PopupRoute<T> {
       (isOwnerActive?.call() ?? true);
 
   @override
-  Color? get barrierColor => showBarrier ? Colors.black54 : Colors.transparent;
+  Color? get barrierColor =>
+      !showBarrier ? Colors.transparent : mobileScrim ?? Colors.black54;
 
   @override
   bool get barrierDismissible => dismissible;
 
   @override
-  String? get barrierLabel => "exit";
+  String? get barrierLabel => mobileScrim == null ? "exit" : "Close".tl;
 
   @override
   TickerFuture didPush() {
@@ -126,48 +138,94 @@ class SideBarRoute<T> extends PopupRoute<T> {
 
     final sideBarWidth = math.min(width, MediaQuery.of(context).size.width);
 
-    body = Container(
-      decoration: BoxDecoration(
-        borderRadius: showSideBar
-            ? const BorderRadius.horizontal(left: Radius.circular(16))
-            : null,
-        color: Theme.of(context).colorScheme.surfaceTint,
-        boxShadow: context.brightness == ui.Brightness.dark
-            ? [
-                BoxShadow(
-                  color: Colors.white.withAlpha(50),
-                  blurRadius: 10,
-                  offset: Offset(0, 2),
+    if (mobileScrim != null) {
+      final media = MediaQuery.of(context);
+      final bottom = math.max(media.padding.bottom, media.viewInsets.bottom);
+      final theme = Theme.of(context);
+      final panel = body;
+      body = SizedBox(
+        width: sideBarWidth,
+        height: media.size.height,
+        child: MobileFloatingSurface(
+          allowGlass: allowGlass,
+          shape: RoundedSuperellipseBorder(
+            borderRadius: showSideBar
+                ? const BorderRadius.horizontal(left: Radius.circular(24))
+                : BorderRadius.zero,
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              showSideBar ? 0 : media.padding.left,
+              addTopPadding ? 0 : media.padding.top,
+              media.padding.right,
+              addBottomPadding ? bottom : 0,
+            ),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeLeft: !showSideBar,
+              removeTop: true,
+              removeRight: true,
+              removeBottom: addBottomPadding,
+              child: Builder(
+                builder: (context) => MediaQuery.removeViewInsets(
+                  context: context,
+                  removeBottom: addBottomPadding,
+                  child: Theme(
+                    data: theme.copyWith(
+                      scaffoldBackgroundColor: Colors.transparent,
+                    ),
+                    child: panel,
+                  ),
                 ),
-              ]
-            : null,
-      ),
-      clipBehavior: Clip.antiAlias,
-      constraints: BoxConstraints(maxWidth: sideBarWidth),
-      height: MediaQuery.of(context).size.height,
-      child: GestureDetector(
-        child: Material(
-          child: ClipRect(
-            clipBehavior: Clip.antiAlias,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(
-                0,
-                0,
-                MediaQuery.of(context).padding.right,
-                addBottomPadding
-                    ? MediaQuery.of(context).padding.bottom +
-                          MediaQuery.of(context).viewInsets.bottom
-                    : 0,
               ),
-              color: useSurfaceTintColor
-                  ? Theme.of(context).colorScheme.surfaceTint.withAlpha(20)
-                  : null,
-              child: body,
             ),
           ),
         ),
-      ),
-    );
+      );
+    } else {
+      body = Container(
+        decoration: BoxDecoration(
+          borderRadius: showSideBar
+              ? const BorderRadius.horizontal(left: Radius.circular(16))
+              : null,
+          color: Theme.of(context).colorScheme.surfaceTint,
+          boxShadow: context.brightness == ui.Brightness.dark
+              ? [
+                  BoxShadow(
+                    color: Colors.white.withAlpha(50),
+                    blurRadius: 10,
+                    offset: Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        clipBehavior: Clip.antiAlias,
+        constraints: BoxConstraints(maxWidth: sideBarWidth),
+        height: MediaQuery.of(context).size.height,
+        child: GestureDetector(
+          child: Material(
+            child: ClipRect(
+              clipBehavior: Clip.antiAlias,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(
+                  0,
+                  0,
+                  MediaQuery.of(context).padding.right,
+                  addBottomPadding
+                      ? MediaQuery.of(context).padding.bottom +
+                            MediaQuery.of(context).viewInsets.bottom
+                      : 0,
+                ),
+                color: useSurfaceTintColor
+                    ? Theme.of(context).colorScheme.surfaceTint.withAlpha(20)
+                    : null,
+                child: body,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     if (App.isIOS) {
       body = IOSBackGestureDetector(
@@ -234,6 +292,7 @@ Future<T?> showSideBar<T>(
       return await task.run((operation) async {
         operation.checkActive();
         if (!isOwnerActive()) throw const SelectionCancelled();
+        final mobile = MobileUi.enabledOf(context);
         final sidebar = route = SideBarRoute<T>(
           widget,
           showBarrier: showBarrier,
@@ -244,6 +303,12 @@ Future<T?> showSideBar<T>(
           addBottomPadding: true,
           onDispose: finish,
           isOwnerActive: isOwnerActive,
+          mobileScrim: mobile
+              ? prism.Theme.of(context).colorScheme.modalScrim
+              : null,
+          transitionDuration: mobile && MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
         );
         final release = task.retainPresentation(() {
           try {

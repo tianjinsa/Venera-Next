@@ -89,14 +89,18 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
     var location = renderBox.localToGlobal(
       Offset((size.width - 242) / 2, size.height / 2),
     );
-    showMenu(location, context);
+    showMenu(
+      location,
+      context,
+      avoid: renderBox.localToGlobal(Offset.zero) & size,
+    );
   }
 
   void onSecondaryTap(TapDownDetails details) {
     showMenu(details.globalPosition, context);
   }
 
-  void showMenu(Offset location, BuildContext context) {
+  void showMenu(Offset location, BuildContext context, {Rect? avoid}) {
     contextMenus.show(context, location, [
       MenuEntry(
         icon: Icons.chrome_reader_mode_outlined,
@@ -140,7 +144,7 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
           );
         },
       ),
-    ]);
+    ], avoid: avoid);
   }
 
   @override

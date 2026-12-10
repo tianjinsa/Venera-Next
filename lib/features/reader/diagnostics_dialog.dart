@@ -6,8 +6,13 @@ import 'package:venera_next/foundation/translations.dart';
 
 /// Reports stay in this reader's memory until cleared or the reader closes.
 class ReaderDiagnosticsDialog extends StatefulWidget {
-  const ReaderDiagnosticsDialog({super.key, required this.diagnostics});
+  const ReaderDiagnosticsDialog({
+    super.key,
+    required this.diagnostics,
+    this.useMobileSurface = true,
+  });
   final ReaderDiagnostics diagnostics;
+  final bool useMobileSurface;
 
   @override
   State<ReaderDiagnosticsDialog> createState() =>
@@ -38,6 +43,7 @@ class _ReaderDiagnosticsDialogState extends State<ReaderDiagnosticsDialog> {
       final report = diagnostics.hasCapture ? diagnostics.exportJson() : null;
       final lines = report?.split('\n') ?? const <String>[];
       return AppAlertDialog(
+        useMobileSurface: widget.useMobileSurface,
         title: Text('Reading diagnostics'.tl),
         scrollable: true,
         insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),

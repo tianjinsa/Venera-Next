@@ -543,6 +543,7 @@
     "app_shell/main_page.dart",
     "app_shell/startup_failure.dart",
     "components/adaptive_action_menu.dart",
+    "components/app_date_picker.dart",
     "components/app_dialog.dart",
     "components/appbar.dart",
     "components/application_update_prompt.dart",

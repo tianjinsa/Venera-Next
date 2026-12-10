@@ -1,7 +1,9 @@
 import 'package:venera_next/routing/app_navigation.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/message.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/foundation/app_page_route.dart';
 import 'agent_page.dart';
 import 'agent_session.dart';
@@ -89,10 +91,12 @@ Timer? _noticeTimer;
 void showAgentConfirmNotice(String message) {
   hideAgentConfirmNotice();
   final overlay = appNavigation.rootNavigatorKey.currentContext
-      ?.findAncestorStateOfType<OverlayWidgetState>();
+      ?.findAncestorStateOfType<OverlayWidgetState>()
+      ?.overlayKey
+      .currentState;
   if (overlay == null) return;
   final entry = OverlayEntry(builder: (_) => _AgentNotice(message: message));
-  overlay.overlayKey.currentState?.insert(entry);
+  overlay.insert(entry);
   _noticeEntry = entry;
   _noticeTimer = Timer(const Duration(seconds: 8), hideAgentConfirmNotice);
 }
@@ -116,67 +120,68 @@ class _AgentNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final media = MediaQuery.of(context);
+    final mobile = MobileUi.enabledOf(context);
+    final foreground = mobile ? scheme.onSurface : scheme.onInverseSurface;
+    final content = InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: openAgentPage,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        child: Row(
+          children: [
+            Icon(Icons.auto_awesome, size: 20, color: foreground),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            if (mobile)
+              AppDialogAction(onPressed: openAgentPage, child: const Text('查看'))
+            else
+              TextButton(
+                onPressed: openAgentPage,
+                child: Text(
+                  '查看',
+                  style: TextStyle(color: scheme.inversePrimary),
+                ),
+              ),
+            IconButton(
+              tooltip: '关闭',
+              visualDensity: VisualDensity.compact,
+              onPressed: hideAgentConfirmNotice,
+              icon: Icon(Icons.close, size: 18, color: foreground),
+            ),
+          ],
+        ),
+      ),
+    );
+    const key = ValueKey('agent-confirm-notice');
     return Positioned(
       // Above the bottom navigation bar, so the Agent badge stays visible.
       bottom: 80 + media.viewPadding.bottom + media.viewInsets.bottom,
-      left: 16,
-      right: 16,
+      left: 16 + (mobile ? media.padding.left : 0),
+      right: 16 + (mobile ? media.padding.right : 0),
       child: Align(
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
-          child: Material(
-            key: const ValueKey('agent-confirm-notice'),
-            color: scheme.inverseSurface,
-            borderRadius: BorderRadius.circular(8),
-            elevation: 2,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: openAgentPage,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.auto_awesome,
-                      size: 20,
-                      color: scheme.onInverseSurface,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        message,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: scheme.onInverseSurface,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: openAgentPage,
-                      child: Text(
-                        '查看',
-                        style: TextStyle(color: scheme.inversePrimary),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '关闭',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: hideAgentConfirmNotice,
-                      icon: Icon(
-                        Icons.close,
-                        size: 18,
-                        color: scheme.onInverseSurface,
-                      ),
-                    ),
-                  ],
+          child: mobile
+              ? MobileFloatingSurface(key: key, menu: true, child: content)
+              : Material(
+                  key: key,
+                  color: scheme.inverseSurface,
+                  borderRadius: BorderRadius.circular(8),
+                  elevation: 2,
+                  child: content,
                 ),
-              ),
-            ),
-          ),
         ),
       ),
     );

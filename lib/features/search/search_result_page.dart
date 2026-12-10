@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:prism_ui/common_button.dart' as prism;
 import 'package:prism_ui/icons/icons.dart' as prism;
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/mobile_choice.dart';
@@ -99,23 +100,32 @@ class _SearchResultPageState extends State<SearchResultPage> {
         builder: (context) {
           final media = MediaQuery.of(context);
           final top = SliverSearchBar.extentOf(context);
-          final bottom = math.max(
-            media.padding.bottom,
-            media.viewInsets.bottom,
-          );
+          final mobile = MobileUi.enabledOf(context);
+          final bottom =
+              math.max(media.padding.bottom, media.viewInsets.bottom) +
+              (mobile ? 8 : 0);
           if (top + bottom >= media.size.height) return const SizedBox.shrink();
           return Positioned(
             top: top,
-            left: 0,
-            right: 0,
+            left: mobile ? media.padding.left + 8 : 0,
+            right: mobile ? media.padding.right + 8 : 0,
             bottom: bottom,
-            child: Material(
-              child: _Suggestions(controller: suggestionsController),
-            ),
+            child: mobile
+                ? MobileFloatingSurface(
+                    menu: true,
+                    child: _Suggestions(controller: suggestionsController),
+                  )
+                : Material(
+                    child: _Suggestions(controller: suggestionsController),
+                  ),
           );
         },
       );
       Overlay.of(context).insert(suggestionOverlay!);
+      if (MobileUi.enabledOf(context)) {
+        final route = ModalRoute.of(context);
+        if (route != null) suggestionsController.bindBack(route);
+      }
     }
   }
 
@@ -248,14 +258,31 @@ class _SuggestionsController {
   final String sourceKey;
 
   OverlayEntry? entry;
+  LocalHistoryEntry? _back;
+
+  void bindBack(ModalRoute<dynamic> route) {
+    final back = _back = LocalHistoryEntry(
+      impliesAppBarDismissal: false,
+      onRemove: () {
+        _back = null;
+        remove();
+      },
+    );
+    route.addLocalHistoryEntry(back);
+  }
 
   void updateWidget() {
     _state?.update();
   }
 
   void remove() {
-    entry?.remove();
+    final current = entry;
     entry = null;
+    current?.remove();
+    current?.dispose();
+    final back = _back;
+    _back = null;
+    back?.remove();
   }
 
   var suggestions = <Pair<String, TranslationType>>[];
@@ -296,6 +323,14 @@ class _SuggestionsState extends State<_Suggestions> {
       widget.controller._state = this;
     }
     super.didUpdateWidget(oldWidget);
+  }
+
+  @override
+  void dispose() {
+    if (identical(widget.controller._state, this)) {
+      widget.controller._state = null;
+    }
+    super.dispose();
   }
 
   @override
@@ -350,33 +385,48 @@ class _SuggestionsState extends State<_Suggestions> {
       );
     }
 
-    return Column(
-      children: [
-        if (mobile)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: MobileSearchSectionHeader(
-              'Suggestions'.tl,
-              leading: const Icon(Icons.hub_outlined, size: 20),
-              action: MobileToolbarButton(
-                label: 'Clear'.tl,
-                icon: const prism.GlyphIcon(prism.Glyphs.clearField),
-                onPressed: clear,
-              ),
-            ),
-          )
-        else
-          ListTile(
-            leading: const Icon(Icons.hub_outlined),
-            title: Text("Suggestions".tl),
-            trailing: Tooltip(
-              message: "Clear".tl,
-              child: IconButton(
-                icon: const Icon(Icons.clear_all),
-                onPressed: clear,
+    if (mobile) {
+      return CustomScrollView(
+        primary: false,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: MobileSearchSectionHeader(
+                'Suggestions'.tl,
+                leading: const Icon(Icons.hub_outlined, size: 20),
+                action: MobileToolbarButton(
+                  label: 'Clear'.tl,
+                  icon: const prism.GlyphIcon(prism.Glyphs.clearField),
+                  onPressed: clear,
+                ),
               ),
             ),
           ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: SliverList.builder(
+              itemCount: widget.controller.suggestions.length,
+              itemBuilder: (_, index) =>
+                  buildItem(widget.controller.suggestions[index]),
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.hub_outlined),
+          title: Text("Suggestions".tl),
+          trailing: Tooltip(
+            message: "Clear".tl,
+            child: IconButton(
+              icon: const Icon(Icons.clear_all),
+              onPressed: clear,
+            ),
+          ),
+        ),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.symmetric(horizontal: 16),

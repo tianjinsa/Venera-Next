@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/color.dart' as prism;
+import 'package:prism_ui/theme_data.dart' as prism;
 import 'package:venera_next/components/side_bar.dart';
 import 'package:venera_next/components/mobile_large_sheet.dart';
 import 'package:venera_next/components/window_selection_task.dart';
@@ -33,6 +35,7 @@ class ReaderSidebarBinding {
     double width = 400,
     bool showBarrier = true,
     bool useMobileSheet = false,
+    bool styleMobilePanel = false,
     bool coverChrome = false,
     bool presentBeforeNextFrame = false,
     bool Function()? isRequestCurrent,
@@ -117,6 +120,12 @@ class ReaderSidebarBinding {
                   width: width,
                   showBarrier: showBarrier,
                   addTopPadding: false,
+                  mobileScrim: styleMobilePanel
+                      ? prism.Theme.of(context).colorScheme.modalScrim
+                      : null,
+                  // These routes slide over live artwork. Use the Prism tone
+                  // without adding another backdrop sample to the transition.
+                  allowGlass: false,
                   transitionDuration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 300),

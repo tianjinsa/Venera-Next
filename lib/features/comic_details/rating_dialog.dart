@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/foundation/context.dart';
@@ -47,7 +48,7 @@ class _ComicRatingDialogState extends State<ComicRatingDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => SimpleDialog(
+  Widget build(BuildContext context) => AppSimpleDialog(
     title: Text("Rating".tl),
     alignment: Alignment.center,
     children: [

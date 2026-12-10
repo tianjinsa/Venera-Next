@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
+import 'app_dialog.dart';
 import 'consts.dart';
 import 'effects.dart';
 import 'gesture.dart';
+import 'mobile_ui.dart';
 
 const minFlyoutWidth = 256.0;
 const minFlyoutHeight = 128.0;
@@ -106,6 +108,18 @@ class FlyoutState extends State<Flyout> {
   }
 
   void show() {
+    if (MobileUi.enabledOf(context)) {
+      final navigator =
+          widget.navigator ?? Navigator.of(context, rootNavigator: true);
+      navigator.push(
+        ResourceDialogRoute<void>(
+          context: context,
+          builder: widget.flyoutBuilder,
+          themes: InheritedTheme.capture(from: context, to: navigator.context),
+        ),
+      );
+      return;
+    }
     var renderBox = context.findRenderObject() as RenderBox;
     var rect = renderBox.localToGlobal(Offset.zero) & renderBox.size;
     var navigator =
@@ -202,6 +216,13 @@ class FlyoutContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MobileUi.enabledOf(context)) {
+      return AppAlertDialog(
+        title: Text(title),
+        content: content,
+        actions: actions,
+      );
+    }
     return IntrinsicWidth(
       child: BlurEffect(
         borderRadius: BorderRadius.circular(8),

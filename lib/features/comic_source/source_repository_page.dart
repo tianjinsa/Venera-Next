@@ -807,7 +807,7 @@ class _SourceOriginPickerState extends SettingsSaveState<_SourceOriginPicker> {
 
   @override
   Widget build(BuildContext context) => protectSettings(
-    SimpleDialog(
+    AppSimpleDialog(
       title: Text('Manage source origin'.tl),
       children: [
         Padding(

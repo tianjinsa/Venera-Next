@@ -7,6 +7,7 @@ import 'package:venera_next/components/mobile_large_sheet.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/settings_save_state.dart';
 import 'package:intl/intl.dart';
+import 'package:venera_next/components/app_date_picker.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/menu.dart';
@@ -628,7 +629,7 @@ class _ImageFavoritesDialogState extends State<_ImageFavoritesDialog> {
                     final last = end ?? DateTime.now();
                     final initial = start ?? last;
                     final minimum = DateTime(2000);
-                    final date = await showDatePicker(
+                    final date = await showAppDatePicker(
                       context: context,
                       initialDate: initial,
                       firstDate: initial.isBefore(minimum) ? initial : minimum,
@@ -657,7 +658,7 @@ class _ImageFavoritesDialogState extends State<_ImageFavoritesDialog> {
                     final initial = end ?? start ?? DateTime.now();
                     final minimum = start ?? DateTime(2000);
                     final today = DateTime.now();
-                    final date = await showDatePicker(
+                    final date = await showAppDatePicker(
                       context: context,
                       initialDate: initial,
                       firstDate: initial.isBefore(minimum) ? initial : minimum,

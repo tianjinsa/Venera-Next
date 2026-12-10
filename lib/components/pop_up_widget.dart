@@ -1,6 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/color.dart' as prism;
+import 'package:prism_ui/theme_data.dart' as prism;
+import 'app_dialog.dart';
 import 'package:venera_next/foundation/app.dart';
 
 import 'mobile_ui.dart';
@@ -11,11 +14,25 @@ import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 
 class PopUpWidget<T> extends PopupRoute<T> {
-  PopUpWidget(this.widget, {this.onDispose, this.canDismiss});
+  PopUpWidget(
+    this.widget, {
+    this.onDispose,
+    this.canDismiss,
+    BuildContext? sourceContext,
+  }) : _mobile = sourceContext != null && MobileUi.enabledOf(sourceContext),
+       _reducedMotion =
+           sourceContext != null &&
+           MediaQuery.disableAnimationsOf(sourceContext),
+       _mobileScrim = sourceContext != null && MobileUi.enabledOf(sourceContext)
+           ? prism.Theme.of(sourceContext).colorScheme.modalScrim
+           : null;
 
   final Widget widget;
   final VoidCallback? onDispose;
   final bool Function()? canDismiss;
+  final bool _mobile;
+  final bool _reducedMotion;
+  final Color? _mobileScrim;
 
   @override
   void dispose() {
@@ -27,7 +44,7 @@ class PopUpWidget<T> extends PopupRoute<T> {
   }
 
   @override
-  Color? get barrierColor => Colors.black54;
+  Color? get barrierColor => _mobileScrim ?? Colors.black54;
 
   @override
   bool get barrierDismissible => canDismiss?.call() ?? true;
@@ -38,7 +55,7 @@ class PopUpWidget<T> extends PopupRoute<T> {
       : super.popDisposition;
 
   @override
-  String? get barrierLabel => "exit";
+  String? get barrierLabel => _mobile ? "Close".tl : "exit";
 
   @override
   Widget buildPage(
@@ -48,33 +65,38 @@ class PopUpWidget<T> extends PopupRoute<T> {
   ) {
     var height = MediaQuery.of(context).size.height * 0.9;
     bool showPopUp = MediaQuery.of(context).size.width > 500;
+    final contents = Navigator(
+      onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => widget),
+    );
+    final mobilePanel = _mobile && showPopUp;
     Widget body = PopupIndicatorWidget(
       route: this,
-      child: Container(
-        decoration: showPopUp
-            ? BoxDecoration(
-                borderRadius: BorderRadius.all(Radius.circular(12)),
-                boxShadow: context.brightness == ui.Brightness.dark
-                    ? [
-                        BoxShadow(
-                          color: Colors.white.withAlpha(50),
-                          blurRadius: 10,
-                          offset: Offset(0, 2),
-                        ),
-                      ]
-                    : null,
-              )
-            : null,
-        clipBehavior: showPopUp ? Clip.antiAlias : Clip.none,
-        width: showPopUp ? 500 : double.infinity,
-        height: showPopUp ? height : double.infinity,
-        child: ClipRect(
-          child: Navigator(
-            onGenerateRoute: (settings) =>
-                MaterialPageRoute(builder: (context) => widget),
-          ),
-        ),
-      ),
+      child: mobilePanel
+          ? SizedBox(
+              width: 500,
+              height: height,
+              child: MobileFloatingSurface(child: contents),
+            )
+          : Container(
+              decoration: showPopUp
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.all(Radius.circular(12)),
+                      boxShadow: context.brightness == ui.Brightness.dark
+                          ? [
+                              BoxShadow(
+                                color: Colors.white.withAlpha(50),
+                                blurRadius: 10,
+                                offset: Offset(0, 2),
+                              ),
+                            ]
+                          : null,
+                    )
+                  : null,
+              clipBehavior: showPopUp ? Clip.antiAlias : Clip.none,
+              width: showPopUp ? 500 : double.infinity,
+              height: showPopUp ? height : double.infinity,
+              child: ClipRect(child: contents),
+            ),
     );
     if (App.isIOS) {
       body = IOSBackGestureDetector(
@@ -96,7 +118,9 @@ class PopUpWidget<T> extends PopupRoute<T> {
   }
 
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 350);
+  Duration get transitionDuration => _mobile && _reducedMotion
+      ? Duration.zero
+      : const Duration(milliseconds: 350);
 
   @override
   Widget buildTransitions(
@@ -132,7 +156,7 @@ Future<T> showPopUpWidget<T>(BuildContext context, Widget widget) async {
   return await Navigator.of(
     context,
     rootNavigator: true,
-  ).push(PopUpWidget(widget));
+  ).push(PopUpWidget(widget, sourceContext: context));
 }
 
 class PopUpWidgetScaffold extends StatefulWidget {
@@ -159,10 +183,16 @@ class _PopUpWidgetScaffoldState extends State<PopUpWidgetScaffold> {
   @override
   Widget build(BuildContext context) {
     if (MobileUi.enabledOf(context)) {
+      final colors = prism.Theme.of(context).colorScheme;
+      final centered =
+          MediaQuery.sizeOf(context).width > 500 &&
+          PopupIndicatorWidget.maybeOf(context) != null;
       return Material(
+        color: centered ? Colors.transparent : colors.surface,
         child: Column(
           children: [
             MobileToolbar(
+              backgroundColor: Colors.transparent,
               title: Text(
                 widget.title,
                 maxLines: 1,

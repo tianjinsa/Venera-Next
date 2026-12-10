@@ -9,8 +9,9 @@ import 'settings_effects.dart';
 Future<ReaderBorderCrop?> showReaderBorderCropDialog(
   BuildContext context,
   ReaderBorderCrop crop,
-  ReaderCropPreview? preview,
-) {
+  ReaderCropPreview? preview, {
+  bool useMobileSurface = true,
+}) {
   if (preview == null) {
     context.showMessage(message: 'No pages to preview'.tl);
     return Future.value();
@@ -18,15 +19,25 @@ Future<ReaderBorderCrop?> showReaderBorderCropDialog(
   return showAppDialog<ReaderBorderCrop>(
     context: context,
     useRootNavigator: false,
-    builder: (_) => _ReaderBorderCropDialog(crop: crop, preview: preview),
+    mobile: useMobileSurface,
+    builder: (_) => _ReaderBorderCropDialog(
+      crop: crop,
+      preview: preview,
+      useMobileSurface: useMobileSurface,
+    ),
   );
 }
 
 class _ReaderBorderCropDialog extends StatefulWidget {
-  const _ReaderBorderCropDialog({required this.crop, required this.preview});
+  const _ReaderBorderCropDialog({
+    required this.crop,
+    required this.preview,
+    required this.useMobileSurface,
+  });
 
   final ReaderBorderCrop crop;
   final ReaderCropPreview preview;
+  final bool useMobileSurface;
 
   @override
   State<_ReaderBorderCropDialog> createState() =>
@@ -254,6 +265,7 @@ class _ReaderBorderCropDialogState extends State<_ReaderBorderCropDialog> {
       ),
     );
     return AppDialog(
+      useMobileSurface: widget.useMobileSurface,
       insetPadding: const EdgeInsets.all(12),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(

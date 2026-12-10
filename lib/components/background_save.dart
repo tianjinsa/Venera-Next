@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'app_dialog.dart';
+import 'mobile_ui.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -136,11 +137,8 @@ class _SaveIndicatorState extends State<_SaveIndicator>
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    elevation: 3,
-    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-    shape: const CircleBorder(),
-    child: Tooltip(
+  Widget build(BuildContext context) {
+    final content = Tooltip(
       message: widget.failed ? 'Background save failed'.tl : 'Saving...'.tl,
       child: Semantics(
         liveRegion: widget.failed,
@@ -162,8 +160,23 @@ class _SaveIndicatorState extends State<_SaveIndicator>
                 ),
         ),
       ),
-    ),
-  );
+    );
+
+    if (MobileUi.enabledOf(context)) {
+      return MobileFloatingSurface(
+        menu: true,
+        allowGlass: false,
+        shape: const CircleBorder(),
+        child: content,
+      );
+    }
+    return Material(
+      elevation: 3,
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      shape: const CircleBorder(),
+      child: content,
+    );
+  }
 
   @override
   void dispose() {

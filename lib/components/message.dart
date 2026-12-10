@@ -89,41 +89,48 @@ class _ToastOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Theme.of(context).colorScheme.inverseSurface,
-      borderRadius: BorderRadius.circular(8),
-      elevation: 2,
-      textStyle: ts.withColor(Theme.of(context).colorScheme.onInverseSurface),
-      child: IconTheme(
-        data: IconThemeData(
-          color: Theme.of(context).colorScheme.onInverseSurface,
-        ),
-        child: IntrinsicWidth(
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
-            constraints: BoxConstraints(maxWidth: context.width - 32),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (toast.icon != null) toast.icon!.paddingRight(8),
-                Expanded(
-                  child: Text(
-                    toast.message,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+    final colors = Theme.of(context).colorScheme;
+    final mobile = MobileUi.enabledOf(context);
+    final foreground = mobile ? colors.onSurface : colors.onInverseSurface;
+    final content = IconTheme(
+      data: IconThemeData(color: foreground),
+      child: IntrinsicWidth(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+          constraints: BoxConstraints(
+            maxWidth: math.max(0, context.width - 32),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (toast.icon != null) toast.icon!.paddingRight(8),
+              Expanded(
+                child: Text(
+                  toast.message,
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
                   ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (toast.trailing != null) toast.trailing!.paddingLeft(8),
-              ],
-            ),
+              ),
+              if (toast.trailing != null) toast.trailing!.paddingLeft(8),
+            ],
           ),
         ),
       ),
     );
+    return mobile
+        ? MobileFloatingSurface(menu: true, allowGlass: false, child: content)
+        : Material(
+            color: colors.inverseSurface,
+            borderRadius: BorderRadius.circular(8),
+            elevation: 2,
+            textStyle: ts.withColor(colors.onInverseSurface),
+            child: content,
+          );
   }
 }
 

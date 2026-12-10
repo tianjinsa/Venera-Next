@@ -942,6 +942,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
         },
         onClose: () => handle?.close(),
       ),
+      styleMobilePanel: _usesMobileChrome,
     );
   }
 
@@ -975,6 +976,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       ReaderSettingsPanel(
         request: request,
         work: work,
+        useMobileSurface: _usesMobileChrome,
         isCurrent: isCurrent,
         onChanged: (key) {
           if (isCurrent()) {
@@ -985,6 +987,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
         colorPreview: _colorPreview,
       ),
       width: 400,
+      styleMobilePanel: _usesMobileChrome,
       presentBeforeNextFrame: true,
       coverChrome: _usesMobileChrome,
       isRequestCurrent: isCurrent,
@@ -1060,6 +1063,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
         onRetired: () => handle?.close(),
       ),
       width: 500,
+      styleMobilePanel: _usesMobileChrome,
       isRequestCurrent: request.isCurrent,
     );
   }
@@ -1073,7 +1077,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
 
   Future<Offset?> _showSelectImageOverlay() {
     if (_isOpen) openOrClose();
-    return _selectionOverlay.show(context);
+    return _selectionOverlay.show(context, useMobileSurface: _usesMobileChrome);
   }
 }
 

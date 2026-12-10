@@ -230,6 +230,7 @@ Future<void> _sortFolders(
             );
           },
         ),
+        sourceContext: context,
         onDispose: () {
           if (!ended.isCompleted) ended.complete();
         },

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/mobile_dock_inset.dart';
 import 'package:venera_next/components/mobile_global_search_bar.dart';
 import 'package:venera_next/components/mobile_ui.dart';
@@ -232,7 +233,8 @@ void main() {
             .ancestor(of: author, matching: find.byType(SingleChildScrollView))
             .first;
         final menu = tester.getRect(scroller);
-        expect(menu.bottom, closeTo(availableBottom - 8, .01));
+        expect(menu.bottom, lessThanOrEqualTo(availableBottom - 8 + .01));
+        expect(menu.overlaps(bounds), isFalse);
         expect(menu.width, greaterThan(242));
         expect(
           find.ancestor(of: scroller, matching: find.byType(Scrollbar)),
@@ -336,16 +338,20 @@ void main() {
       );
       await tester.enterText(find.byType(EditableText), 'big breasts');
       await tester.pumpAndSettle();
-      final list = find.byType(ListView);
-      expect(list, findsOneWidget);
-      final panel = find
-          .ancestor(of: list, matching: find.byType(Material))
-          .first;
+      final panel = find.byType(MobileFloatingSurface);
+      expect(panel, findsOneWidget);
       expect(
         tester.getRect(panel).top,
         closeTo(tester.getRect(find.byType(MobileGlobalSearchBar)).bottom, .01),
       );
-      expect(tester.getRect(list).bottom, closeTo(620 - 184, .01));
+      expect(tester.getRect(panel).bottom, closeTo(620 - 184 - 8, .01));
+      final navigator = Navigator.of(
+        tester.element(find.byType(SearchResultPage)),
+      );
+      await navigator.maybePop();
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(find.byType(SearchResultPage), findsOneWidget);
       await _finishWrites(tester);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

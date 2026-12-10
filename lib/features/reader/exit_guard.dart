@@ -19,6 +19,7 @@ class ReaderExitGuard extends StatefulWidget {
     required this.child,
     this.onBackRequested,
     this.saveInBackground,
+    this.useMobileSurface,
     super.key,
   });
 
@@ -27,6 +28,7 @@ class ReaderExitGuard extends StatefulWidget {
   final void Function(Object error, StackTrace stackTrace) onError;
   final Widget child;
   final Future<void> Function()? saveInBackground;
+  final bool Function()? useMobileSurface;
 
   /// A visible menu may consume back before the save-and-leave transaction.
   final bool Function()? onBackRequested;
@@ -285,6 +287,8 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
                         ).colorScheme.scrim.withValues(alpha: 0.45),
                         child: Center(
                           child: AppAlertDialog(
+                            useMobileSurface:
+                                widget.useMobileSurface?.call() ?? true,
                             scrollable: true,
                             title: Semantics(
                               liveRegion: true,

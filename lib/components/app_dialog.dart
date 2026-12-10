@@ -146,18 +146,6 @@ class AppDialog extends StatelessWidget {
         child: child,
       );
     }
-    final colors = prism.Theme.of(context).colorScheme;
-    final glass = prism.LiquidGlassScope.of(context);
-    final shape = prism.AppShape.all(prism.AppCorner.alert);
-    final content = prism.Surface(
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      color: glass
-          ? Colors.transparent
-          : prism.SurfaceLevel.floatingOf(colors).colorOf(colors),
-      elevation: glass ? 0 : 3,
-      child: Material(type: MaterialType.transparency, child: child),
-    );
     return Dialog(
       backgroundColor: Colors.transparent,
       elevation: 0,
@@ -167,18 +155,54 @@ class AppDialog extends StatelessWidget {
       insetPadding:
           insetPadding ??
           const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: glass
-          ? prism.LiquidGlass(
-              style: prism.LiquidGlassStyle.alert(colors),
-              clipper: ShapeBorderClipper(
-                shape: shape,
-                textDirection: Directionality.of(context),
-              ),
-              shadows: prism.menuShadows(colors),
-              steadyFrost: true,
-              child: content,
-            )
-          : content,
+      child: MobileFloatingSurface(child: child),
+    );
+  }
+}
+
+/// A single Prism pane for a popup with application-owned contents. The
+/// opaque Prism surface uses the same shape when glass is turned off.
+class MobileFloatingSurface extends StatelessWidget {
+  const MobileFloatingSurface({
+    super.key,
+    required this.child,
+    this.menu = false,
+    this.allowGlass = true,
+    this.shape,
+  });
+
+  final Widget child;
+  final bool menu;
+  final bool allowGlass;
+  final ShapeBorder? shape;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = prism.Theme.of(context).colorScheme;
+    final glass = allowGlass && prism.LiquidGlassScope.of(context);
+    final shape =
+        this.shape ??
+        prism.AppShape.all(menu ? prism.AppCorner.xxl : prism.AppCorner.alert);
+    final content = prism.Surface(
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      color: glass
+          ? Colors.transparent
+          : prism.SurfaceLevel.floatingOf(colors).colorOf(colors),
+      elevation: glass ? 0 : 3,
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+    if (!glass) return content;
+    return prism.LiquidGlass(
+      style: menu
+          ? prism.LiquidGlassStyle.menu(colors)
+          : prism.LiquidGlassStyle.alert(colors),
+      clipper: ShapeBorderClipper(
+        shape: shape,
+        textDirection: Directionality.of(context),
+      ),
+      steadyFrost: true,
+      child: content,
     );
   }
 }
@@ -300,6 +324,38 @@ class AppDialogAction extends StatelessWidget {
         ),
       ),
       child: child,
+    );
+  }
+}
+
+class AppSimpleDialog extends StatelessWidget {
+  const AppSimpleDialog({
+    super.key,
+    required this.title,
+    required this.children,
+    this.alignment,
+  });
+
+  final Widget title;
+  final List<Widget> children;
+  final AlignmentGeometry? alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MobileUi.enabledOf(context)) {
+      return SimpleDialog(
+        alignment: alignment,
+        title: title,
+        children: children,
+      );
+    }
+    return AppAlertDialog(
+      title: title,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
     );
   }
 }

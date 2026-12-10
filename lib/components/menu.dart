@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:prism_ui/shape.dart' as prism;
 import 'package:venera_next/foundation/navigation_admission.dart';
 
+import 'app_dialog.dart';
 import 'mobile_dock_inset.dart';
 import 'mobile_ui.dart';
 
@@ -19,6 +22,7 @@ class MenuRouteController {
     BuildContext context,
     Offset location,
     List<MenuEntry> entries, {
+    Rect? avoid,
     bool Function()? isValid,
     Listenable? changes,
   }) {
@@ -50,6 +54,12 @@ class MenuRouteController {
     final overlayBox =
         navigator.overlay!.context.findRenderObject()! as RenderBox;
     final position = overlayBox.globalToLocal(location);
+    final avoidedBounds = avoid == null
+        ? null
+        : Rect.fromPoints(
+            overlayBox.globalToLocal(avoid.topLeft),
+            overlayBox.globalToLocal(avoid.bottomRight),
+          );
     final theme = InheritedTheme.capture(from: context, to: navigator.context);
     final items = List<MenuEntry>.unmodifiable(entries);
     final dockClearance = MobileDockInset.of(context);
@@ -80,6 +90,7 @@ class MenuRouteController {
       }
       final route = _ContextMenuRoute(
         position: position,
+        avoid: avoidedBounds,
         entries: items,
         dismissLabel: dismissLabel,
         theme: theme,
@@ -221,6 +232,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion>
 class _ContextMenuRoute extends PopupRoute<void> {
   _ContextMenuRoute({
     required this.position,
+    required this.avoid,
     required this.entries,
     required this.theme,
     required this.duration,
@@ -232,6 +244,7 @@ class _ContextMenuRoute extends PopupRoute<void> {
   });
   final String dismissLabel;
   final Offset position;
+  final Rect? avoid;
   final List<MenuEntry> entries;
   final CapturedThemes theme;
   final Duration duration;
@@ -271,10 +284,11 @@ class _ContextMenuRoute extends PopupRoute<void> {
           inset,
           math.min(360, width * scale),
           preferAbove: mobile,
+          avoid: mobile ? avoid : null,
         ),
         child: _MenuContents(
           entries: entries,
-          showScrollThumb: mobile,
+          mobile: mobile,
           onSelect: (entry) {
             if (isCurrent && canSelect()) onSelect(entry);
           },
@@ -292,7 +306,23 @@ class _ContextMenuRoute extends PopupRoute<void> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => FadeTransition(opacity: animation, child: child);
+  ) {
+    if (!mobile || duration == Duration.zero) {
+      return FadeTransition(opacity: animation, child: child);
+    }
+    final eased = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+    return prism.LiquidGlassFade(
+      opacity: eased,
+      child: ScaleTransition(
+        alignment: Alignment(
+          position.dx < MediaQuery.sizeOf(context).width / 2 ? -1 : 1,
+          position.dy < MediaQuery.sizeOf(context).height / 2 ? -1 : 1,
+        ),
+        scale: eased.drive(Tween(begin: .96, end: 1.0)),
+        child: child,
+      ),
+    );
+  }
 }
 
 class _MenuLayout extends SingleChildLayoutDelegate {
@@ -301,34 +331,56 @@ class _MenuLayout extends SingleChildLayoutDelegate {
     this.insets,
     this.width, {
     required this.preferAbove,
+    required this.avoid,
   });
   final Offset position;
   final EdgeInsets insets;
   final double width;
   final bool preferAbove;
+  final Rect? avoid;
+
+  ({double top, double bottom, double above, double below}) _verticalSpace(
+    double height,
+  ) {
+    final top = math.min(insets.top, height);
+    final bottom = math.max(top, height - insets.bottom);
+    final anchor = position.dy.clamp(top, bottom);
+    final bounds = avoid;
+    if (bounds != null) {
+      final above = (bounds.top - 4).clamp(top, bottom);
+      final below = (bounds.bottom + 4).clamp(top, bottom);
+      if (math.max(above - top, bottom - below) >= 48) {
+        return (top: top, bottom: bottom, above: above, below: below);
+      }
+    }
+    return (top: top, bottom: bottom, above: anchor, below: anchor);
+  }
+
   @override
-  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      BoxConstraints(
-        maxWidth: math.max(
-          0,
-          math.min(width, constraints.maxWidth - insets.horizontal),
-        ),
-        maxHeight: math.max(0, constraints.maxHeight - insets.vertical),
-      );
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final space = _verticalSpace(constraints.maxHeight);
+    return BoxConstraints(
+      maxWidth: math.max(
+        0,
+        math.min(width, constraints.maxWidth - insets.horizontal),
+      ),
+      maxHeight: preferAbove
+          ? math.max(space.above - space.top, space.bottom - space.below)
+          : space.bottom - space.top,
+    );
+  }
+
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final left = math.min(insets.left, size.width);
     final right = math.max(left, size.width - insets.right - childSize.width);
-    final top = math.min(insets.top, size.height);
-    final bottom = math.max(top, size.height - insets.bottom);
-    final anchor = position.dy.clamp(top, bottom);
-    final above = anchor - childSize.height;
-    final y = preferAbove && anchor + childSize.height > bottom && above >= top
-        ? above
-        : anchor;
+    final space = _verticalSpace(size.height);
+    final y = preferAbove && childSize.height > space.bottom - space.below
+        ? space.above - childSize.height
+        : space.below;
     return Offset(
       position.dx.clamp(left, right),
-      y.clamp(top, math.max(top, bottom - childSize.height)),
+      y.clamp(space.top, math.max(space.top, space.bottom - childSize.height)),
     );
   }
 
@@ -337,18 +389,19 @@ class _MenuLayout extends SingleChildLayoutDelegate {
       position != oldDelegate.position ||
       insets != oldDelegate.insets ||
       width != oldDelegate.width ||
+      avoid != oldDelegate.avoid ||
       preferAbove != oldDelegate.preferAbove;
 }
 
 class _MenuContents extends StatefulWidget {
   const _MenuContents({
     required this.entries,
-    required this.showScrollThumb,
+    required this.mobile,
     required this.onSelect,
     required this.onDismiss,
   });
   final List<MenuEntry> entries;
-  final bool showScrollThumb;
+  final bool mobile;
   final ValueChanged<MenuEntry> onSelect;
   final VoidCallback onDismiss;
   @override
@@ -385,13 +438,15 @@ class _MenuContentsState extends State<_MenuContents> {
         const SingleActivator(LogicalKeyboardKey.end): () =>
             _focus.last.requestFocus(),
       },
-      child: Material(
-        elevation: 8,
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(4),
-        clipBehavior: Clip.antiAlias,
-        child: _scrollView(context),
-      ),
+      child: widget.mobile
+          ? MobileFloatingSurface(menu: true, child: _scrollView(context))
+          : Material(
+              elevation: 8,
+              color: Theme.of(context).colorScheme.surfaceContainer,
+              borderRadius: BorderRadius.circular(4),
+              clipBehavior: Clip.antiAlias,
+              child: _scrollView(context),
+            ),
     ),
   );
 
@@ -420,7 +475,10 @@ class _MenuContentsState extends State<_MenuContents> {
                         );
                       }
                     },
-                    borderRadius: BorderRadius.circular(4),
+                    customBorder: widget.mobile ? prism.AppShape.md : null,
+                    borderRadius: widget.mobile
+                        ? null
+                        : BorderRadius.circular(4),
                     onTap: () => widget.onSelect(entry),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
@@ -459,7 +517,7 @@ class _MenuContentsState extends State<_MenuContents> {
         ],
       ),
     );
-    if (!widget.showScrollThumb) return scrollView;
+    if (!widget.mobile) return scrollView;
     return ScrollConfiguration(
       behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
       child: Scrollbar(
