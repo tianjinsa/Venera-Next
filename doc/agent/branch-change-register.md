@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-10 [Agent 长对话出字与滚动对照](performance-audit-20261210-agent-stream.md)。A14 按已布局高度平滑跟随，长代码复用已排版的完整行。手动阅读、回到底部、逐行显现、跨段复制和末包收尾有专门回归。
+
 - 分页的远端编码预取只检查当前窗口的有效文件，近邻解码和实际显示保留独立消费者。普通滑动采样只累计坐标，动作执行及目标变更时校验归属；连续按键沿用现有页序与动画。[回归与对照](reader-paging-work-20261209.md)。
 - 2026-12-08 [收藏阅读状态筛选性能优化](performance-audit-20261208-collection-ui.md)。本地收藏按漫画与来源批量读取历史完成状态，保留在途进度、筛选次序与网格选择。实现位于 `lib/features/favorites/local_favorites_page.dart` 与 `lib/features/history/history_repository.dart`，回归见 `local_favorites_refresh_test.dart`、`history_repository_test.dart` 和 `reader_history_progress_test.dart`。
 

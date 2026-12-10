@@ -4,6 +4,8 @@
 
 ## v1.19.0
 
+- 平滑手机 Agent 长回复的自动跟随，缩小长段突然出现时的单帧位移。长代码复用已排版的行，保留水平滚动和复制换行。[回放对照](doc/agent/performance-audit-20261210-agent-stream.md)。
+
 - 将手机上剩余的共享确认、导入、来源、侧栏和异常弹窗接入 Prism。列表长按菜单避开底栏、键盘和被按住的条目。[入口走查](doc/development/mobile_popups_20261210.zh.md)。
 
 - 减少分页阅读中重复的图片缓存读取、连续按键的设置解析和手动滑页的章节校验。[读图与输入对照](doc/agent/reader-paging-work-20261209.md)。
