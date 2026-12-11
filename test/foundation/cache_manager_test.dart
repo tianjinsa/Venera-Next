@@ -46,6 +46,34 @@ void main() {
     );
   }
 
+  test(
+    'thumbnail reads preserve write order and legacy file aliases',
+    () async {
+      final f = fixture();
+      final directory = Directory('${f.root.path}/cache/9')..createSync();
+      File('${directory.path}/shared').writeAsBytesSync([7, 8, 9]);
+      final db = sqlite3.open('${f.root.path}/cache.db');
+      addTearDown(db.dispose);
+      final future = DateTime.now()
+          .add(const Duration(days: 1))
+          .millisecondsSinceEpoch;
+      for (final (key, expires) in [('live', future), ('expired', 0)]) {
+        db.execute(
+          'INSERT INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)',
+          [key, '9', 'shared', expires],
+        );
+      }
+      final first = f.manager.readCache('live');
+      final expired = f.manager.readCache('expired');
+      final refresh = f.manager.writeCache('live', [4, 5]);
+      final latest = f.manager.readCache('live');
+      expect(await first, [7, 8, 9]);
+      expect(await expired, isNull);
+      await refresh;
+      expect(await latest, [4, 5]);
+    },
+  );
+
   test('construction does not scan and start shares one scan', () async {
     var scans = 0;
     final gate = Completer<CacheScanResult>();

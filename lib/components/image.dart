@@ -26,6 +26,7 @@ class AnimatedImage extends StatefulWidget {
     this.filterQuality = FilterQuality.medium,
     this.isAntiAlias = false,
     this.part,
+    this.transitionDuration = const Duration(milliseconds: 200),
     this.onError,
     Map<String, String>? headers,
     int? cacheWidth,
@@ -67,6 +68,8 @@ class AnimatedImage extends StatefulWidget {
   final bool isAntiAlias;
 
   final ImagePart? part;
+
+  final Duration transitionDuration;
 
   final Function? onError;
 
@@ -208,10 +211,9 @@ class _AnimatedImageState extends State<AnimatedImage>
   }
 
   void _handleImageChunk(ImageChunkEvent event) {
-    setState(() {
-      _loadingProgress = event;
-      _lastException = null;
-    });
+    // Progress is diagnostic only. Rebuild if it removes a visible error.
+    _loadingProgress = event;
+    if (_lastException != null) setState(() => _lastException = null);
   }
 
   void _replaceImage({required ImageInfo? info}) {
@@ -336,9 +338,10 @@ class _AnimatedImageState extends State<AnimatedImage>
       result = const Center();
     }
 
+    if (widget.transitionDuration == Duration.zero) return result;
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      reverseDuration: const Duration(milliseconds: 200),
+      duration: widget.transitionDuration,
+      reverseDuration: widget.transitionDuration,
       child: result,
     );
   }

@@ -312,10 +312,14 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
       // never reaches decode above belongs to this provider for disposal.
       final codec = await decode(
         buffer,
-        getTargetSize: (width, height) {
-          dimensions.size = Size(width.toDouble(), height.toDouble());
-          return targetSizeForImage(width, height);
-        },
+        // ResizeImage supplies its own callback for covers. Leave it free
+        // to do so when this provider neither sizes nor measures the pixels.
+        getTargetSize: enableResize || trackOriginalSize
+            ? (width, height) {
+                dimensions.size = Size(width.toDouble(), height.toDouble());
+                return targetSizeForImage(width, height);
+              }
+            : null,
       );
       diagnostic?.finish(bytes: bytes.length);
       return codec;
@@ -358,6 +362,9 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
   }
 
   bool get enableResize => false;
+
+  @protected
+  bool get trackOriginalSize => false;
 
   int get maxLoadAttempts => 4;
 

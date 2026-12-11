@@ -44,6 +44,9 @@ class ReaderImageProvider extends BaseImageProvider<ReaderImageProvider> {
   final int? decodePixelBudget;
 
   @override
+  bool get trackOriginalSize => true;
+
+  @override
   TargetImageSize targetSizeForImage(int width, int height) {
     final budget = decodePixelBudget;
     if (budget == null) return super.targetSizeForImage(width, height);

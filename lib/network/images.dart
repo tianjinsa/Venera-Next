@@ -9,6 +9,7 @@ import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/consts.dart';
 import 'package:venera_next/foundation/image_processing.dart';
+import 'package:venera_next/foundation/log.dart';
 
 import 'app_dio.dart';
 import 'image_http_client.dart';
@@ -227,6 +228,24 @@ abstract class ImageDownloader {
   }
 
   static final _thumbnails = ThumbnailRequestQueue();
+  static int _pendingThumbnailWrites = 0;
+
+  static Future<void> _cacheThumbnail(String key, Uint8List data) async {
+    final write = CacheManager().writeCacheIfMissing(key, data);
+    // Keep a bounded write backlog. Accepted writes are already owned by the
+    // cache queue and will finish before its disposal or a later refresh.
+    if (_pendingThumbnailWrites >= _thumbnails.maxConcurrent) return write;
+    _pendingThumbnailWrites++;
+    unawaited(
+      write.then<void>(
+        (_) => _pendingThumbnailWrites--,
+        onError: (Object error, StackTrace stack) {
+          _pendingThumbnailWrites--;
+          Log.error('Thumbnail cache', error, stack);
+        },
+      ),
+    );
+  }
 
   static Stream<ImageDownloadProgress> _loadThumbnail(
     String url,
@@ -358,7 +377,7 @@ abstract class ImageDownloader {
           await CacheManager().writeCache(cacheKey, data);
           _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
         } else {
-          await CacheManager().writeCacheIfMissing(cacheKey, data);
+          await _cacheThumbnail(cacheKey, data);
         }
         scope.check();
         yield ImageDownloadProgress(

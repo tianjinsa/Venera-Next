@@ -459,6 +459,8 @@ class ComicTile extends StatelessWidget {
         height: detailed ? 384 : 512,
         policy: ResizeImagePolicy.fit,
       ),
+      // Show list covers as soon as the resized frame is available.
+      transitionDuration: Duration.zero,
       gaplessPlayback: true,
       fit: BoxFit.cover,
       width: double.infinity,

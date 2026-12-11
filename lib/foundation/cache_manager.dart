@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'cache_scan.dart';
 import 'log.dart';
 
@@ -23,6 +25,7 @@ class CacheManager {
   final String _cachePath;
   final CacheScanner _scan;
   Future<void> _operations = Future.value();
+  Map<String, Completer<Uint8List?>>? _thumbnailReads;
   Future<void>? _initialScanTask;
   Future<void>? _disposal;
   bool _closing = false;
@@ -34,6 +37,8 @@ class CacheManager {
 
   Future<T> _enqueue<T>(Future<T> Function() operation) {
     if (_closing) return Future.error(StateError('CacheManager is closing'));
+    // A new operation separates reads admitted before and after it.
+    _thumbnailReads = null;
     final next = _operations.then((_) => operation());
     _operations = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
@@ -179,24 +184,69 @@ class CacheManager {
   /// Missing, expired and empty files are discarded before renewal.
   Future<File?> findCache(String key) => _enqueue(() => _findCache(key));
 
-  /// Reads the thumbnail while holding the same queue as refresh writes.
-  Future<Uint8List?> readCache(String key) => _enqueue(() async {
-    final file = await _findCache(key);
-    return file?.readAsBytes();
-  });
+  /// Consecutive thumbnail reads can overlap file I/O. Refresh, eviction and
+  /// shutdown still wait for the group before touching its files.
+  Future<Uint8List?> readCache(String key) {
+    if (_closing) return Future.error(StateError('CacheManager is closing'));
+    final reads = _thumbnailReads ?? _queueThumbnailReads();
+    final existing = reads[key];
+    if (existing != null) {
+      return existing.future.then(
+        (bytes) => bytes == null ? null : Uint8List.fromList(bytes),
+      );
+    }
+    final result = reads[key] = Completer<Uint8List?>();
+    return result.future;
+  }
+
+  Map<String, Completer<Uint8List?>> _queueThumbnailReads() {
+    final reads = <String, Completer<Uint8List?>>{};
+    unawaited(
+      _enqueue(() async {
+        while (reads.isNotEmpty) {
+          final paths = <(Object?, Object?)>{};
+          final next = reads.entries.take(6).toList();
+          await Future.wait(
+            next.map((entry) async {
+              final key = entry.key;
+              var deferredAlias = false;
+              try {
+                final row = _cacheRow(key);
+                if (row == null) {
+                  entry.value.complete(null);
+                  return;
+                }
+                // Legacy entries can name the same file. An expired alias
+                // must not delete a file that an earlier reader still needs.
+                if (!paths.add((row['dir'], row['name']))) {
+                  deferredAlias = true;
+                  return;
+                }
+                final file = await _usableCacheFile(key, row);
+                entry.value.complete(await file?.readAsBytes());
+              } catch (error, stack) {
+                entry.value.completeError(error, stack);
+              } finally {
+                if (!deferredAlias) reads.remove(key);
+              }
+            }),
+          );
+        }
+        if (identical(_thumbnailReads, reads)) _thumbnailReads = null;
+      }),
+    );
+    return _thumbnailReads = reads;
+  }
+
+  Row? _cacheRow(String key) =>
+      _db.select('SELECT * FROM cache WHERE key = ?', [key]).firstOrNull;
 
   Future<File?> _findCache(String key) async {
-    var res = _db.select(
-      '''
-      SELECT * FROM cache
-      WHERE key = ?
-    ''',
-      [key],
-    );
-    if (res.isEmpty) {
-      return null;
-    }
-    var row = res.first;
+    final row = _cacheRow(key);
+    return row == null ? null : _usableCacheFile(key, row);
+  }
+
+  Future<File?> _usableCacheFile(String key, Row row) async {
     var dir = row['dir'] as String;
     var name = row['name'] as String;
     var expires = row['expires'] as int;
