@@ -196,6 +196,43 @@ void main() {
     });
   });
 
+  for (final mode in ['detailed', 'brief', 'gallery']) {
+    testWidgets('Prism follows two points on a $mode result', (tester) async {
+      _configureSource();
+      appdata.settings['comicDisplayMode'] = mode;
+      await _mount(
+        tester,
+        const SearchResultPage(text: 'fixture', sourceKey: 'fixture'),
+        size: const Size(590, 800),
+      );
+      final tile = find.byWidgetPredicate(
+        (widget) => widget is ComicTile && widget.comic.id == '0',
+      );
+      final bounds = tester.getRect(tile);
+      for (final point in [
+        bounds.topLeft + const Offset(22, 20),
+        bounds.topLeft + const Offset(72, 46),
+      ]) {
+        await tester.longPressAt(point);
+        await tester.pumpAndSettle();
+        final menu = find
+            .ancestor(
+              of: find.text('Copy Title'),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first;
+        expect(tester.getTopLeft(menu), point);
+        final navigator = tester.state<NavigatorState>(
+          find.byType(Navigator).first,
+        );
+        navigator.pop();
+        await tester.pumpAndSettle();
+      }
+      await _finishWrites(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final history in [false, true]) {
     testWidgets(
       'bottom comic long press can block its author in ${history ? 'history' : 'source results'}',
@@ -224,7 +261,8 @@ void main() {
         final bounds = tester.getRect(tile);
         final y = math.min(bounds.bottom, availableBottom) - 18;
         expect(y, greaterThan(bounds.top + 8));
-        await tester.longPressAt(Offset(bounds.center.dx, y));
+        final press = Offset(bounds.center.dx, y);
+        await tester.longPressAt(press);
         await tester.pumpAndSettle();
 
         final author = find.text('Author: $_author');
@@ -234,7 +272,10 @@ void main() {
             .first;
         final menu = tester.getRect(scroller);
         expect(menu.bottom, lessThanOrEqualTo(availableBottom - 8 + .01));
-        expect(menu.overlaps(bounds), isFalse);
+        expect(
+          menu.bottom,
+          closeTo(math.min(press.dy, availableBottom - 8), .01),
+        );
         expect(menu.width, greaterThan(242));
         expect(
           find.ancestor(of: scroller, matching: find.byType(Scrollbar)),

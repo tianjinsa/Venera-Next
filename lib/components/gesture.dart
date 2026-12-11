@@ -12,6 +12,7 @@ class ClickInkWell extends InkWell {
     super.onTap,
     super.onDoubleTap,
     super.onLongPress,
+    this.onLongPressAt,
     super.onTapDown,
     super.onTapUp,
     super.onTapCancel,
@@ -35,14 +36,35 @@ class ClickInkWell extends InkWell {
     super.customBorder,
     super.enableFeedback,
     super.excludeFromSemantics,
-  }) : super(mouseCursor: mouseCursor);
+  }) : assert(onLongPress == null || onLongPressAt == null),
+       super(mouseCursor: mouseCursor);
+
+  /// Reports the original global press position, or null for remote and
+  /// accessibility actions.
+  final ValueChanged<Offset?>? onLongPressAt;
 
   @override
-  Widget build(BuildContext context) => TvFocusOutline(
-    borderRadius: borderRadius ?? const BorderRadius.all(Radius.circular(8)),
-    onMenu: onLongPress,
-    child: super.build(context),
-  );
+  Widget build(BuildContext context) {
+    final at = onLongPressAt;
+    final fallback = at == null ? onLongPress : () => at(null);
+    Widget ink = super.build(context);
+    if (at != null) {
+      ink = Semantics(
+        onLongPress: fallback,
+        child: GestureDetector(
+          excludeFromSemantics: true,
+          behavior: HitTestBehavior.opaque,
+          onLongPressStart: (details) => at(details.globalPosition),
+          child: ink,
+        ),
+      );
+    }
+    return TvFocusOutline(
+      borderRadius: borderRadius ?? const BorderRadius.all(Radius.circular(8)),
+      onMenu: fallback,
+      child: ink,
+    );
+  }
 }
 
 class MouseBackDetector extends StatelessWidget {

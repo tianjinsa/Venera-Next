@@ -1138,6 +1138,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'mobile local favorite long press opens actions and can start selection',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final fixture = await _prepare(tester, 3);
+      await tester.pumpWidget(fixture.host(phone: true));
+      await _settle(tester);
+
+      await tester.longPressAt(
+        tester.getTopLeft(_tile('seed-0')) + const Offset(34, 24),
+      );
+      await tester.pumpAndSettle();
+      final select = find.text('Select');
+      expect(select, findsOneWidget);
+      await tester.ensureVisible(select);
+      await tester.pumpAndSettle();
+      await tester.tap(select);
+      await tester.pumpAndSettle();
+      expect(find.text('Selected 1 comics'), findsOneWidget);
+
+      await tester.longPress(_tile('seed-2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Selected 3 comics'), findsOneWidget);
+    },
+  );
+
   testWidgets('long-press range selection retains keyword matches', (
     tester,
   ) async {

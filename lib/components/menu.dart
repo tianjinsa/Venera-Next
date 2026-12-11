@@ -359,14 +359,15 @@ class _MenuLayout extends SingleChildLayoutDelegate {
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final space = _verticalSpace(constraints.maxHeight);
+    final side = math.max(space.above - space.top, space.bottom - space.below);
     return BoxConstraints(
       maxWidth: math.max(
         0,
         math.min(width, constraints.maxWidth - insets.horizontal),
       ),
-      maxHeight: preferAbove
-          ? math.max(space.above - space.top, space.bottom - space.below)
-          : space.bottom - space.top,
+      // A short viewport may only fit one action if the menu crosses the
+      // anchor. The containment clamp still keeps it inside the safe area.
+      maxHeight: preferAbove && side >= 64 ? side : space.bottom - space.top,
     );
   }
 

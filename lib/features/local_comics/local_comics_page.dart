@@ -526,12 +526,14 @@ class _LocalComicsPageState extends SettingsSaveState<LocalComicsPage> {
                 : null,
             showHiddenCount: true,
             selections: selectedComics,
-            onLongPressed: (c, heroID) {
-              setState(() {
-                multiSelectMode = true;
-                selectedComics[c as LocalComic] = true;
-              });
-            },
+            onLongPressed: mobile && !multiSelectMode
+                ? null
+                : (c, heroID) {
+                    setState(() {
+                      multiSelectMode = true;
+                      selectedComics[c as LocalComic] = true;
+                    });
+                  },
             onTap: (c, heroID) {
               if (multiSelectMode) {
                 setState(() {
@@ -555,6 +557,17 @@ class _LocalComicsPageState extends SettingsSaveState<LocalComicsPage> {
             },
             menuBuilder: (c) {
               return [
+                if (mobile && !multiSelectMode)
+                  MenuEntry(
+                    icon: Icons.check,
+                    text: 'Select'.tl,
+                    onClick: () {
+                      setState(() {
+                        multiSelectMode = true;
+                        selectedComics[c as LocalComic] = true;
+                      });
+                    },
+                  ),
                 if (c is LocalComic && c.isIncomplete)
                   MenuEntry(
                     icon: Icons.refresh,

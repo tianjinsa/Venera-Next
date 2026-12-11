@@ -249,15 +249,19 @@ class ComicTile extends StatelessWidget {
     );
   }
 
-  void _onLongPressed(BuildContext context) {
+  void _onLongPressed(BuildContext context, Offset? position) {
     if (onLongPressed != null) {
       onLongPressed!();
       return;
     }
-    onLongPress(context);
+    onLongPress(context, position);
   }
 
-  void onLongPress(BuildContext context) {
+  void onLongPress(BuildContext context, [Offset? position]) {
+    if (position != null) {
+      showMenu(position, context);
+      return;
+    }
     var renderBox = context.findRenderObject() as RenderBox;
     var size = renderBox.size;
     var location = renderBox.localToGlobal(
@@ -496,7 +500,9 @@ class ComicTile extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(12),
           onTap: () => _onTap(context),
-          onLongPress: enableLongPressed ? () => _onLongPressed(context) : null,
+          onLongPressAt: enableLongPressed
+              ? (position) => _onLongPressed(context, position)
+              : null,
           onSecondaryTapDown: (detail) => onSecondaryTap(detail, context),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 24, 8),
@@ -563,7 +569,9 @@ class ComicTile extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(8),
           onTap: () => _onTap(context),
-          onLongPress: enableLongPressed ? () => _onLongPressed(context) : null,
+          onLongPressAt: enableLongPressed
+              ? (position) => _onLongPressed(context, position)
+              : null,
           onSecondaryTapDown: (detail) => onSecondaryTap(detail, context),
           child: Column(
             children: [
@@ -699,7 +707,9 @@ class ComicTile extends StatelessWidget {
           ),
           borderRadius: BorderRadius.circular(8),
           onTap: () => _onTap(context),
-          onLongPress: enableLongPressed ? () => _onLongPressed(context) : null,
+          onLongPressAt: enableLongPressed
+              ? (position) => _onLongPressed(context, position)
+              : null,
           onSecondaryTapDown: (detail) => onSecondaryTap(detail, context),
           child: Padding(
             padding: compact

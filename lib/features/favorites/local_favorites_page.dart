@@ -1408,41 +1408,43 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                 );
               }
             },
-            onLongPressed: (c, heroID) {
-              final visible = _visibleComics;
-              setState(() {
-                if (!multiSelectMode) {
-                  _startSelection();
-                  if (!selectedComics.containsKey(c as FavoriteItem)) {
-                    selectedComics[c] = true;
-                  }
-                  lastSelectedIndex = visible.indexOf(c);
-                } else {
-                  if (lastSelectedIndex != null) {
-                    int start = lastSelectedIndex!;
-                    int end = visible.indexOf(c as FavoriteItem);
-                    if (start > end) {
-                      int temp = start;
-                      start = end;
-                      end = temp;
-                    }
-
-                    for (int i = start; i <= end; i++) {
-                      if (i == lastSelectedIndex) continue;
-
-                      var comic = visible[i];
-                      if (selectedComics.containsKey(comic)) {
-                        selectedComics.remove(comic);
+            onLongPressed: mobile && !multiSelectMode
+                ? null
+                : (c, heroID) {
+                    final visible = _visibleComics;
+                    setState(() {
+                      if (!multiSelectMode) {
+                        _startSelection();
+                        if (!selectedComics.containsKey(c as FavoriteItem)) {
+                          selectedComics[c] = true;
+                        }
+                        lastSelectedIndex = visible.indexOf(c);
                       } else {
-                        selectedComics[comic] = true;
+                        if (lastSelectedIndex != null) {
+                          int start = lastSelectedIndex!;
+                          int end = visible.indexOf(c as FavoriteItem);
+                          if (start > end) {
+                            int temp = start;
+                            start = end;
+                            end = temp;
+                          }
+
+                          for (int i = start; i <= end; i++) {
+                            if (i == lastSelectedIndex) continue;
+
+                            var comic = visible[i];
+                            if (selectedComics.containsKey(comic)) {
+                              selectedComics.remove(comic);
+                            } else {
+                              selectedComics[comic] = true;
+                            }
+                          }
+                        }
+                        lastSelectedIndex = visible.indexOf(c as FavoriteItem);
                       }
-                    }
-                  }
-                  lastSelectedIndex = visible.indexOf(c as FavoriteItem);
-                }
-                _checkExitSelectMode();
-              });
-            },
+                      _checkExitSelectMode();
+                    });
+                  },
           ),
         ],
       ],
