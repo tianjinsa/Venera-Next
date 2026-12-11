@@ -154,6 +154,12 @@ class _TailPainter extends CustomPainter {
         return true;
       });
       if (!complete) return;
+      // Highlighted code uses several token spans on the same surface. The
+      // streamed slice can start before the last token.
+      if (node.text.style?.fontFamily == 'monospace' &&
+          spanBackground == null) {
+        leaf = node.text.toPlainText(includeSemanticsLabels: false);
+      }
       final transform = node.getTransformTo(root);
       final origin = MatrixUtils.transformPoint(transform, Offset.zero);
       if (lastParagraph) {

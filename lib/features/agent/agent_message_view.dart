@@ -565,6 +565,7 @@ class _CachedMarkdown extends StatefulWidget {
 
 class _CachedMarkdownState extends State<_CachedMarkdown> {
   final _chunker = AgentMarkdownChunker();
+  final _chunkKeys = <GlobalKey>[];
 
   static final _seen = Expando<bool>();
   // Keep one target string (owned by the message) and one visible prefix.
@@ -754,7 +755,12 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     // Long responses are parsed in stable chunks: while streaming, only the
     // last chunk changes and is parsed again.
     Widget chunk(int index) {
-      final body = _MarkdownChunk(text: chunks[index], onLink: widget.onLink);
+      if (index == _chunkKeys.length) _chunkKeys.add(GlobalKey());
+      final body = _MarkdownChunk(
+        key: _chunkKeys[index],
+        text: chunks[index],
+        onLink: widget.onLink,
+      );
       if (index != chunks.length - 1 ||
           (widget.livePart == null && !_finishing)) {
         return body;
@@ -801,7 +807,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
 class _MarkdownChunk extends StatefulWidget {
   final String text;
   final Future<void> Function(String?) onLink;
-  const _MarkdownChunk({required this.text, required this.onLink});
+  const _MarkdownChunk({super.key, required this.text, required this.onLink});
   @override
   State<_MarkdownChunk> createState() => _MarkdownChunkState();
 }
@@ -832,6 +838,12 @@ class _MarkdownChunkState extends State<_MarkdownChunk> {
         fontSize: 13,
         backgroundColor: theme.colorScheme.surfaceContainerHighest,
       ),
+      codeblockDecoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHigh,
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      codeblockPadding: const EdgeInsets.all(12),
       tableColumnWidth: const IntrinsicColumnWidth(),
       tableCellsPadding: const EdgeInsets.symmetric(
         horizontal: 12,

@@ -32,6 +32,10 @@ Prism UI 使用 GPL-3.0，固定在 2026-11-23 核对的 Git 主分支提交。�
 
 应用在 Flutter 3.47.9 下直接导入所用组件的公开模块。Prism 的汇总入口还会载入依赖 Flutter 3.50 `ScrollCacheExtent` 的列表组件。Flutter 3.47.9 同期更新了 SDK 锁定项，PDF 引擎跟进 pub.dev 的 0.4.6 修复空安全编译错误。回退时将界面接入、依赖声明、锁文件、依赖清单和 SDK 版本作为一组回退。[PDF 引擎变更记录](https://pub.dev/packages/pdfrx_engine/changelog#046)
 
+## Agent 代码块语法高亮（2026-12-11）
+
+`re_highlight` 固定使用 pub.dev 的 0.0.3，MIT，维护方为 Reqable。该稳定版的 Dart Highlight.js 移植包含 C++、Shell 及其他常见模型输出语言，支持同步生成 `TextSpan`。现有来源脚本编辑器继续使用已有的 `syntax_highlight`，其 0.5.0 内置语法不覆盖 C++ 和 Shell。此处只引入一个直接依赖，锁文件里没有新增传递包。回退时一同恢复围栏构建器和两个依赖清单。[pub.dev 版本与许可证](https://pub.dev/packages/re_highlight/versions/0.0.3)。
+
 ## 当前 Git 依赖
 
 2026-09-28，五个依赖曾改用 `CyrilPeng` 下的现有 fork，并保留固定提交。2026-10-05 起，PhotoView 改为本地包。2026-11-06，滚动列表、WebDAV 和桌面 WebView 也曾收纳为本地包，PNG／7z 和 SAF 包装层由自编模块替代。2026-11-07，滚动列表回归官方 pub.dev 0.3.8，InAppWebView 六包改为同一官方提交，Windows 单包保留实例所有权补丁。加入 Prism UI 后共有 3 个独立 Git 来源、8 个 Git 包和 8 个本地包。回退时同步恢复声明、锁文件和对应清单记录。

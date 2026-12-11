@@ -71,7 +71,7 @@
 | A11 | 源日志、分页代码读取/搜索、精确编辑、限额备份和还原；替换走 Next 事务/回滚，安装更新走来源服务 | `lib/features/agent/agent_tools_code.dart`、`agent_app_bridge.dart`、`agent_source_backups.dart`；`test/agent/agent_more_tools_test.dart` |
 | A12 | Bing、Google、Tavily、DeepSeek 独立配置且默认关闭；验证码/限流如实失败；来源去重 | `lib/features/agent/agent_web_search.dart`、`agent_search_browser.dart`；`test/agent/agent_web_search_test.dart`、`agent_web_search_settings_test.dart` |
 | A13 | Responses/Messages 的原生联网、思考和引用续接；按协议真实能力提供功能 | `lib/features/agent/agent_protocol.dart`；`test/agent/agent_native_search_test.dart`、`agent_protocols_test.dart` |
-| A14 | 长流式内容分块复用、逐行显现、折叠与 Markdown 拖动。手机列表延伸到输入区后方，留足键盘和控件空间。贴底时平滑跟随，离底时保留位置，减少动态效果时直接更新 | `lib/features/agent/` 对话和输入组件；`test/agent/agent_long_content_test.dart`、`agent_markdown_scroll_test.dart`、`agent_floating_composer_test.dart` |
+| A14 | 长流式内容分块复用、逐行显现、折叠与 Markdown 拖动。围栏代码在开放、关闭和重开历史时使用独立主题、语言高亮与横向滚动。手机列表延伸到输入区后方，留足键盘和控件空间。贴底时平滑跟随，离底时保留位置，减少动态效果时直接更新 | `lib/features/agent/` 对话和输入组件；`test/agent/agent_long_content_test.dart`、`agent_markdown_scroll_test.dart`、`agent_stream_tail_test.dart`、`agent_floating_composer_test.dart` |
 | A15 | 手机顶栏展示按钮右上角显示数量，角标与图标共用点击目标。展示懒加载、元数据复用、局部查询、批量通知；完成持久化后才报告写入成功 | `lib/features/agent/agent_app_bridge.dart` 及 Next 数据管理器；`test/agent/agent_showcase_performance_test.dart`、`agent_storage_tools_test.dart` |
 | A16 | `read_web(pages)` 批量 1–5 页，提取 Markdown、分页、缓存、取消及响应限额；不执行网页脚本或下载图片 | `lib/features/agent/agent_web_reader.dart`、`agent_web_readability.dart`；`test/agent/agent_web_reader_test.dart`、`agent_web_readability_test.dart` |
 

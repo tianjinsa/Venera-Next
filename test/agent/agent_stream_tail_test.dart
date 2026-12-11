@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -9,12 +10,17 @@ import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_message_view.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_stream_tail.dart';
+import 'package:venera_next/features/agent/agent_store.dart';
 
 import 'agent_test_support.dart' show agentGlyphInk;
 
 const _scene = ValueKey('reply-scene');
 
-Widget _reply(AgentMessage message, {bool reduceMotion = false}) => MaterialApp(
+Widget _reply(
+  AgentMessage message, {
+  bool reduceMotion = false,
+  Brightness brightness = Brightness.light,
+}) => MaterialApp(
   home: MediaQuery(
     data: MediaQueryData(
       size: const Size(360, 800),
@@ -42,7 +48,10 @@ Widget _reply(AgentMessage message, {bool reduceMotion = false}) => MaterialApp(
       ),
     ),
   ),
-  theme: ThemeData(scaffoldBackgroundColor: Colors.white),
+  theme: ThemeData(
+    brightness: brightness,
+    scaffoldBackgroundColor: Colors.white,
+  ),
 );
 
 /// Use the darkest pixel in each actual glyph box, independent of the font.
@@ -257,6 +266,107 @@ void main() {
         expect(await _ink(tester, 'x=11'), settled);
         await tester.pumpAndSettle();
         expect(find.byType(AgentStreamTail), findsNothing);
+      },
+    );
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'highlighted fence survives completion and history ($brightness)',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(285, 650);
+        addTearDown(tester.view.reset);
+        String? copied;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        final code = '  const int number = 42;\n\n  // ${'a' * 100}';
+        final part = <String, dynamic>{'type': 'text', 'text': '```cpp\n$code'};
+        final root = await tester.runAsync(
+          () => Directory.systemTemp.createTemp('agent-fences-'),
+        );
+        addTearDown(() => root!.deleteSync(recursive: true));
+        final store = (await tester.runAsync(
+          () => AgentStore.open(root!.path),
+        ))!;
+        final conversation = store.createConversation();
+        final message = AgentMessage(
+          id: 'fenced',
+          conversationId: conversation.id,
+          role: 'assistant',
+          createdAt: 1,
+          parts: [part],
+          state: 'running',
+        );
+        final rich = find.byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == code,
+        );
+        RenderParagraph check() {
+          expect(find.text('cpp'), findsOneWidget);
+          final paragraph = tester.renderObject<RenderParagraph>(rich);
+          expect(paragraph.text.style!.fontFamily, 'monospace');
+          final colors = <Color>{};
+          paragraph.text.visitChildren((span) {
+            if (span.style?.color case final color?) colors.add(color);
+            return true;
+          });
+          expect(colors.length, greaterThan(1));
+          final theme = Theme.of(tester.element(rich));
+          final decoration =
+              tester
+                      .widget<MarkdownBody>(find.byType(MarkdownBody))
+                      .styleSheet!
+                      .codeblockDecoration!
+                  as BoxDecoration;
+          expect(decoration.color, theme.colorScheme.surfaceContainerHigh);
+          final horizontal = find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.right,
+          );
+          expect(
+            tester.state<ScrollableState>(horizontal).position.maxScrollExtent,
+            greaterThan(100),
+          );
+          return paragraph;
+        }
+
+        await tester.pumpWidget(_reply(message, brightness: brightness));
+        await tester.pumpAndSettle();
+        final streaming = check();
+        part['text'] += '\n```';
+        message.state = 'done';
+        await tester.pumpWidget(_reply(message, brightness: brightness));
+        await tester.pumpAndSettle();
+        expect(check(), same(streaming));
+        store.saveMessage(message);
+        store.close();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        final reopened = (await tester.runAsync(
+          () => AgentStore.open(root!.path),
+        ))!;
+        final historical = reopened.messages(conversation.id).single;
+        reopened.close();
+        await tester.pumpWidget(_reply(historical, brightness: brightness));
+        await tester.pumpAndSettle();
+        check();
+        await tester.tap(find.byIcon(Icons.copy_outlined));
+        expect(copied, code);
+        expect(tester.takeException(), isNull);
       },
     );
   }
