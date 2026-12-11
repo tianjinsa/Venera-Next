@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:path/path.dart' as path;
 import 'package:venera_next/foundation/file_system.dart';
 
@@ -67,6 +69,12 @@ class ComicFileSystemLayout {
     };
     return _build(root, entries, chapterEntries);
   }
+
+  /// CBZ extraction stages files in the app's native cache directory. Only
+  /// pass its path to the worker, keeping provider-backed directories on their
+  /// existing I/O path.
+  static Future<ComicFileSystemLayout> inspectExtractedArchive(String path) =>
+      Isolate.run(() => inspect(Directory(path), unwrapSingleDirectory: true));
 
   static Future<ComicFileSystemLayout> inspectAsync(
     Directory directory, {

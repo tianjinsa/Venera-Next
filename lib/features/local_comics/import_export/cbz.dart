@@ -157,9 +157,8 @@ abstract class CBZ {
     Directory workspace,
     Future<void> Function(LocalComic comic)? registerComic,
   ) async {
-    final layout = ComicFileSystemLayout.inspect(
-      workspace,
-      unwrapSingleDirectory: true,
+    final layout = await ComicFileSystemLayout.inspectExtractedArchive(
+      workspace.path,
     );
     final cache = layout.root;
     var metaDataFile = File(FilePath.join(cache.path, 'metadata.json'));
