@@ -6,6 +6,8 @@
 
 ## 维护基线与状态
 
+- 2026-12-11 CBZ 在后台检查应用缓存内的解包目录，继续共用原有的页序和封面规则。代理查询只读取代理项，历史保留和应用锁控件按各自的值和语言更新。实现见 `cbz.dart`、`file_system_layout.dart`、`proxy.dart` 和 `app_controls.dart`。[测量与复跑](performance-audit-20261211-settings-io.md)。
+
 - 2026-12-11 [目录、Agent 接收与 Cookie 查询对照](performance-audit-20261211.md)。漫画图片页序与首个命名封面的规则由 `comic_file_rules.dart` 和 `file_system_layout.dart` 保留；A03/A06 的工具片段、思考签名、完成项和活动等待归属由协议与控制器回归覆盖。Cookie 仍按原域及路径取值、清理过期行，数据库更换时继续执行原准入检查。
 
 - 2026-12-10 [Agent 工具续读、参数错误与模型回执](migration.md#agent-工具续读参数错误与模型回执2026-12-10)。A06/A10/A16 保留逐源分页、写入确认、局部批次回执和本地完整记录。模型请求保留原生工具配对，网页能按实际收到的偏移续读。回归见 `agent_more_tools_test.dart`、`agent_controller_test.dart`、`agent_web_reader_test.dart` 和 `agent_tool_projection_test.dart`。

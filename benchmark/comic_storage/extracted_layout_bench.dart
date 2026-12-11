@@ -10,7 +10,7 @@ Future<void> main() async {
     for (var i = 0; i < 20; i++) {
       final chapter = Directory('${wrapped.path}/chapter-$i')..createSync();
       for (var j = 199; j >= 0; j--) {
-        File('${chapter.path}/第${j}页.jpg').createSync();
+        File('${chapter.path}/第$j页.jpg').createSync();
       }
     }
     for (final worker in [false, true]) {
