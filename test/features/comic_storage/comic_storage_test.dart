@@ -66,6 +66,7 @@ void main() {
     test('uses root pages for a mixed flat and chapter layout', () {
       final temp = Directory.systemTemp.createTempSync('comic_layout_');
       try {
+        File(FilePath.join(temp.path, 'cover.webp')).writeAsBytesSync([1]);
         File(FilePath.join(temp.path, 'cover.JPG')).writeAsBytesSync([1]);
         File(FilePath.join(temp.path, '10.jpg')).writeAsBytesSync([1]);
         File(FilePath.join(temp.path, '2.jpg')).writeAsBytesSync([1]);

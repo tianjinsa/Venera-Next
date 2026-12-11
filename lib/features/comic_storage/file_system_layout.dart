@@ -95,11 +95,7 @@ class ComicFileSystemLayout {
       nameOf: (file) => file.name,
     );
     final cover = findNamedComicCover(rootImages, nameOf: (file) => file.name);
-    final rootPages = sortedComicImageEntries(
-      rootImages,
-      nameOf: (file) => file.name,
-      includeCover: false,
-    );
+    rootImages.removeWhere((file) => isNamedComicCover(file.name));
     final directories = entries.whereType<Directory>().toList()
       ..sort((a, b) => compareComicFileNames(a.name, b.name));
     final chapters = <ComicFileSystemChapter>[];
@@ -115,24 +111,20 @@ class ComicFileSystemLayout {
         chapterImages,
         nameOf: (file) => file.name,
       );
-      final pages = sortedComicImageEntries(
-        chapterImages,
-        nameOf: (file) => file.name,
-        includeCover: false,
-      );
-      if (pages.isEmpty) continue;
+      chapterImages.removeWhere((file) => isNamedComicCover(file.name));
+      if (chapterImages.isEmpty) continue;
       chapters.add(
         ComicFileSystemChapter(
           title: chapterDirectory.name,
           directory: chapterDirectory,
-          pages: pages,
+          pages: chapterImages,
           cover: chapterCover,
         ),
       );
     }
     return ComicFileSystemLayout(
       root: root,
-      rootPages: rootPages,
+      rootPages: rootImages,
       chapters: chapters,
       nestedDirectories: nestedDirectories,
       cover: cover,

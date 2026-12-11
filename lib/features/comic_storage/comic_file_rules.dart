@@ -48,14 +48,18 @@ List<T> sortedComicImageEntries<T>(
   required String Function(T entry) nameOf,
   bool includeCover = true,
 }) {
-  final result = entries.where((entry) {
+  final images = <(T, _ComicFileName)>[];
+  for (final entry in entries) {
     final name = nameOf(entry);
-    return !isIgnoredComicStorageEntry(name) &&
-        isComicImageFileName(name) &&
-        (includeCover || !isNamedComicCover(name));
-  }).toList();
-  result.sort((a, b) => compareComicFileNames(nameOf(a), nameOf(b)));
-  return result;
+    if (isIgnoredComicStorageEntry(name) ||
+        !isComicImageFileName(name) ||
+        (!includeCover && isNamedComicCover(name))) {
+      continue;
+    }
+    images.add((entry, _ComicFileName(name)));
+  }
+  images.sort((a, b) => a.$2.compareTo(b.$2));
+  return [for (final image in images) image.$1];
 }
 
 T? findNamedComicCover<T>(
@@ -68,32 +72,46 @@ T? findNamedComicCover<T>(
   return null;
 }
 
-int compareComicFileNames(String a, String b) {
-  final aName = _baseName(a);
-  final bName = _baseName(b);
-  final parts = RegExp(r'\d+|\D+');
-  final aParts = parts.allMatches(aName.toLowerCase()).toList();
-  final bParts = parts.allMatches(bName.toLowerCase()).toList();
-  for (var i = 0; i < aParts.length && i < bParts.length; i++) {
-    final left = aParts[i].group(0)!;
-    final right = bParts[i].group(0)!;
-    final leftNumber = left.codeUnitAt(0) >= 48 && left.codeUnitAt(0) <= 57;
-    final rightNumber = right.codeUnitAt(0) >= 48 && right.codeUnitAt(0) <= 57;
-    int comparison;
-    if (leftNumber && rightNumber) {
-      // Comparing significant digit counts avoids overflowing large IDs.
-      final l = left.replaceFirst(RegExp(r'^0+'), '');
-      final r = right.replaceFirst(RegExp(r'^0+'), '');
-      comparison = l.length.compareTo(r.length);
-      if (comparison == 0) comparison = l.compareTo(r);
-    } else {
-      comparison = left.compareTo(right);
-    }
-    if (comparison != 0) return comparison;
+int compareComicFileNames(String a, String b) =>
+    _ComicFileName(a).compareTo(_ComicFileName(b));
+
+/// Parse each image name once for a batch sort. Keep the original spelling
+/// for the legacy tie-breaker (case and leading zeros).
+class _ComicFileName {
+  static final _runs = RegExp(r'\d+|\D+');
+  static final _leadingZeros = RegExp(r'^0+');
+  final String name;
+  late final parts = [
+    for (final match in _runs.allMatches(name.toLowerCase()))
+      _part(match.group(0)!),
+  ];
+
+  _ComicFileName(String path) : name = _baseName(path);
+
+  static (String, String?) _part(String text) {
+    final first = text.codeUnitAt(0);
+    final digits = first >= 48 && first <= 57;
+    return (text, digits ? text.replaceFirst(_leadingZeros, '') : null);
   }
-  final lengthComparison = aParts.length.compareTo(bParts.length);
-  if (lengthComparison != 0) return lengthComparison;
-  return compareLegacyComicFileNames(a, b);
+
+  int compareTo(_ComicFileName other) {
+    for (var i = 0; i < parts.length && i < other.parts.length; i++) {
+      final (left, leftDigits) = parts[i];
+      final (right, rightDigits) = other.parts[i];
+      if (leftDigits != null && rightDigits != null) {
+        // Significant digit counts also order IDs too large for an int.
+        final length = leftDigits.length.compareTo(rightDigits.length);
+        if (length != 0) return length;
+        final value = leftDigits.compareTo(rightDigits);
+        if (value != 0) return value;
+      } else {
+        final value = left.compareTo(right);
+        if (value != 0) return value;
+      }
+    }
+    final length = parts.length.compareTo(other.parts.length);
+    return length != 0 ? length : compareLegacyComicFileNames(name, other.name);
+  }
 }
 
 /// Used to locate saved pages when upgrading from lexical page ordering.
