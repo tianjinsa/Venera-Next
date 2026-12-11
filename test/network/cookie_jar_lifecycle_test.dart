@@ -21,6 +21,42 @@ void main() {
     directory.deleteSync(recursive: true);
   });
 
+  test('header lookup purges expired rows and retains other paths', () {
+    final page = Uri.parse('https://library.example.test/path');
+    final jar = CookieJarSql(path);
+    addTearDown(jar.dispose);
+    final db = sqlite3.open(path);
+    addTearDown(db.dispose);
+    final past = DateTime.utc(2000).millisecondsSinceEpoch;
+    for (final (name, domain, cookiePath, expiry) in [
+      ('session', page.host, '/', null),
+      ('session', '.example.test', '/', null),
+      ('expired', '.example.test', '/other', past),
+      ('later', '.example.test', '/other', null),
+      ('unrelated', 'another.test', '/', past),
+    ]) {
+      db.execute('INSERT INTO cookies VALUES (?, ?, ?, ?, ?, 1, 1)', [
+        name,
+        domain,
+        domain,
+        cookiePath,
+        expiry,
+      ]);
+    }
+    expect(
+      jar.loadForRequestCookieHeader(page),
+      'session=library.example.test',
+    );
+    expect(
+      db.select('SELECT name FROM cookies ORDER BY name').map((r) => r['name']),
+      ['later', 'session', 'session', 'unrelated'],
+    );
+    expect(
+      jar.loadForRequestCookieHeader(page.resolve('/other')),
+      contains('later=.example.test'),
+    );
+  });
+
   test('schema failure releases the opened connection and allows retry', () {
     sqlite3.open(path).dispose();
     late Database opened;

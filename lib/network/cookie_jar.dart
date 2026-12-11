@@ -138,12 +138,9 @@ class CookieJarSql {
       cookies.addAll(_loadWithDomain(domain));
     }
 
-    // check expires
-    var expires = cookies.where(
-      (cookie) =>
-          cookie.expires != null && cookie.expires!.isBefore(DateTime.now()),
-    );
-    for (var cookie in expires) {
+    bool isExpired(Cookie cookie) =>
+        cookie.expires?.isBefore(DateTime.now()) ?? false;
+    for (final cookie in cookies.where(isExpired)) {
       _db.execute(
         '''
         DELETE FROM cookies
@@ -153,12 +150,12 @@ class CookieJarSql {
       );
     }
 
-    return cookies
-        .where(
-          (element) =>
-              !expires.contains(element) && _checkPathMatch(uri, element.path),
-        )
-        .toList();
+    // Check each cookie directly after cleanup, including any that expired
+    // during the synchronous deletes.
+    cookies.removeWhere(
+      (cookie) => isExpired(cookie) || !_checkPathMatch(uri, cookie.path),
+    );
+    return cookies;
   }
 
   bool _checkPathMatch(Uri uri, String? cookiePath) {
