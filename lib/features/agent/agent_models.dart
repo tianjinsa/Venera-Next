@@ -109,10 +109,17 @@ class AgentArgumentException extends AgentException {
 /// Source requests cannot be aborted, but their late results must be ignored.
 class AgentRun {
   final _cancelled = Completer<void>();
+  // A completed SSE line must release its waiter even while the run continues.
+  final _activeWaits = <void Function()>{};
   bool get isCancelled => _cancelled.isCompleted;
   Future<void> get whenCancelled => _cancelled.future;
   void cancel() {
-    if (!isCancelled) _cancelled.complete();
+    if (isCancelled) return;
+    _cancelled.complete();
+    for (final stop in _activeWaits) {
+      stop();
+    }
+    _activeWaits.clear();
   }
 
   void check() {
@@ -126,17 +133,21 @@ class AgentRun {
     Duration timeout = const Duration(seconds: 30),
   }) async {
     check();
+    final cancelled = Completer<T>();
+    void stop() =>
+        cancelled.completeError(const AgentException('CANCELLED', '已停止等待'));
+    _activeWaits.add(stop);
     try {
-      final result = await Future.any<T>([
+      final result = await Future.any([
         work,
-        whenCancelled.then<T>(
-          (_) => throw const AgentException('CANCELLED', '已停止等待'),
-        ),
+        cancelled.future,
       ]).timeout(timeout);
       check();
       return result;
     } on TimeoutException {
       throw const AgentException('TIMEOUT', '请求超时，请稍后重试');
+    } finally {
+      _activeWaits.remove(stop);
     }
   }
 }

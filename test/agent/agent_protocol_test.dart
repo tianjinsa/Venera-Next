@@ -49,6 +49,30 @@ const _model = AgentModel(
 );
 
 void main() {
+  test('shared run cancels only live waits and absorbs late errors', () async {
+    final run = AgentRun();
+    final expired = Completer<int>();
+    final pending = [Completer<int>(), Completer<int>()];
+    final cancelled = throwsA(
+      isA<AgentException>().having((error) => error.code, 'code', 'CANCELLED'),
+    );
+    final observed = [
+      for (final item in pending) expectLater(run.wait(item.future), cancelled),
+    ];
+    await expectLater(run.wait(Future.value(7)), completion(7));
+    await expectLater(
+      run.wait(expired.future, timeout: Duration.zero),
+      throwsA(isA<AgentException>().having((e) => e.code, 'code', 'TIMEOUT')),
+    );
+    run.cancel();
+    run.cancel();
+    await Future.wait(observed);
+    expired.completeError(StateError('late timeout'));
+    pending.first.completeError(StateError('late cancellation'));
+    pending.last.complete(1);
+    await Future<void>.delayed(Duration.zero);
+  });
+
   test('SSE handles split UTF-8, CRLF, multiple tool indexes and usage', () async {
     final content =
         ': keepalive\r\n\r\n${_event({'content': '中文', 'reasoning_content': '考虑'})}${_event({

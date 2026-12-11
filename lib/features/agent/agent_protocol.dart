@@ -467,7 +467,7 @@ String agentClip(String value, int length) =>
 class _ToolFragments {
   String id = '';
   String name = '';
-  String arguments = '';
+  final arguments = StringBuffer();
 }
 
 List<AgentToolCall> _collectCalls(Map<int, _ToolFragments> fragments) {
@@ -479,7 +479,8 @@ List<AgentToolCall> _collectCalls(Map<int, _ToolFragments> fragments) {
     if (call.id.isEmpty || call.name.isEmpty || !ids.add(call.id)) {
       throw const FormatException('Incomplete or duplicate tool call');
     }
-    final arguments = call.arguments.trim().isEmpty ? '{}' : call.arguments;
+    final raw = call.arguments.toString();
+    final arguments = raw.trim().isEmpty ? '{}' : raw;
     agentObject(jsonDecode(arguments));
     calls.add(AgentToolCall(call.id, call.name, arguments));
   }
@@ -538,7 +539,7 @@ class _ChatStream extends AgentStreamState {
         final function = agentObject(call['function'] ?? {});
         final name = function['name'] as String?;
         if (name != null && name != buffer.name) buffer.name += name;
-        buffer.arguments += function['arguments'] as String? ?? '';
+        buffer.arguments.write(function['arguments'] as String? ?? '');
       }
     }
     _finish = choice['finish_reason'] as String? ?? _finish;
@@ -597,12 +598,14 @@ class _ResponsesStream extends AgentStreamState {
           _fragments[index] = _ToolFragments()
             ..id = item['call_id'] as String? ?? ''
             ..name = item['name'] as String? ?? ''
-            ..arguments = item['arguments'] as String? ?? '';
+            ..arguments.write(item['arguments'] as String? ?? '');
         }
       case 'response.function_call_arguments.delta':
         if (index is int) {
-          _fragments.putIfAbsent(index, _ToolFragments.new).arguments +=
-              event['delta'] as String? ?? '';
+          _fragments
+              .putIfAbsent(index, _ToolFragments.new)
+              .arguments
+              .write(event['delta'] as String? ?? '');
         }
       case 'response.output_item.done':
         if (index is int) _item(index, agentObject(event['item']));
@@ -625,7 +628,7 @@ class _ResponsesStream extends AgentStreamState {
       _fragments[index] = _ToolFragments()
         ..id = item['call_id'] as String? ?? ''
         ..name = item['name'] as String? ?? ''
-        ..arguments = item['arguments'] as String? ?? '';
+        ..arguments.write(item['arguments'] as String? ?? '');
     }
   }
 
@@ -767,6 +770,15 @@ class _MessagesStream extends AgentStreamState {
     _ => null,
   };
 
+  void _append(AgentJson block, String field, Object? value) {
+    final previous = block[field];
+    if (previous is StringBuffer) {
+      previous.write(value);
+    } else {
+      block[field] = StringBuffer(previous ?? '')..write(value);
+    }
+  }
+
   void _mergeUsage(Object? value) {
     if (value is! Map) return;
     value.forEach((key, v) {
@@ -813,15 +825,13 @@ class _MessagesStream extends AgentStreamState {
         final delta = agentObject(event['delta']);
         switch (delta['type']) {
           case 'text_delta':
-            block['text'] = '${block['text'] ?? ''}${delta['text']}';
+            _append(block, 'text', delta['text']);
             emit('text', delta['text']);
           case 'thinking_delta':
-            block['thinking'] =
-                '${block['thinking'] ?? ''}${delta['thinking']}';
+            _append(block, 'thinking', delta['thinking']);
             emit('reasoning', delta['thinking']);
           case 'signature_delta':
-            block['signature'] =
-                '${block['signature'] ?? ''}${delta['signature']}';
+            _append(block, 'signature', delta['signature']);
           case 'input_json_delta':
             _json[index]?.write(delta['partial_json'] as String? ?? '');
           case 'citations_delta':
@@ -867,6 +877,13 @@ class _MessagesStream extends AgentStreamState {
 
   List<AgentJson> get _ordered {
     final indexes = _blocks.keys.toList()..sort();
+    // Materialize once for signed history, citations and the final response.
+    for (final block in _blocks.values) {
+      for (final field in const ['text', 'thinking', 'signature']) {
+        final value = block[field];
+        if (value is StringBuffer) block[field] = value.toString();
+      }
+    }
     return [for (final i in indexes) _blocks[i]!];
   }
 
@@ -880,7 +897,7 @@ class _MessagesStream extends AgentStreamState {
       fragments[i] = _ToolFragments()
         ..id = block['id'] as String? ?? ''
         ..name = block['name'] as String? ?? ''
-        ..arguments = jsonEncode(block['input'] ?? const {});
+        ..arguments.write(jsonEncode(block['input'] ?? const {}));
     }
     return _collectCalls(fragments);
   }

@@ -1,20 +1,17 @@
 part of 'agent_tools.dart';
 
 const _stringArg = {'type': 'string'};
-const _sourceArg = {'type': 'string', 'description': '漫画源 key，来自 list_sources'};
-const _comicIdArg = {'type': 'string', 'description': '源内原始漫画 ID'};
-const _pageArg = {'type': 'integer', 'minimum': 1, 'description': '页码，从1开始'};
-const _cursorArg = {
-  'type': 'string',
-  'description': '游标式翻页时填写上次结果的 next_cursor',
-};
+const _sourceArg = {'type': 'string', 'description': '源 key，见 list_sources'};
+const _comicIdArg = {'type': 'string', 'description': '源内漫画 ID'};
+const _pageArg = {'type': 'integer', 'minimum': 1, 'description': '页码从1起'};
+const _cursorArg = {'type': 'string', 'description': '续页传上次的 next_cursor'};
 const _keywordArg = {'type': 'string', 'description': '按标题、作者、标签过滤'};
 
 AgentJson _pageSizeArg(int fallback, int maximum) => {
   'type': 'integer',
   'minimum': 1,
   'maximum': maximum,
-  'description': '每页条数，默认$fallback，最多$maximum',
+  'description': '每页默认$fallback条',
 };
 
 AgentJson _webSearchSchema(Iterable<AgentSearchEngine> engines) => _schema(
@@ -27,7 +24,7 @@ AgentJson _webSearchSchema(Iterable<AgentSearchEngine> engines) => _schema(
       'type': 'integer',
       'minimum': 1,
       'maximum': 10,
-      'description': '最多返回多少条结果，默认5，最多10',
+      'description': '默认5条',
     },
   },
   ['engine', 'query'],
@@ -47,8 +44,7 @@ AgentJson _comicsArg(int maximum) => {
       },
     ],
   },
-  'description':
-      '最多$maximum本。提供 source_key 和 comic_id，支持文本或图片识别出的ID。工具自行读取本地资料或请求源详情，无需先搜索、解析或检查；逐项返回结果',
+  'description': '可用文本或图片识别的 ID 直接调用；按需取本地或源资料，逐项回执',
 };
 
 AgentJson _schema(
@@ -116,7 +112,7 @@ final _agentToolSchemas = <AgentJson>[
               'type': 'integer',
               'minimum': 1,
               'maximum': 30000,
-              'description': '本页正文字符预算，默认12000，最多30000',
+              'description': '本页字符预算，默认12000',
             },
           },
           'required': ['url'],
@@ -223,7 +219,7 @@ final _agentToolSchemas = <AgentJson>[
               'type': 'integer',
               'minimum': 1,
               'maximum': 500,
-              'description': '行数，默认200，最多500',
+              'description': '默认200行',
             },
           },
           'required': ['source_key'],
@@ -421,7 +417,7 @@ final _agentToolSchemas = <AgentJson>[
   ),
   _schema(
     'comic_chapters',
-    '分页读取漫画章节目录（每页默认30个），返回序号、ID、标题及总页数；详情会短暂缓存，翻页不重复请求。可按分组读取。章节 ID 用于 download_start',
+    '分页读取漫画章节目录（默认30个），返回序号、ID、标题及总页数；详情会短暂缓存，翻页不重复请求。可按分组读取。章节 ID 用于 download_start',
     {
       'source_key': _sourceArg,
       'comic_id': _comicIdArg,
@@ -510,16 +506,12 @@ final _agentToolSchemas = <AgentJson>[
     'page': _pageArg,
     'page_size': _pageSizeArg(50, 200),
   }),
-  _schema(
-    'fav_list',
-    '分页浏览或搜索本地收藏：keyword 按标题、作者、标签搜索；指定 folder 只查该收藏夹，省略则查全部收藏夹并标明所在收藏夹',
-    {
-      'folder': _stringArg,
-      'keyword': _keywordArg,
-      'page': _pageArg,
-      'page_size': _pageSizeArg(20, 50),
-    },
-  ),
+  _schema('fav_list', '分页查本地收藏；指定 folder 查单夹，省略查全部并标明所在夹', {
+    'folder': _stringArg,
+    'keyword': _keywordArg,
+    'page': _pageArg,
+    'page_size': _pageSizeArg(20, 50),
+  }),
   _schema(
     'fav_add',
     '直接批量加入指定的本地收藏夹；内部自动查重并取得必要元数据，无需先查详情或状态；返回成功、已存在、不存在的数量和列表，并自动在收藏展示分组中显示',
@@ -588,7 +580,7 @@ final _agentToolSchemas = <AgentJson>[
   ),
 
   // Read later.
-  _schema('later_list', '分页浏览或搜索稍后再看；keyword 按标题、作者、标签搜索', {
+  _schema('later_list', '分页浏览或搜索稍后再看', {
     'keyword': _keywordArg,
     'page': _pageArg,
     'page_size': _pageSizeArg(20, 50),
