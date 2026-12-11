@@ -13,7 +13,37 @@ import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
 import 'package:venera_next/foundation/log.dart';
+import 'package:venera_next/foundation/preferences.dart';
 import 'package:venera_next/foundation/translations.dart';
+
+abstract class _AppPreferenceState<W extends StatefulWidget, T>
+    extends SettingsSaveState<W> {
+  Preference<T> get preference;
+  (T, Object?) get _current => (
+    GlobalPreferenceStore(appdata.settings).read(preference),
+    appdata.settings[AppPreferences.language.key],
+  );
+  late (T, Object?) _observed;
+  T get savedValue => _observed.$1;
+
+  @override
+  void initState() {
+    super.initState();
+    _observed = _current;
+    appdata.settings.addListener(_refresh);
+  }
+
+  void _refresh() {
+    final current = _current;
+    if (_observed != current) setState(() => _observed = current);
+  }
+
+  @override
+  void dispose() {
+    appdata.settings.removeListener(_refresh);
+    super.dispose();
+  }
+}
 
 /// Preview while dragging; only the released choice authorizes cleanup.
 class HistoryRetentionSetting extends StatefulWidget {
@@ -24,19 +54,11 @@ class HistoryRetentionSetting extends StatefulWidget {
 }
 
 class _HistoryRetentionSettingState
-    extends SettingsSaveState<HistoryRetentionSetting> {
+    extends _AppPreferenceState<HistoryRetentionSetting, int> {
+  @override
+  Preference<int> get preference => AppPreferences.historyRetentionDays;
   double? _preview;
   Object? _selection;
-
-  @override
-  void initState() {
-    super.initState();
-    appdata.settings.addListener(_refresh);
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
 
   void _previewDays(double value) {
     if (!acceptsSettingsChanges || savingSettings || hasSettingsSaveError) {
@@ -66,11 +88,7 @@ class _HistoryRetentionSettingState
 
   @override
   Widget build(BuildContext context) {
-    final value =
-        _preview ??
-        GlobalPreferenceStore(
-          appdata.settings,
-        ).read(AppPreferences.historyRetentionDays).toDouble();
+    final value = _preview ?? savedValue.toDouble();
     final enabled =
         acceptsSettingsChanges && !savingSettings && !hasSettingsSaveError;
     return protectSettings(
@@ -101,12 +119,6 @@ class _HistoryRetentionSettingState
         ],
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    appdata.settings.removeListener(_refresh);
-    super.dispose();
   }
 }
 
@@ -221,19 +233,11 @@ class AuthorizationRequiredSetting extends StatefulWidget {
 }
 
 class _AuthorizationRequiredSettingState
-    extends SettingsSaveState<AuthorizationRequiredSetting> {
+    extends _AppPreferenceState<AuthorizationRequiredSetting, bool> {
+  @override
+  Preference<bool> get preference => AppPreferences.authorizationRequired;
   int _request = 0;
   bool? _preview;
-
-  @override
-  void initState() {
-    super.initState();
-    appdata.settings.addListener(_refresh);
-  }
-
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
 
   @override
   void didUpdateWidget(AuthorizationRequiredSetting oldWidget) {
@@ -286,11 +290,7 @@ class _AuthorizationRequiredSettingState
 
   @override
   Widget build(BuildContext context) {
-    final bool value =
-        _preview ??
-        GlobalPreferenceStore(
-          appdata.settings,
-        ).read(AppPreferences.authorizationRequired);
+    final value = _preview ?? savedValue;
     return protectSettings(
       Column(
         mainAxisSize: MainAxisSize.min,
@@ -313,11 +313,5 @@ class _AuthorizationRequiredSettingState
         ],
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    appdata.settings.removeListener(_refresh);
-    super.dispose();
   }
 }

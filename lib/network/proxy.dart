@@ -1,4 +1,5 @@
 import 'package:venera_next/foundation/global_preference_store.dart';
+import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/appdata.dart';
@@ -10,21 +11,22 @@ String? _cachedConfiguration;
 DateTime? _cachedProxyTime;
 
 Future<String?> getProxy() async {
-  final configuration = GlobalPreferenceStore(appdata.settings).network.proxy;
+  final configuration = GlobalPreferenceStore(
+    appdata.settings,
+  ).read(NetworkPreferences.proxy);
   if (_cachedConfiguration == configuration &&
       _cachedProxyTime != null &&
       DateTime.now().difference(_cachedProxyTime!).inSeconds < 1) {
     return _cachedProxy;
   }
-  String? proxy = await _getProxy();
+  String? proxy = await _getProxy(configuration);
   _cachedProxy = proxy;
   _cachedConfiguration = configuration;
   _cachedProxyTime = DateTime.now();
   return proxy;
 }
 
-Future<String?> _getProxy() async {
-  final configured = GlobalPreferenceStore(appdata.settings).network.proxy;
+Future<String?> _getProxy(String configured) async {
   if (configured.removeAllBlank == "direct") {
     return null;
   }
