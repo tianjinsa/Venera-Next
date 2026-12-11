@@ -49,6 +49,7 @@ class ComicImage extends StatefulWidget {
     this.onInit,
     this.onDispose,
     this.onImageReady,
+    this.onLoadSettled,
   }) : image = ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, image),
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
@@ -97,6 +98,9 @@ class ComicImage extends StatefulWidget {
 
   /// First-frame readiness can change without changing the cached layout size.
   final VoidCallback? onImageReady;
+
+  /// Called when a loading image receives its first frame or fails.
+  final VoidCallback? onLoadSettled;
 
   static void clear() => ComicImageState.clear();
 
@@ -265,10 +269,13 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
         _handleImageFrame,
         onChunk: _handleImageChunk,
         onError: (Object error, StackTrace? stackTrace) {
+          final wasLoading =
+              autoReadingImageState == AutoReadingImageState.loading;
           _clearPendingProgress();
           setState(() {
             _lastException = error;
           });
+          if (wasLoading) widget.onLoadSettled?.call();
         },
       );
     }
@@ -277,6 +284,7 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
 
   void _handleImageFrame(ImageInfo imageInfo, bool synchronousCall) {
     final firstFrame = _frameNumber == null;
+    final wasLoading = autoReadingImageState == AutoReadingImageState.loading;
     _clearPendingProgress();
     setState(() {
       _replaceImage(info: imageInfo);
@@ -286,6 +294,7 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
       _wasSynchronouslyLoaded = _wasSynchronouslyLoaded | synchronousCall;
     });
     if (firstFrame) widget.onImageReady?.call();
+    if (wasLoading) widget.onLoadSettled?.call();
   }
 
   void _handleImageChunk(ImageChunkEvent event) {

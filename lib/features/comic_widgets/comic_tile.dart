@@ -39,7 +39,12 @@ typedef ComicPageBuilder =
     });
 
 typedef AddComicFavoriteHandler =
-    Future<void> Function(BuildContext context, List<Comic> comics);
+    Future<void> Function(
+      BuildContext context,
+      List<Comic> comics, {
+      bool Function()? isCurrent,
+      VoidCallback? onAdded,
+    });
 typedef ComicTileStateResolver = ComicTileState Function(Comic comic);
 typedef ComicTileImageProviderResolver = ImageProvider? Function(Comic comic);
 typedef ComicWidgetListenerRegistrar = void Function(VoidCallback listener);
@@ -173,11 +178,16 @@ void openComicPage({
   );
 }
 
-Future<void> _addComicToFavorites(BuildContext context, List<Comic> comics) {
+Future<void> addComicsToFavorites(
+  BuildContext context,
+  List<Comic> comics, {
+  bool Function()? isCurrent,
+  VoidCallback? onAdded,
+}) {
   final handler =
       _addComicFavoriteHandler ??
       (throw StateError("Add comic favorite handler is not configured."));
-  return handler(context, comics);
+  return handler(context, comics, isCurrent: isCurrent, onAdded: onAdded);
 }
 
 ImageProvider? _findImageProvider(Comic comic) {
@@ -204,6 +214,7 @@ class ComicTile extends StatelessWidget {
     super.key,
     required this.comic,
     this.enableLongPressed = true,
+    this.enableContextMenu = true,
     this.badge,
     this.menuBuilder,
     this.onTap,
@@ -217,6 +228,8 @@ class ComicTile extends StatelessWidget {
   final Comic comic;
 
   final bool enableLongPressed;
+
+  final bool enableContextMenu;
 
   final String? badge;
 
@@ -304,7 +317,7 @@ class ComicTile extends StatelessWidget {
         icon: Icons.stars_outlined,
         text: 'Add to favorites'.tl,
         onClick: () {
-          _addComicToFavorites(context, [comic]);
+          addComicsToFavorites(context, [comic]);
         },
       ),
       MenuEntry(
@@ -505,7 +518,9 @@ class ComicTile extends StatelessWidget {
           onLongPressAt: enableLongPressed
               ? (position) => _onLongPressed(context, position)
               : null,
-          onSecondaryTapDown: (detail) => onSecondaryTap(detail, context),
+          onSecondaryTapDown: enableContextMenu
+              ? (detail) => onSecondaryTap(detail, context)
+              : null,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 24, 8),
             child: Row(
@@ -574,7 +589,9 @@ class ComicTile extends StatelessWidget {
           onLongPressAt: enableLongPressed
               ? (position) => _onLongPressed(context, position)
               : null,
-          onSecondaryTapDown: (detail) => onSecondaryTap(detail, context),
+          onSecondaryTapDown: enableContextMenu
+              ? (detail) => onSecondaryTap(detail, context)
+              : null,
           child: Column(
             children: [
               Expanded(
@@ -712,7 +729,9 @@ class ComicTile extends StatelessWidget {
           onLongPressAt: enableLongPressed
               ? (position) => _onLongPressed(context, position)
               : null,
-          onSecondaryTapDown: (detail) => onSecondaryTap(detail, context),
+          onSecondaryTapDown: enableContextMenu
+              ? (detail) => onSecondaryTap(detail, context)
+              : null,
           child: Padding(
             padding: compact
                 ? const EdgeInsets.fromLTRB(4, 5, 4, 4)

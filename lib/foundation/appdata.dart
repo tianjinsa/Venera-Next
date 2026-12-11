@@ -24,6 +24,11 @@ class Appdata with Init {
 
   final Settings settings = Settings._create();
 
+  bool _hadExistingData = false;
+
+  /// Captured before startup creates a new device ID or settings file.
+  bool get hadExistingData => _hadExistingData;
+
   var searchHistory = <String>[];
 
   Future<void>? _writeQueue;
@@ -382,25 +387,29 @@ class Appdata with Init {
     );
   });
 
-  Future<T> updateImplicit<T>(T Function(Map<String, dynamic> data) change) =>
-      AppDataOperations.instance.access(() {
-        final file = File(FilePath.join(App.dataPath, 'implicitData.json'));
-        return _enqueueWrite(() async {
-          final original = jsonEncode(implicitData);
-          final before = jsonDecode(original) as Map<String, dynamic>;
-          final draft = jsonDecode(original) as Map<String, dynamic>;
-          final result = change(draft);
-          _requireSynchronousEdit(result);
-          final snapshot = jsonEncode(draft);
-          _applyChangedFields(
-            implicitData,
-            before,
-            jsonDecode(snapshot) as Map<String, dynamic>,
-          );
-          await _writeTextAtomically(file, snapshot);
-          return result;
-        });
-      });
+  Future<T> updateImplicit<T>(
+    T Function(Map<String, dynamic> data) change, {
+    bool publishAfterPersist = false,
+  }) => AppDataOperations.instance.access(() {
+    final file = File(FilePath.join(App.dataPath, 'implicitData.json'));
+    return _enqueueWrite(() async {
+      final original = jsonEncode(implicitData);
+      final before = jsonDecode(original) as Map<String, dynamic>;
+      final draft = jsonDecode(original) as Map<String, dynamic>;
+      final result = change(draft);
+      _requireSynchronousEdit(result);
+      final snapshot = jsonEncode(draft);
+      void publish() => _applyChangedFields(
+        implicitData,
+        before,
+        jsonDecode(snapshot) as Map<String, dynamic>,
+      );
+      if (!publishAfterPersist) publish();
+      await _writeTextAtomically(file, snapshot);
+      if (publishAfterPersist) publish();
+      return result;
+    });
+  });
 
   @override
   Future<void> init() => AppDataOperations.instance.access(super.init);
@@ -413,7 +422,7 @@ class Appdata with Init {
   Future<void> doInit() {
     var dataPath = App.dataPath;
     return _enqueueWrite(() async {
-      await _loadAppData(dataPath);
+      _hadExistingData = await _loadAppData(dataPath);
       final deviceId = settings['deviceId'];
       if (deviceId is! String || deviceId.isEmpty) {
         settings._data["deviceId"] = const Uuid().v4();
@@ -424,10 +433,14 @@ class Appdata with Init {
   }
 
   @visibleForTesting
-  Future<void> loadDataForTesting(String dataPath) => AppDataOperations.instance
-      .access(() => _enqueueWrite(() => _loadAppData(dataPath)));
+  Future<void> loadDataForTesting(String dataPath) =>
+      AppDataOperations.instance.access(
+        () => _enqueueWrite(() async {
+          _hadExistingData = await _loadAppData(dataPath);
+        }),
+      );
 
-  Future<void> _loadAppData(String dataPath) async {
+  Future<bool> _loadAppData(String dataPath) async {
     final primary = File(FilePath.join(dataPath, 'appdata.json'));
     final candidates = [
       primary,
@@ -467,10 +480,10 @@ class Appdata with Init {
       if (primaryInvalid) {
         await _preserveCorruptFile(primary);
       }
-      return;
+      return false;
     }
     if (loadedFrom.path == primary.path) {
-      return;
+      return true;
     }
 
     if (primaryInvalid) {
@@ -482,6 +495,7 @@ class Appdata with Init {
       createBackup: false,
     );
     Log.info("Appdata", "Recovered appdata from ${loadedFrom.path}");
+    return true;
   }
 
   ({Map<String, dynamic> settings, List<String> searchHistory}) _decodeAppData(

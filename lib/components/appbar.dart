@@ -322,6 +322,8 @@ class AppTabBar extends StatefulWidget {
     required this.tabs,
     this.actionButton,
     this.withUnderLine = true,
+    this.rememberSelection = true,
+    this.height = 48,
   });
 
   final TabController? controller;
@@ -331,6 +333,10 @@ class AppTabBar extends StatefulWidget {
   final Widget? actionButton;
 
   final bool withUnderLine;
+
+  /// Controlled page selectors remember their stable ID outside this widget.
+  final bool rememberSelection;
+  final double height;
 
   @override
   State<AppTabBar> createState() => _AppTabBarState();
@@ -344,8 +350,6 @@ class _AppTabBarState extends State<AppTabBar> {
   Object? _pendingCenter;
 
   late List<GlobalKey> keys;
-
-  static const _kTabHeight = 48.0;
 
   static const tabPadding = EdgeInsets.symmetric(horizontal: 6, vertical: 6);
 
@@ -407,7 +411,9 @@ class _AppTabBarState extends State<AppTabBar> {
     _bindController();
     if (!_restoredIndex) {
       _restoredIndex = true;
-      final prevIndex = bucket.readState(context);
+      final prevIndex = widget.rememberSelection
+          ? bucket.readState(context)
+          : null;
       if (prevIndex is int &&
           prevIndex != _controller!.index &&
           prevIndex >= 0 &&
@@ -509,7 +515,7 @@ class _AppTabBarState extends State<AppTabBar> {
     );
     return Container(
       key: tabBarKey,
-      height: _kTabHeight,
+      height: widget.height,
       width: double.infinity,
       decoration: widget.withUnderLine
           ? BoxDecoration(
@@ -535,7 +541,7 @@ class _AppTabBarState extends State<AppTabBar> {
     }
     _scheduleCenter();
     previousIndex = i;
-    bucket.writeState(context, i);
+    if (widget.rememberSelection) bucket.writeState(context, i);
   }
 
   void updateScrollOffset(int i) {
@@ -560,6 +566,10 @@ class _AppTabBarState extends State<AppTabBar> {
       scrollController.position.maxScrollExtent,
     );
     if (scrollOffset == scrollController.offset) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      scrollController.jumpTo(scrollOffset);
+      return;
+    }
     scrollController.animateTo(
       scrollOffset,
       duration: const Duration(milliseconds: 200),
@@ -568,7 +578,11 @@ class _AppTabBarState extends State<AppTabBar> {
   }
 
   void onTabClicked(int i) {
-    _controller!.animateTo(i);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller!.index = i;
+    } else {
+      _controller!.animateTo(i);
+    }
   }
 
   Widget buildTab(int i) {
@@ -687,7 +701,7 @@ class _IndicatorPainter extends CustomPainter {
 
     var rect = Rect.fromLTWH(
       tabLeft + padding.left + horizontalPadding,
-      _AppTabBarState._kTabHeight - 3.6,
+      tabBarSize.height - 3.6,
       tabRight - tabLeft - padding.horizontal - horizontalPadding * 2,
       3,
     );

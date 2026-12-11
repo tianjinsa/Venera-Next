@@ -1,5 +1,6 @@
 import 'package:venera_next/features/favorites/favorites_scope.dart';
-
+import 'package:venera_next/components/discovery_options.dart';
+import 'package:venera_next/routing/discovery_toolbar.dart';
 import 'dart:math';
 import 'dart:async';
 
@@ -101,6 +102,7 @@ class _FavoritesPageState extends SettingsSaveState<FavoritesPage> {
     return protectSettings(
       Column(
         children: [
+          const DiscoveryToolbar(section: DiscoverySection.favorites),
           if (hasSettingsSaveError) settingsSaveStatus,
           Expanded(
             child: IconTheme(

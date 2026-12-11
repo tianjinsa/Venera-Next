@@ -20,6 +20,7 @@ class ReaderSettingsPanel extends StatelessWidget {
     required this.onChanged,
     required this.isCurrent,
     this.useMobileSurface = true,
+    this.configureMenuLock,
   });
 
   final ReaderSettingsRequest request;
@@ -29,6 +30,7 @@ class ReaderSettingsPanel extends StatelessWidget {
   final void Function(String) onChanged;
   final bool Function() isCurrent;
   final bool useMobileSurface;
+  final VoidCallback? configureMenuLock;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +46,7 @@ class ReaderSettingsPanel extends StatelessWidget {
         onChanged: onChanged,
         brightnessPreview: brightnessPreview,
         colorPreview: colorPreview,
+        onConfigureMenuLock: configureMenuLock,
         isCropTargetCurrent: isCurrent,
         editManualCrop: (context, crop) => showReaderBorderCropDialog(
           context,

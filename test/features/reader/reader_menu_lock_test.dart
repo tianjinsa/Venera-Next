@@ -7,10 +7,13 @@ import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/tv_navigation.dart';
 import 'package:venera_next/features/reader/auto_reading.dart';
 import 'package:venera_next/features/reader/comments_controller.dart';
+import 'package:venera_next/features/reader/chapter_navigation.dart';
+import 'package:venera_next/features/reader/chapter_navigation_button.dart';
 import 'package:venera_next/features/reader/gesture.dart';
 import 'package:venera_next/features/reader/gesture_request.dart';
 import 'package:venera_next/features/reader/platform_effects_controller.dart';
 import 'package:venera_next/features/reader/progress_navigation.dart';
+import 'package:venera_next/features/reader/progress_bar.dart';
 import 'package:venera_next/features/reader/reader_viewport.dart';
 import 'package:venera_next/features/reader/scaffold.dart';
 import 'package:venera_next/features/reader/shell_data.dart';
@@ -19,6 +22,7 @@ import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/foundation/reader_diagnostics.dart';
 import 'package:venera_next/foundation/reader_settings.dart';
 import 'package:venera_next/foundation/res.dart';
+import 'package:venera_next/foundation/reader_menu_lock.dart';
 
 import '../../support/ui_regression_capture.dart';
 
@@ -55,6 +59,10 @@ class _Fixture {
   String comicId = 'book', sourceKey = 'local';
   bool gallery = true, doubleTap = false, tv = false;
   bool mobile = false, showReaderDiagnostics = false, showComments = false;
+  bool showPageInfo = false;
+  bool showStatusInfo = false;
+  ReaderMenuLockPreferences lockPreferences = const ReaderMenuLockPreferences();
+  final navigation = ReaderChapterNavigationController(onChanged: () {});
   int chapter = 1, commentsRequests = 0;
   double scale = 1;
   Brightness brightness = Brightness.light;
@@ -66,8 +74,8 @@ class _Fixture {
       'enableDoubleTapToZoom': doubleTap,
       'enableTapToTurnPages': true,
       'longPressAction': 'zoom',
-      'showPageNumberInReader': false,
-      'enableClockAndBatteryInfoInReader': false,
+      'showPageNumberInReader': showPageInfo,
+      'enableClockAndBatteryInfoInReader': showStatusInfo,
     },
   );
 
@@ -117,6 +125,7 @@ class _Fixture {
                 body: SizedBox.expand(
                   child: ReaderScaffold(
                     key: shellKey,
+                    readMenuLockPreferences: () => lockPreferences,
                     data: ReaderShellData(
                       comicId: comicId,
                       sourceKey: sourceKey,
@@ -247,6 +256,7 @@ class _Fixture {
     favorites.dispose();
     changes.dispose();
     scroll.dispose();
+    navigation.dispose();
   }
 }
 
@@ -507,6 +517,85 @@ void main() {
     },
   );
 
+  for (final showNavigation in [true, false]) {
+    testWidgets(
+      'bottom lock stays clear of ${showNavigation ? 'chapter navigation' : 'large page information'}',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 667);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final f = _Fixture()
+          ..showPageInfo = !showNavigation
+          ..scale = showNavigation ? 1 : 3.2
+          ..lockPreferences = const ReaderMenuLockPreferences(
+            portrait: ReaderMenuLockPosition(
+              ReaderMenuLockEdge.right,
+              fraction: 1,
+            ),
+          );
+        if (showNavigation) {
+          f.navigation.report(
+            ReaderChapterNavigationRequest(
+              identity: 'chapter-edge',
+              isCurrent: () => true,
+              canPrevious: true,
+              canNext: true,
+              reversed: false,
+              select: (_) {},
+            ),
+            1,
+          );
+        }
+        await f.mount(tester);
+        await f.lock(tester);
+        final lock = tester.getRect(
+          find.byKey(const ValueKey('reader-menu-unlock')),
+        );
+        final occupied = tester.getRect(
+          showNavigation
+              ? find.descendant(
+                  of: find.byType(ReaderChapterNavigationButton),
+                  matching: find.byType(IconButton),
+                )
+              : find.byType(ReaderPageInfo),
+        );
+        expect(lock.bottom, lessThanOrEqualTo(occupied.top - 8));
+        expect(tester.takeException(), isNull);
+        await f.dispose(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    'bottom lock clears wrapped page and clock information together',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 667);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final f = _Fixture()
+        ..showPageInfo = true
+        ..showStatusInfo = true
+        ..scale = 3.2
+        ..lockPreferences = const ReaderMenuLockPreferences(
+          portrait: ReaderMenuLockPosition(
+            ReaderMenuLockEdge.right,
+            fraction: 1,
+          ),
+        );
+      await f.mount(tester);
+      await f.lock(tester);
+      final lock = tester.getRect(
+        find.byKey(const ValueKey('reader-menu-unlock')),
+      );
+      final information = tester.getRect(find.byType(ReaderPageInfo));
+      expect(lock.bottom, lessThanOrEqualTo(information.top - 8));
+      expect(tester.takeException(), isNull);
+      await f.dispose(tester);
+    },
+  );
+
   for (final scenario in [
     (size: const Size(375, 667), scale: 1.0, brightness: Brightness.light),
     (size: const Size(667, 375), scale: 3.2, brightness: Brightness.dark),
@@ -535,7 +624,7 @@ void main() {
         await tester.pumpAndSettle();
         final lock = find.byKey(const ValueKey('reader-menu-unlock'));
         final bounds = tester.getRect(lock);
-        expect(bounds.right, scenario.size.width - f.padding.right);
+        expect(bounds.right, scenario.size.width - f.padding.right - 8);
         expect(bounds.top, greaterThanOrEqualTo(f.padding.top));
         expect(
           bounds.bottom,

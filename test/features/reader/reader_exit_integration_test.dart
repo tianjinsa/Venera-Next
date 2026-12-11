@@ -119,6 +119,56 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('window_manager'), null);
   });
 
+  testWidgets('pending chapter can exit from the loading surface', (
+    tester,
+  ) async {
+    final fixture = await _ReaderFixture.create(tester, imageCount: 1);
+    final started = Completer<RequestScope>();
+    var cancellations = 0;
+    final source = _ReaderPagesSource((_, _) async {
+      final request = RequestScope.current!;
+      started.complete(request);
+      await request.whenCancelled;
+      cancellations++;
+      return const Res(<String>[]);
+    });
+    const type = _OtherComicType();
+    final manager = ComicSourceManager();
+    configureComicSourceRegistry(
+      all: manager.all,
+      find: (key) => key == type.sourceKey ? source : manager.find(key),
+      fromIntKey: (key) => key == type.value ? source : manager.fromIntKey(key),
+      isEmpty: () => false,
+    );
+    try {
+      await fixture.mount(
+        tester,
+        pushed: true,
+        withWindow: false,
+        comicType: type,
+        expectContent: false,
+      );
+      await _pumpUntil(tester, () => started.isCompleted);
+      await tester.pump(const Duration(milliseconds: 350));
+      final back = find.byKey(const ValueKey('reader-preparation-back'));
+      expect(back.hitTestable(), findsOneWidget);
+      await tester.tap(back);
+      await _pumpUntil(tester, () => fixture.readerKey.currentState == null);
+      await _pumpUntil(tester, () => fixture.notifications == 1);
+      expect(cancellations, 1);
+      expect(find.text('Library home'), findsOneWidget);
+    } finally {
+      if (started.isCompleted) (await started.future).cancel();
+      await fixture.dispose(tester);
+      configureComicSourceRegistry(
+        all: manager.all,
+        find: manager.find,
+        fromIntKey: manager.fromIntKey,
+        isEmpty: () => manager.isEmpty,
+      );
+    }
+  });
+
   for (final entry in ['local', 'history']) {
     testWidgets(
       'home $entry cover opens the reader directly and returns home',

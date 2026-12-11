@@ -71,6 +71,8 @@ class _Fixture {
   var targetChecks = 0;
   var viewport = _Viewport();
   var menu = false,
+      hasViewport = true,
+      locked = false,
       doubleTap = true,
       vertical = false,
       reverse = false,
@@ -85,7 +87,7 @@ class _Fixture {
         targetChecks++;
         return identical(identity, original);
       },
-      viewport: viewport,
+      viewport: hasViewport ? viewport : null,
       imageSelection: (image) => ReaderImageSelection(
         imageKey: image.address.imageKey,
         sourceKey: 'source',
@@ -106,7 +108,7 @@ class _Fixture {
       vertical: vertical,
       reversed: reverse,
       onCommentsPage: false,
-      canUseImage: true,
+      canUseImage: hasViewport,
       turnPage: (forward) => calls.add(forward ? 'next' : 'previous'),
       turnWheel: (forward) =>
           calls.add(forward ? 'wheel next' : 'wheel previous'),
@@ -153,7 +155,7 @@ class _Fixture {
               createRequest: request,
               onPortChanged: attach,
               isMenuOpen: () => menu,
-              isMenuLocked: () => false,
+              isMenuLocked: () => locked,
               toggleMenu: () {
                 menu = !menu;
                 calls.add('menu');
@@ -200,6 +202,41 @@ void main() {
       await f.dispose(tester);
     },
   );
+  for (final doubleTap in [false, true]) {
+    testWidgets('menu remains available before a viewport; double=$doubleTap', (
+      tester,
+    ) async {
+      final f = _Fixture()
+        ..hasViewport = false
+        ..doubleTap = doubleTap;
+      try {
+        await f.mount(tester);
+        await tester.tapAt(f.center(tester));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(f.menu, isTrue);
+        expect(f.calls, ['menu']);
+        expect(f.viewport.calls, isEmpty);
+
+        f.menu = false;
+        f.calls.clear();
+        await tester.tapAt(f.center(tester) + const Offset(170, 0));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(f.calls, ['menu']);
+        expect(f.viewport.calls, isEmpty);
+
+        f.menu = false;
+        f.calls.clear();
+        f.locked = true;
+        await tester.tapAt(f.center(tester));
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(f.calls, isEmpty);
+        expect(f.menu, isFalse);
+        expect(f.pauses, isEmpty);
+      } finally {
+        await f.dispose(tester);
+      }
+    });
+  }
 
   testWidgets('accepted menu image read drains after its owner is removed', (
     tester,

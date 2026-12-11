@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:venera_next/foundation/application_update_completion.dart';
 import 'package:venera_next/features/reader/exit_guard.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/navigation_admission.dart';
@@ -16,7 +17,7 @@ class _PendingNavigation {
   final void Function(Object error, StackTrace stack)? onError;
 }
 
-class _AppNavigation {
+class _AppNavigation extends ChangeNotifier {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
 
   GlobalKey<NavigatorState>? _mainNavigatorKey;
@@ -26,6 +27,7 @@ class _AppNavigation {
   set mainNavigatorKey(GlobalKey<NavigatorState>? value) {
     _mainNavigatorKey = value;
     _schedulePendingFlush();
+    notifyListeners();
   }
 
   int _authLockCount = 0;
@@ -38,6 +40,9 @@ class _AppNavigation {
   _PendingNavigation? _pendingNavigation;
   Object? _externalNavigation;
 
+  bool get hasPendingNavigation =>
+      _pendingNavigation != null || _externalNavigation != null;
+
   bool _flushScheduled = false;
 
   bool _postFrameFlushScheduled = false;
@@ -46,12 +51,14 @@ class _AppNavigation {
   /// returned idempotent callback is invoked.
   VoidCallback acquireAuthLock() {
     _authLockCount++;
+    notifyListeners();
     var released = false;
     return () {
       if (released) return;
       released = true;
       _authLockCount--;
       _schedulePendingFlush();
+      notifyListeners();
     };
   }
 
@@ -70,11 +77,13 @@ class _AppNavigation {
       onError: onError,
     );
     _schedulePendingFlush();
+    notifyListeners();
   }
 
   void clearPendingNavigation() {
     _pendingNavigation = null;
     _externalNavigation = null;
+    notifyListeners();
   }
 
   /// External intents share one owner across link and text subscriptions.
@@ -87,6 +96,7 @@ class _AppNavigation {
     if (isActive?.call() == false) return false;
     clearPendingNavigation();
     final request = _externalNavigation = Object();
+    notifyListeners();
     bool current() =>
         identical(_externalNavigation, request) && isActive?.call() != false;
 
@@ -105,14 +115,16 @@ class _AppNavigation {
 
       while (canNavigate() &&
           root.canPop() &&
-          (useMainNavigator || ReaderExitGuard.hasActiveRoute(root))) {
-        Route<dynamic>? top;
-        root.popUntil((route) {
-          top = route;
-          return true;
-        });
-        final route = top;
+          (useMainNavigator ||
+              ReaderExitGuard.hasActiveRoute(root) ||
+              _topRoute(root)?.settings.name ==
+                  applicationUpdateCompletionRouteName)) {
+        final route = _topRoute(root);
         if (route == null || route.isFirst) return false;
+        if (route.settings.name == applicationUpdateCompletionRouteName) {
+          root.removeRoute(route, false);
+          continue;
+        }
         final readerExit = ReaderExitGuard.requestRouteExit(route);
         if (readerExit != null) {
           await readerExit;
@@ -130,15 +142,29 @@ class _AppNavigation {
       return true;
     }
 
-    if (isReadyForNavigation) return open();
-    deferUntilReady(
-      () async {
-        await open();
-      },
-      isActive: current,
-      onError: onError,
-    );
+    Future<bool> finishOpening() async {
+      try {
+        return await open();
+      } finally {
+        if (identical(_externalNavigation, request)) {
+          _externalNavigation = null;
+          notifyListeners();
+        }
+      }
+    }
+
+    if (isReadyForNavigation) return finishOpening();
+    deferUntilReady(finishOpening, isActive: current, onError: onError);
     return true;
+  }
+
+  Route<dynamic>? _topRoute(NavigatorState navigator) {
+    Route<dynamic>? top;
+    navigator.popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top;
   }
 
   void _schedulePendingFlush() {
@@ -172,27 +198,31 @@ class _AppNavigation {
       return;
     }
     _pendingNavigation = null;
-    if (pending.isActive?.call() == false) return;
+    notifyListeners();
+    if (pending.isActive?.call() == false) {
+      _externalNavigation = null;
+      notifyListeners();
+      return;
+    }
     _runPendingNavigation(pending);
   }
 
   void _runPendingNavigation(_PendingNavigation pending) {
     unawaited(
-      Future<void>.sync(pending.action).catchError((
-        Object error,
-        StackTrace stack,
-      ) {
-        final onError = pending.onError;
-        if (onError != null) {
-          try {
-            onError(error, stack);
-          } catch (reportError, reportStack) {
-            Zone.current.handleUncaughtError(reportError, reportStack);
-          }
-        } else {
-          Zone.current.handleUncaughtError(error, stack);
-        }
-      }),
+      Future<void>.sync(pending.action)
+          .catchError((Object error, StackTrace stack) {
+            final onError = pending.onError;
+            if (onError != null) {
+              try {
+                onError(error, stack);
+              } catch (reportError, reportStack) {
+                Zone.current.handleUncaughtError(reportError, reportStack);
+              }
+            } else {
+              Zone.current.handleUncaughtError(error, stack);
+            }
+          })
+          .whenComplete(notifyListeners),
     );
   }
 

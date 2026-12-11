@@ -21,10 +21,12 @@ import 'package:venera_next/components/mobile_search_focus.dart';
 import 'package:venera_next/components/mobile_search_route.dart';
 import 'package:venera_next/components/mobile_setting_row.dart';
 import 'package:venera_next/components/mobile_ui.dart';
-import 'package:venera_next/components/pop_up_widget.dart';
 import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/components/select.dart';
-import 'package:venera_next/routing/app_navigation.dart';
+import 'package:venera_next/components/discovery_options.dart';
+import 'package:venera_next/routing/discovery_catalog.dart';
+import 'package:venera_next/routing/discovery_management.dart';
+import 'package:venera_next/components/discovery_picker.dart';
 import 'package:venera_next/foundation/app_locale.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/context.dart';
@@ -32,7 +34,6 @@ import 'package:venera_next/features/comic_source/comic_source.dart';
 import 'package:venera_next/foundation/global_state.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/routing/app_links.dart';
-import 'package:venera_next/routing/settings.dart';
 import 'package:venera_next/foundation/extensions.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
@@ -110,11 +111,17 @@ class _SearchPageState extends State<SearchPage> {
 
   var options = <String>[];
 
+  ComicSourceManager? _sources;
+
   void update() {
     setState(() {});
   }
 
   void search([String? text, BuildContext? origin]) {
+    if (searchSources.isEmpty) {
+      manageSearchSources();
+      return;
+    }
     final keyword = text ?? controller.text;
     final source = searchTarget;
     final parameters = List<String>.of(options);
@@ -190,6 +197,8 @@ class _SearchPageState extends State<SearchPage> {
     }
     controller = SearchBarController(onSearch: search);
     appdata.settings.addListener(updateSearchSourcesIfNeeded);
+    _sources = ComicSourceManager.current;
+    _sources?.addListener(updateSearchSourcesIfNeeded);
     super.initState();
   }
 
@@ -197,44 +206,33 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     focusNode.dispose();
     appdata.settings.removeListener(updateSearchSourcesIfNeeded);
+    _sources?.removeListener(updateSearchSourcesIfNeeded);
     super.dispose();
   }
 
   void findSearchSources() {
-    var all = ComicSource.all()
-        .where((e) => e.searchPageData != null)
-        .map((e) => e.key)
-        .toList();
-    var settings =
-        GlobalPreferenceStore(
-          appdata.settings,
-        ).read(DiscoveryPreferences.searchSources) ??
-        const <String>[];
-    var sources = <String>[];
-    for (var source in settings) {
-      if (all.contains(source)) {
-        sources.add(source);
-      }
-    }
-    searchSources = sources;
+    searchSources = enabledDiscoveryItems(
+      DiscoverySection.search,
+    ).map((item) => item.id).toList();
     if (!searchSources.contains(searchTarget)) {
       searchTarget = searchSources.firstOrNull ?? "";
     }
   }
 
   void updateSearchSourcesIfNeeded() {
-    var old = searchSources;
+    if (!mounted) return;
     final oldTarget = searchTarget;
     findSearchSources();
-    if (old.isEqualTo(searchSources)) {
-      return;
+    if (oldTarget != searchTarget && searchSources.isNotEmpty) {
+      useDefaultOptions();
+      suggestions.clear();
     }
-    if (oldTarget != searchTarget) options = [];
+    if (searchSources.isEmpty) options = [];
     setState(() {});
   }
 
   void manageSearchSources() {
-    showPopUpWidget(appNavigation.rootContext, setSearchSourcesWidget());
+    showDiscoveryManagement(context, DiscoverySection.search);
   }
 
   Widget buildEmpty() {
@@ -254,7 +252,13 @@ class _SearchPageState extends State<SearchPage> {
       return Scaffold(
         body: Column(
           children: [
-            MobileToolbar(title: Text('Search'.tl), showBack: true),
+            MobileToolbar(
+              title: Text('Search'.tl),
+              showBack: true,
+              shortcuts: const [
+                DiscoveryManageButton(section: DiscoverySection.search),
+              ],
+            ),
             Expanded(
               child: prism.NullStatus(
                 illustration: prism.Illustration.search,
@@ -285,11 +289,23 @@ class _SearchPageState extends State<SearchPage> {
         ),
       );
     }
-    return NetworkError(
-      message: '$title\n$description',
-      retry: onTap,
-      withAppbar: true,
-      buttonText: "Manage".tl,
+    return Column(
+      children: [
+        Appbar(
+          title: Text('Search'.tl),
+          actions: const [
+            DiscoveryManageButton(section: DiscoverySection.search),
+          ],
+        ),
+        Expanded(
+          child: NetworkError(
+            message: '$title\n$description',
+            retry: onTap,
+            withAppbar: false,
+            buttonText: "Manage".tl,
+          ),
+        ),
+      ],
     );
   }
 
@@ -318,6 +334,7 @@ class _SearchPageState extends State<SearchPage> {
         findSuggestions();
       },
       focusNode: focusNode,
+      action: const DiscoveryManageButton(section: DiscoverySection.search),
     );
     if (suggestions.isNotEmpty) {
       yield buildSuggestions(context);
@@ -379,51 +396,47 @@ class _SearchPageState extends State<SearchPage> {
         ),
       );
     }
+    final items = [
+      DiscoveryItem(id: '_aggregated_', title: 'Aggregated Search'.tl),
+      ...enabledDiscoveryItems(DiscoverySection.search),
+    ];
     return SliverToBoxAdapter(
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.search),
-              title: Text("Search in".tl),
-              trailing: IconButton(
-                icon: const Icon(Icons.settings),
-                onPressed: manageSearchSources,
+            Text(
+              'Search in'.tl,
+              style: TextStyle(
+                fontSize: 14,
+                color: context.colorScheme.onSurfaceVariant,
               ),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: sources.map((e) {
-                return OptionChip(
-                  text: e.name,
-                  isSelected: searchTarget == e.key || aggregatedSearch,
-                  onTap: () {
-                    if (aggregatedSearch) return;
-                    setState(() {
-                      searchTarget = e.key;
-                      useDefaultOptions();
-                    });
-                  },
-                );
-              }).toList(),
+            DiscoveryPickerButton(
+              items: items,
+              current: aggregatedSearch ? '_aggregated_' : searchTarget,
+              title: 'Search in'.tl,
+              onSelected: (id) {
+                setState(() {
+                  aggregatedSearch = id == '_aggregated_';
+                  if (!aggregatedSearch) {
+                    searchTarget = id;
+                    useDefaultOptions();
+                  }
+                  suggestions.clear();
+                });
+              },
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text("Aggregated Search".tl),
-              leading: Checkbox(
-                value: aggregatedSearch,
-                onChanged: (value) {
-                  setState(() {
-                    aggregatedSearch = value ?? false;
-                  });
-                },
+            if (aggregatedSearch)
+              Text(
+                'Search all enabled sources'.tl,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: context.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
           ],
         ),
       ),

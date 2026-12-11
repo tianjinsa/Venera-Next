@@ -49,6 +49,7 @@ class ReaderSettings extends StatefulWidget {
     this.colorPreview,
     this.editManualCrop,
     this.isCropTargetCurrent,
+    this.onConfigureMenuLock,
   });
 
   final void Function(String key)? onChanged;
@@ -62,6 +63,7 @@ class ReaderSettings extends StatefulWidget {
   final Future<ReaderBorderCrop?> Function(BuildContext, ReaderBorderCrop)?
   editManualCrop;
   final bool Function()? isCropTargetCurrent;
+  final VoidCallback? onConfigureMenuLock;
 
   @override
   State<ReaderSettings> createState() => _ReaderSettingsState();
@@ -275,6 +277,16 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               onChanged: () => widget.onChanged?.call('readerMode'),
             ).toSliver(),
           if (comicId != null) _modeSettings(),
+          if (widget.onConfigureMenuLock != null)
+            ListTile(
+              key: const ValueKey('reader-menu-lock-position-setting'),
+              leading: const Icon(Icons.lock_outline),
+              title: Text('Menu lock position'.tl),
+              subtitle: Text(
+                'Hold the lock to move it. Release to snap to an edge.'.tl,
+              ),
+              onTap: acceptsSettingsChanges ? widget.onConfigureMenuLock : null,
+            ).toSliver(),
           if (comicId != null && sourceKey != null)
             SliverMainAxisGroup(
               slivers: [

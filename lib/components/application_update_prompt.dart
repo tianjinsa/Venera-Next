@@ -38,6 +38,7 @@ class ApplicationUpdatePrompt {
     required this.service,
     RequestScope? parent,
     bool Function()? isActive,
+    this.shouldShowAutomatically,
   }) : _context = context,
        _navigator = Navigator.of(context, rootNavigator: true),
        _route = ModalRoute.of(context),
@@ -52,6 +53,7 @@ class ApplicationUpdatePrompt {
   final WindowFrameController? _window;
   final RequestScope _scope;
   final bool Function()? _isActive;
+  final bool Function()? shouldShowAutomatically;
   DialogRoute<void>? _dialog;
   Future<void>? _dialogRemoval;
   Future<void>? _checking;
@@ -104,8 +106,10 @@ class ApplicationUpdatePrompt {
         }
         return;
       }
+      if (silent && shouldShowAutomatically?.call() == false) return;
       if (delay > Duration.zero) await _scope.wait(delay);
       if (!context.mounted || !_active) return;
+      if (silent && shouldShowAutomatically?.call() == false) return;
       final dialog = ResourceDialogRoute<void>(
         context: context,
         builder: (context) => AppAlertDialog(
