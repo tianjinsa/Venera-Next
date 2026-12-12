@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/menu.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
+import 'package:venera_next/features/comic_widgets/keyword_hidden_notice.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/res.dart';
 
@@ -282,6 +283,84 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'shared selection results track append, removal, rules and refresh',
+    (tester) async {
+      _prepareSelection('continuous');
+      final key = GlobalKey<ComicListState>();
+      final duplicate = _result('Duplicate');
+      final removed = _result('Remove');
+      final first = [
+        _result('Hidden first'),
+        duplicate,
+        removed,
+        for (var i = 0; i < 27; i++) _result('Result $i'),
+      ];
+      final second = [_result('Hidden second'), _result('Duplicate')];
+      var changedQuery = false;
+      await tester.pumpWidget(
+        _selectionHost(
+          ComicList(
+            key: key,
+            loadPage: (page) async => changedQuery
+                ? Res([_result('New query')], subData: 1)
+                : Res(page == 1 ? first : second, subData: 2),
+            buildFavoriteSelectionLeading: _selectionEntry,
+          ),
+          Brightness.light,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final grid = find.byType(SliverGridComics);
+      final notice = find.byType(KeywordHiddenNotice);
+      SliverGridComicsState current() =>
+          tester.state<SliverGridComicsState>(grid);
+      KeywordHiddenNotice hidden() =>
+          tester.widget<KeywordHiddenNotice>(notice);
+      expect(current().comics, hasLength(29));
+      expect(hidden().count, 1);
+      final hero = current().heroIDs.first;
+      tester.widget<SliverGridComics>(grid).onLastItemBuild!();
+      await tester.idle();
+      await tester.pump();
+      expect(current().comics, hasLength(30));
+      expect(hidden().count, 2);
+      expect(hidden().comics(), [...first, ...second]);
+      final other = current().heroIDs.last;
+      expect(current().heroIDs.first, hero);
+      expect(other, isNot(hero));
+      key.currentState!.remove(removed);
+      await tester.pump();
+      expect(current().comics, hasLength(29));
+      expect(current().heroIDs.first, hero);
+      expect(current().heroIDs.last, other);
+      expect(hidden().comics(), isNot(contains(removed)));
+      appdata.settings['blockedWords'] = ['Duplicate'];
+      await tester.pump();
+      expect(hidden().count, 2);
+      expect(
+        current().comics.map((c) => c.title),
+        containsAll(['Hidden first', 'Hidden second']),
+      );
+      expect(
+        current().comics.map((c) => c.title),
+        isNot(contains('Duplicate')),
+      );
+      await tester.tap(find.byTooltip('Select comics'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Select all'));
+      await tester.pump();
+      expect(find.text('Selected 29 comics'), findsOneWidget);
+      changedQuery = true;
+      key.currentState!.refresh();
+      await tester.pumpAndSettle();
+      expect(current().comics.single.title, 'New query');
+      expect(notice, findsNothing);
+      expect(find.byTooltip('Select comics'), findsOneWidget);
+    },
+  );
 
   testWidgets('continuous selection does not select results loaded later', (
     tester,

@@ -166,6 +166,10 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 
 ## 最近验证与维护记录
 
+### 2026-12-12 连续搜索追加
+
+- `ComicList` 开启批量收藏入口时，网格使用父组件同一次构建的可见列表，原始列表继续提供屏蔽数量与原因。规则更改、原地删除、换查询和重复漫画 Hero 由 `comic_list_test.dart` 覆盖。[搜索、收藏与 Agent 的复测数据](performance-audit-20261212.md)。
+
 ### 2026-12-12 网络封面校验
 
 - O03。适配上游 [#213](https://github.com/CyrilPeng/Venera-Next/pull/213)（`5e7d006`），保留 #220 的源回调。列表沿用原缩放和首帧路径，校验与显示共用缩略图队列。详情、查看器及保存使用已验证的版本。入口为 `components/comic_cover.dart`、`foundation/comic_cover.dart`、`network/images.dart` 和 `app_runtime/comic_covers.dart`。合并时保留历史、收藏条件更新及退出等待。[验证与取舍](migration.md#网络漫画封面校验2026-12-12)。

@@ -50,9 +50,14 @@ class SliverGridComics extends StatefulWidget {
     this.showHiddenCount = true,
     this.filterBlockedWords = true,
     this.filterBlockedComics = true,
-  });
+    this.unfilteredComics,
+  }) : assert(unfilteredComics == null || !filterBlockedComics);
 
   final List<Comic> comics;
+
+  /// When the parent already filters for batch selection, keep the original
+  /// rows for the hidden count and the on-demand reasons dialog.
+  final List<Comic>? unfilteredComics;
 
   final Map<Comic, bool>? selections;
   final bool mobileCollection;
@@ -227,7 +232,8 @@ class SliverGridComicsState extends State<SliverGridComics> {
           ? favoriteDisplayState.galleryColumns
           : null,
     );
-    final hidden = widget.comics.length - comics.length;
+    final hidden =
+        (widget.unfilteredComics ?? widget.comics).length - comics.length;
     if (!widget.showHiddenCount || hidden == 0) return grid;
     return SliverMainAxisGroup(
       slivers: [
@@ -235,7 +241,8 @@ class SliverGridComicsState extends State<SliverGridComics> {
           child: KeywordHiddenNotice(
             filterBlockedWords: widget.filterBlockedWords,
             count: hidden,
-            comics: () => mounted ? widget.comics : const [],
+            comics: () =>
+                mounted ? widget.unfilteredComics ?? widget.comics : const [],
           ),
         ),
         grid,
@@ -707,12 +714,16 @@ class ComicListState extends State<ComicList> {
 
   Widget _buildResultsGrid(
     List<Comic> comics, {
+    required List<Comic>? visible,
     VoidCallback? onLastItemBuild,
   }) {
     final selection = _favoriteSelection;
     return SliverGridComics(
-      comics: comics,
-      filterBlockedComics: widget.filterBlockedComics,
+      // Both consumers use this build's snapshot. The selection parent
+      // listens to rule changes, including while the toolbar is collapsed.
+      comics: visible ?? comics,
+      unfilteredComics: visible == null ? null : comics,
+      filterBlockedComics: visible == null && widget.filterBlockedComics,
       mobileCollection: widget.mobileCollection,
       menuBuilder: widget.menuBuilder,
       useFavoriteDisplaySettings: widget.useFavoriteDisplaySettings,
@@ -949,7 +960,7 @@ class ComicListState extends State<ComicList> {
       slivers: [
         ?leading,
         if (_maxPage != 1) _buildSliverPageSelector(),
-        _buildResultsGrid(comics),
+        _buildResultsGrid(comics, visible: visible),
         if (_data[_page]!.length > 6 && _maxPage != 1)
           _buildSliverPageSelector(),
         if (widget.trailingSliver != null) widget.trailingSliver!,
@@ -998,6 +1009,7 @@ class ComicListState extends State<ComicList> {
         ?leading,
         _buildResultsGrid(
           comics,
+          visible: visible,
           onLastItemBuild: () {
             if (_error == null &&
                 (_maxPage == null || _data.length < _maxPage!)) {
