@@ -919,3 +919,9 @@ Linux Flutter 测试进程，临时探针放在分组循环、Markdown 分块器
 ## 漫画列表缩略图首绘（2026-12-11）
 
 从 `feb2f7fc` 起，普通缩略图保证先交付成图字节，缓存队列继续管理有上限的后台落盘。连续磁盘读取可并行，保留同文件别名顺序和单独的刷新、淘汰、清空及关停边界。共享卡片沿用原有尺寸和滚动感知加载，首个解码帧进入视口后直接呈现。已有缓存直接可读。[冷缓存、磁盘命中和快速滚动回放](performance-audit-20261211-thumbnail-paint.md)。
+
+## 收藏侧栏搜索定位（2026-12-12）
+
+- 在 `7fb487a0` 重现同步记录中的 320×720、1.6 倍文字、210 逻辑像素键盘用例。过滤已生成 B 和命中子目录。侧栏列表高 328.2，偏移 0，分组和搜索框占据前部，懒列表只显示到 B，原测试第 520 行定位子目录失败。
+- 仅手机侧栏用 `PinnedHeaderSliver` 保留 Prism 搜索框，非空查询变化后在下一次布局结束时由内层滚动位置定位输入框。再次筛选、可点的路径和子目录、拖拽扩展、输入焦点及同一滚动位置对象均有断言。两个实际选目录用例复用 `settleSidebarWork` 等待设置保存后再关库，解决旧长用例和新用例共用的测试等待问题。
+- Flutter 3.47.9 在 Linux 的 `local_favorites_refresh_test.dart`、`favorite_folder_browser_test.dart`、`favorite_folder_path_test.dart`、`mobile_side_sheet_round3_test.dart` 共 78 项通过，含旧长用例和 1200 本收藏路径。键盘为 Flutter 模拟视图，待真机复核。

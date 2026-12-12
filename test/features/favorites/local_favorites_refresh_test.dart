@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/button.dart';
+import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/components/mobile_collection_ui.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:prism_ui/popup.dart' as prism;
@@ -37,6 +38,8 @@ import 'package:venera_next/foundation/comic_type.dart';
 import 'package:venera_next/foundation/opencc.dart';
 import 'package:venera_next/foundation/res.dart';
 import 'package:venera_next/routing/app_navigation.dart';
+
+import '../../components/sidebar_presentation_test.dart' show settleSidebarWork;
 
 FavoriteItem _comic(String id, String title) => FavoriteItem(
   id: id,
@@ -214,6 +217,16 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+// A folder choice also persists favoriteFolder. Pump its callbacks while
+// still in the widget test zone, before teardown takes exclusive data access.
+Future<void> _settleFolderChoice(WidgetTester tester) async {
+  final owner = tester.state<SettingsSaveState<FavoritesPage>>(
+    find.byType(FavoritesPage),
+  );
+  await settleSidebarWork(tester, owner.waitForSettingsSave);
+  await _settle(tester);
+}
+
 Future<void> _chooseAction(WidgetTester tester, String label) async {
   final direct = find.byTooltip(label);
   if (direct.evaluate().isNotEmpty) {
@@ -283,7 +296,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(panel, findsOneWidget);
       await tester.tap(option('B'));
-      await _settle(tester);
+      await _settleFolderChoice(tester);
       expect(panel, findsNothing);
       expect(
         tester.getCenter(chevron).dx,
@@ -408,7 +421,7 @@ void main() {
       expect(input.focusNode.hasPrimaryFocus, isTrue);
       expect(popup, findsNothing);
       await tester.tap(option(nested));
-      await _settle(tester);
+      await _settleFolderChoice(tester);
       expect(panel, findsNothing);
       expect(_tile('nested-one'), findsOneWidget);
       expect(find.byTooltip(nested), findsOneWidget);
@@ -426,7 +439,7 @@ void main() {
         nested,
       );
       await tester.tap(menuChoice(second));
-      await _settle(tester);
+      await _settleFolderChoice(tester);
       expect(panel, findsNothing);
       expect(popup, findsNothing);
       expect(_tile('second'), findsOneWidget);
@@ -508,15 +521,31 @@ void main() {
       final close = inside(
         find.byKey(const ValueKey('mobile-folder-sheet-close')),
       );
-      await tester.enterText(editor, 'from the search');
+      await tester.enterText(editor, 'Scrolling fixture');
       tester.view.viewInsets = const FakeViewPadding(bottom: 210);
       await tester.pumpAndSettle();
+      final searchOffset = position.pixels;
+      expect(searchOffset, greaterThan(0));
+      await tester.drag(view, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(searchOffset));
+      expect(field.hitTestable(), findsOneWidget);
+      await tester.enterText(editor, 'from the search');
+      await tester.pumpAndSettle();
+      expect(inside(find.text('B')).hitTestable(), findsOneWidget);
+      expect(inside(find.text('B / $nested')), findsOneWidget);
       final oldEditor = tester.widget<EditableText>(editor);
       final withIme = tester.getRect(viewport);
       final narrowScroll = tester.getSize(view);
       final narrowField = tester.getSize(field);
       final narrowClose = tester.getCenter(close);
       final label = inside(find.text(nested));
+      expect(label.hitTestable(), findsOneWidget);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(field).dy,
+        lessThan(tester.getTopLeft(label).dy),
+      );
       await tester.ensureVisible(label);
       await tester.pumpAndSettle();
       final unchangedLabel = tester.getSize(label);
@@ -561,7 +590,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(panel, findsNothing);
       tester.view.resetViewInsets();
-      await _settle(tester);
+      await _settleFolderChoice(tester);
       expect(_tile('nested-book'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

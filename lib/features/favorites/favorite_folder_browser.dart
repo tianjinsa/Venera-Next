@@ -5,6 +5,8 @@ import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:prism_ui/search_field.dart' as prism;
 import 'package:prism_ui/shape.dart' as prism;
+import 'package:prism_ui/surface.dart' as prism show SurfaceLevel;
+import 'package:prism_ui/theme_data.dart' as prism show Theme;
 import 'package:prism_ui/text_field.dart' as prism;
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/select.dart';
@@ -63,6 +65,7 @@ class FavoriteFolderBrowser extends StatefulWidget {
 
 class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
   final _search = TextEditingController();
+  final _searchAnchor = GlobalKey();
   final _expanded = <String>{};
   String _query = '';
 
@@ -98,8 +101,22 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
     super.dispose();
   }
 
-  void _updateQuery(String value) =>
-      setState(() => _query = value.trim().toLowerCase());
+  void _updateQuery(String value) {
+    final query = value.trim().toLowerCase();
+    if (_query == query) return;
+    setState(() => _query = query);
+    if (!widget.mobileSheetRows || query.isEmpty) return;
+    // The keyboard can leave only the group heading below the search box.
+    // Reveal the field at the top of this list after filtering and layout,
+    // without moving the surrounding sheet or taking focus from the editor.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _query != query) return;
+      final anchor = _searchAnchor.currentContext;
+      final box = anchor?.findRenderObject();
+      if (anchor == null || box == null || !box.attached) return;
+      Scrollable.of(anchor).position.ensureVisible(box);
+    });
+  }
 
   Widget _buildMobileSheetSearch(BuildContext context) {
     final label = 'Search local folders'.tl;
@@ -125,9 +142,9 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
               decoration: prism.InputDecoration(
                 hintText: compact ? 'Search'.tl : label,
                 filled: true,
-                fillColor: Theme.of(context)
-                    .colorScheme
-                    .surfaceContainerHighest,
+                fillColor: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest,
                 border: border,
                 enabledBorder: border,
                 contentPadding: EdgeInsetsDirectional.only(
@@ -280,6 +297,7 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
           }
         : null;
     final search = Padding(
+      key: mobileRows ? _searchAnchor : null,
       padding: mobileRows
           ? const EdgeInsets.symmetric(horizontal: 5, vertical: 8)
           : const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -294,7 +312,17 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverList.list(children: widget.headers),
-              SliverToBoxAdapter(child: search),
+              if (mobileRows)
+                PinnedHeaderSliver(
+                  child: ColoredBox(
+                    color: prism.SurfaceLevel.page.colorOf(
+                      prism.Theme.of(context).colorScheme,
+                    ),
+                    child: search,
+                  ),
+                )
+              else
+                SliverToBoxAdapter(child: search),
               if (rows.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
