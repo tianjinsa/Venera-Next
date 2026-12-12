@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:sqlite3/sqlite3.dart';
@@ -639,7 +640,7 @@ class AgentStore {
     ]);
   }
 
-  AgentMessage _readMessage(Row row) => AgentMessage(
+  static AgentMessage _readMessage(Row row) => AgentMessage(
     id: row['id'] as String,
     conversationId: row['conversation'] as String,
     role: row['role'] as String,
@@ -653,14 +654,38 @@ class AgentStore {
     createdAt: row['created_at'] as int,
   );
 
-  List<AgentMessage> messages(String conversationId) => _db
+  List<AgentMessage> messages(String conversationId) =>
+      _messages(_db, conversationId);
+
+  static List<AgentMessage> _messages(Database db, String conversationId) => db
       .select(
-        '''SELECT * FROM messages WHERE conversation=?
+        '''SELECT id,conversation,role,parts,model_id,thinking_id,state,error,created_at
+        FROM messages WHERE conversation=?
         AND NOT (role='user' AND state='pending_task') ORDER BY seq;''',
         [conversationId],
       )
       .map(_readMessage)
       .toList();
+
+  /// The app session needs all messages for tools and context. For large
+  /// histories, read and decode a single SELECT on a separate read-only
+  /// connection. Never capture the live database, settings or secrets.
+  Future<List<AgentMessage>> openingMessages(AgentConversation conversation) {
+    if (conversation.messageCount < 64 && conversation.storageBytes < 65536) {
+      return Future.value(messages(conversation.id));
+    }
+    final path = '${directory.path}/agent.db';
+    final id = conversation.id;
+    return Isolate.run(() {
+      final db = sqlite3.open(path, mode: OpenMode.readOnly);
+      try {
+        db.execute('PRAGMA busy_timeout = 3000;');
+        return _messages(db, id);
+      } finally {
+        db.dispose();
+      }
+    }, debugName: 'Agent history');
+  }
 
   List<AgentMessage> pendingMessages(String conversationId) => _db
       .select(

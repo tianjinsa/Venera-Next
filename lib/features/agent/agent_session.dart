@@ -39,8 +39,8 @@ class AgentSession with WidgetsBindingObserver {
 
   /// Lets tests supply a controller with a fake model client.
   @visibleForTesting
-  static AgentController Function(AgentStore store) createController =
-      AgentController.new;
+  static FutureOr<AgentController> Function(AgentStore store) createController =
+      AgentController.open;
 
   /// A tab returning to a live session can lay out its messages immediately.
   static AgentController? get opened => _closing ? null : _current?.controller;
@@ -59,7 +59,13 @@ class AgentSession with WidgetsBindingObserver {
 
   static Future<AgentSession> _open() async {
     final store = await AgentStore.open('${App.dataPath}/agent');
-    final session = AgentSession._(createController(store));
+    final AgentSession session;
+    try {
+      session = AgentSession._(await createController(store));
+    } catch (_) {
+      store.close();
+      rethrow;
+    }
     WidgetsBinding.instance.addObserver(session);
     _current = session;
     session._scheduleUpdate();
@@ -104,7 +110,7 @@ class AgentSession with WidgetsBindingObserver {
     _current = null;
     _visiblePages.clear();
     status.value = AgentTabStatus.none;
-    createController = AgentController.new;
+    createController = AgentController.open;
     hideAgentConfirmNotice();
     if (opening == null || alreadyClosed) return;
     try {

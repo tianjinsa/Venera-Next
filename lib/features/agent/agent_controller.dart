@@ -45,9 +45,23 @@ class AgentController extends ChangeNotifier {
   final streamRevision = ValueNotifier<int>(0);
   Timer? _checkpointTimer;
 
-  AgentController(this.store, {AgentClient? client, AgentTools? tools})
-    : client = client ?? AgentClient(),
-      tools = tools ?? AgentTools(store) {
+  AgentController(AgentStore store, {AgentClient? client, AgentTools? tools})
+    : this._(store, client: client, tools: tools);
+
+  static Future<AgentController> open(AgentStore store) async {
+    final latest = store.conversations().firstOrNull;
+    if (latest == null) return AgentController(store);
+    final history = await store.openingMessages(latest);
+    return AgentController._(store, initial: (latest.id, history));
+  }
+
+  AgentController._(
+    this.store, {
+    AgentClient? client,
+    AgentTools? tools,
+    (String, List<AgentMessage>)? initial,
+  }) : client = client ?? AgentClient(),
+       tools = tools ?? AgentTools(store) {
     conversations = store.conversations();
     conversation = conversations.isEmpty
         ? store.createConversation(
@@ -55,7 +69,7 @@ class AgentController extends ChangeNotifier {
             thinkingId: store.settings.defaultModel?.defaultThinking,
           )
         : conversations.first;
-    reload();
+    _reload(initial?.$1 == conversation.id ? initial?.$2 : null);
   }
 
   AgentModel? get model =>
@@ -102,9 +116,11 @@ class AgentController extends ChangeNotifier {
     });
   }
 
-  void reload() {
+  void reload() => _reload(null);
+
+  void _reload(List<AgentMessage>? history) {
     if (_disposed) return;
-    messages = store.messages(conversation.id);
+    messages = history ?? store.messages(conversation.id);
     _pendingMessages = store.pendingMessages(conversation.id);
     showcases = store.showcases(conversation.id);
     contextState = store.conversationContext(conversation.id);
@@ -122,9 +138,13 @@ class AgentController extends ChangeNotifier {
     _notify();
   }
 
+  int _selection = 0;
+  Future<List<AgentMessage>>? _reading;
+
   Future<void> newConversation() async {
+    final selection = ++_selection;
     await stopAndWait();
-    if (_disposed) return;
+    if (_disposed || selection != _selection) return;
     _allowSession = false;
     conversation = store.createConversation(
       modelId: model?.id,
@@ -135,13 +155,32 @@ class AgentController extends ChangeNotifier {
   }
 
   Future<void> selectConversation(AgentConversation value) async {
+    final selection = ++_selection;
     if (value.id == conversation.id) return;
     await stopAndWait();
-    if (_disposed) return;
-    _allowSession = false;
-    conversation = value;
-    error = null;
-    reload();
+    // Wait behind one active read. Superseded selections never start another
+    // worker or take ownership of a more recent turn.
+    if (_reading case final pending?) {
+      try {
+        await pending;
+      } catch (_) {
+        // Errors belong to that selection only.
+      }
+    }
+    if (_disposed || selection != _selection || busy) return;
+    final read = _reading = store.openingMessages(value);
+    try {
+      final history = await read;
+      if (_disposed || selection != _selection || busy) return;
+      _allowSession = false;
+      conversation = value;
+      error = null;
+      _reload(history);
+    } catch (_) {
+      if (!_disposed && selection == _selection) rethrow;
+    } finally {
+      if (identical(_reading, read)) _reading = null;
+    }
   }
 
   void renameConversation(AgentConversation value, String title) {
@@ -157,6 +196,7 @@ class AgentController extends ChangeNotifier {
       deleteConversations([value]);
 
   Future<void> deleteConversations(List<AgentConversation> values) async {
+    _selection++;
     final ids = values.map((v) => v.id).toSet();
     final deletingCurrent = ids.contains(conversation.id);
     if (deletingCurrent) await stopAndWait();
@@ -645,6 +685,7 @@ class AgentController extends ChangeNotifier {
     }
     if (_disposed) return;
     selected.validate();
+    _selection++;
     final run = AgentRun();
     _run = run;
     busy = true;
