@@ -132,7 +132,7 @@ void main() {
       final placeholder = tester.getRect(loading);
       await tester.pump(const Duration(milliseconds: 32));
       expect(tester.getRect(loading), placeholder);
-      final expand = find.text('展开完整代码');
+      final expand = find.text('展开全部代码');
       await _until(tester, () => expand.evaluate().isNotEmpty);
       expect(loading, findsNothing);
       expect(find.textContaining('item0 =', findRichText: true), findsNothing);
@@ -149,6 +149,19 @@ void main() {
       final horizontal = find.byWidgetPredicate(
         (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
       );
+      expect(
+        tester.getTopLeft(expand).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(horizontal).dy),
+      );
+      expect(
+        find.textContaining('item495 =', findRichText: true),
+        findsNothing,
+      );
+      expect(
+        find.textContaining('item496 =', findRichText: true),
+        findsOneWidget,
+      );
+      expect(tester.getSize(horizontal).height, lessThan(140));
       final position = tester.state<ScrollableState>(horizontal).position;
       await tester.dragFrom(
         tester.getTopLeft(horizontal) + const Offset(260, 60),

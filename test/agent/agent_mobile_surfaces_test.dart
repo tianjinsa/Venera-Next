@@ -234,9 +234,37 @@ void main() {
 
           await tester.tap(_toolbarButton('历史对话'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text(renamed));
+          final title = find.descendant(
+            of: history,
+            matching: find.text(renamed),
+          );
+          final left = tester.getTopLeft(title).dx;
+          final width = tester
+              .renderObject<RenderBox>(title)
+              .constraints
+              .maxWidth;
+          await tester.tap(title);
           await tester.pumpAndSettle();
           expect(history, findsNothing);
+          await tester.tap(_toolbarButton('历史对话'));
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(title).dx, closeTo(left, .01));
+          expect(
+            tester.renderObject<RenderBox>(title).constraints.maxWidth,
+            closeTo(width, .01),
+          );
+          final row = find.byKey(ValueKey('history-${earlier.id}'));
+          expect(
+            find.descendant(
+              of: row,
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.selected == true,
+              ),
+            ),
+            findsWidgets,
+          );
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
           expect(controller.conversation.id, earlier.id);
 
           tester.view.physicalSize = const Size(320, 844);

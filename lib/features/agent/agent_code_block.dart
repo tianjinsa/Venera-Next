@@ -89,13 +89,47 @@ class _CodeBlockState extends State<_CodeBlock> {
   final _paragraphs = <(String, Text)>[];
   // Don't collapse an already visible fence midway through a stream.
   late bool _expanded =
-      widget.paragraphs.length <= 12 ||
+      !_long ||
       PageStorage.maybeOf(
             context,
           )?.readState(context, identifier: widget.key) ==
           true;
-  static const _previewCount = 4;
-  bool get _collapsed => !_expanded && widget.paragraphs.length > 12;
+  bool get _long =>
+      widget.paragraphs.length > 12 ||
+      '\n'.allMatches(widget.text).take(32).length == 32;
+  bool get _collapsed => !_expanded && _long;
+
+  // Paragraph boundaries depend on character count. Clip actual lines and
+  // their existing syntax spans, including a token crossing the first line.
+  List<AgentCodeParagraph> _preview() {
+    final tail = <AgentCodeParagraph>[];
+    var remaining = 4;
+    for (final part in widget.paragraphs.reversed) {
+      var start = part.text.length;
+      while (remaining > 0) {
+        remaining--;
+        start = start == 0 ? -1 : part.text.lastIndexOf('\n', start - 1);
+        if (start < 0) break;
+      }
+      if (start < 0) {
+        tail.add(part);
+      } else {
+        final text = part.text.substring(start + 1);
+        final tokens = <AgentToken>[];
+        var length = text.length;
+        for (final (scope, token) in part.tokens.reversed) {
+          if (length == 0) break;
+          final offset = (token.length - length).clamp(0, token.length);
+          tokens.add((scope, token.substring(offset)));
+          length -= token.length - offset;
+        }
+        tail.add((text: text, tokens: tokens.reversed.toList()));
+      }
+      if (remaining == 0) break;
+    }
+    return tail.reversed.toList();
+  }
+
   Widget? _content;
 
   @override
@@ -126,18 +160,17 @@ class _CodeBlockState extends State<_CodeBlock> {
   }
 
   Widget _buildParagraphs() {
-    final parts = widget.paragraphs;
-    final start = _collapsed ? parts.length - _previewCount : 0;
+    final parts = _collapsed ? _preview() : widget.paragraphs;
     // Keep laid-out complete paragraphs across stream updates. A very large
     // fence initially exposes its newest lines and still copies the full code.
     var retained = 0;
     while (retained < _paragraphs.length &&
-        retained + start < parts.length &&
-        _paragraphs[retained].$1 == parts[retained + start].text) {
+        retained < parts.length &&
+        _paragraphs[retained].$1 == parts[retained].text) {
       retained++;
     }
     _paragraphs.length = retained;
-    for (final part in parts.skip(start + retained)) {
+    for (final part in parts.skip(retained)) {
       _paragraphs.add((
         part.text,
         Text.rich(
@@ -190,19 +223,6 @@ class _CodeBlockState extends State<_CodeBlock> {
           ),
         ),
         Divider(height: 1, color: scheme.outlineVariant),
-        if (_collapsed)
-          SelectionContainer.disabled(
-            child: TextButton(
-              onPressed: () => setState(() {
-                PageStorage.maybeOf(
-                  context,
-                )?.writeState(context, true, identifier: widget.key);
-                _expanded = true;
-                _content = null;
-              }),
-              child: const Text('展开完整代码'),
-            ),
-          ),
         ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: SingleChildScrollView(
@@ -212,6 +232,20 @@ class _CodeBlockState extends State<_CodeBlock> {
             child: _content ??= _buildParagraphs(),
           ),
         ),
+        if (_collapsed)
+          SelectionContainer.disabled(
+            child: TextButton(
+              onPressed: () => setState(() {
+                PageStorage.maybeOf(
+                  context,
+                )?.writeState(context, true, identifier: widget.key);
+                _expanded = true;
+                _paragraphs.clear();
+                _content = null;
+              }),
+              child: const Text('展开全部代码'),
+            ),
+          ),
       ],
     );
   }

@@ -239,7 +239,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                       : widget.onSelect(conversation),
             child: prism.ListRow(
               minVerticalPadding: 8,
-              leading: !_selecting && !selected
+              leading: !_selecting
                   ? null
                   : Icon(
                       selected
@@ -410,6 +410,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                       ),
                       child: ListTile(
                         key: ValueKey('history-${conversation.id}'),
+                        selected: selected,
                         contentPadding: const EdgeInsets.fromLTRB(14, 2, 4, 2),
                         horizontalTitleGap: 6,
                         minLeadingWidth: 24,
