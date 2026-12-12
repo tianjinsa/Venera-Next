@@ -84,18 +84,15 @@ class ReaderImagesHost extends StatelessWidget {
         }
         reader.updateShell();
       },
-      loadingBuilder: (context) => ReaderPreparationFrame(
-        title: reader.widget.name,
-        onBack: () => unawaited(reader.requestExit()),
-      ),
+      loadingBuilder: (context) =>
+          ReaderLoadStatus(onBack: () => unawaited(reader.requestExit())),
       errorBuilder: (context, error, retry) => GestureDetector(
         onTap: () {
           if (current() && shell.mounted && chapters.canInteract()) {
             shell.openOrClose();
           }
         },
-        child: ReaderPreparationFrame(
-          title: reader.widget.name,
+        child: ReaderLoadStatus(
           onBack: () => unawaited(reader.requestExit()),
           child: NetworkError(
             message: error.tl,
@@ -145,6 +142,7 @@ class ReaderImagesHost extends StatelessWidget {
       final source = reader.type.comicSource;
       final comments = reader.createChapterCommentsRequest();
       return ReaderGalleryView(
+        onExit: () => unawaited(reader.requestExit()),
         imageWork: reader.imageWork,
         key: Key(
           '${reader.mode.key}_${reader.imagesPerPage}_${showComments}_$showCommentsAtEnd',

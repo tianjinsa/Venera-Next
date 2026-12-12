@@ -151,5 +151,8 @@ class _ReaderImagesState extends State<ReaderImages> {
 
   Widget _buildLoading(BuildContext context) =>
       widget.loadingBuilder?.call(context) ??
-      const Center(child: CircularProgressIndicator());
+      const Align(
+        alignment: Alignment.bottomCenter,
+        child: LinearProgressIndicator(),
+      );
 }

@@ -152,6 +152,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       final back = find.byKey(const ValueKey('reader-preparation-back'));
       expect(back.hitTestable(), findsOneWidget);
+      expect(
+        find.ancestor(of: back, matching: find.byType(ReaderTopBar)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(ReaderScaffold),
+          matching: find.byKey(const ValueKey('reader-load-progress')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       await tester.tap(back);
       await _pumpUntil(tester, () => fixture.readerKey.currentState == null);
       await _pumpUntil(tester, () => fixture.notifications == 1);
@@ -278,6 +290,13 @@ void main() {
         );
         final error = find.text('This chapter has no images');
         await _pumpUntil(tester, () => error.evaluate().isNotEmpty);
+        final shell = tester.state<ReaderScaffoldState>(
+          find.byType(ReaderScaffold),
+        );
+        expect(
+          find.byKey(const ValueKey('reader-preparation-back')).hitTestable(),
+          findsOneWidget,
+        );
         final bar = tester.widget<ReaderBottomBar>(
           find.byType(ReaderBottomBar),
         );
@@ -290,6 +309,14 @@ void main() {
         final slider = find.byType(ReaderProgressSlider);
         await _pumpUntil(tester, () => slider.evaluate().isNotEmpty);
         expect(requests, 2);
+        expect(
+          tester.state<ReaderScaffoldState>(find.byType(ReaderScaffold)),
+          same(shell),
+        );
+        expect(
+          find.byKey(const ValueKey('reader-preparation-back')),
+          findsNothing,
+        );
         expect(tester.widget<ReaderProgressSlider>(slider).maxPage, 1);
         expect(error, findsNothing);
         expect(tester.takeException(), isNull);

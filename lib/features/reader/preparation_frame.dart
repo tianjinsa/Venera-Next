@@ -1,64 +1,73 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/foundation/translations.dart';
 
-/// Keeps an explicit exit available before a reader viewport is ready.
-class ReaderPreparationFrame extends StatelessWidget {
-  const ReaderPreparationFrame({
+/// Content for an existing reader viewport. The reader owns the title, back
+/// action and route. A single gallery page may also offer an inline exit when
+/// the menu has disappeared and its image is still in flight.
+class ReaderLoadStatus extends StatelessWidget {
+  const ReaderLoadStatus({
     super.key,
     required this.onBack,
-    this.title = '',
     this.child,
+    this.progress,
+    this.page = false,
   });
 
   final VoidCallback onBack;
-  final String title;
   final Widget? child;
+  final double? progress;
+  final bool page;
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
-    child: Focus(
-      autofocus: true,
-      child: Column(
-        children: [
-          Appbar(
-            title: Text(title),
-            leading: Tooltip(
-              message: 'Back'.tl,
-              child: IconButton(
-                key: const ValueKey('reader-preparation-back'),
-                constraints: const BoxConstraints.tightFor(
-                  width: 48,
-                  height: 48,
-                ),
-                onPressed: onBack,
-                icon: const Icon(Icons.arrow_back),
-              ),
-            ),
-          ),
-          Expanded(
-            child: child == null
-                ? const Center(
-                    child: SizedBox.square(
-                      dimension: 32,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
+  Widget build(BuildContext context) {
+    final content = SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, page ? 0 : 56, 16, 40),
+        child: Column(
+          children: [
+            Expanded(
+              child: child == null
+                  ? const SizedBox.expand()
+                  : LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: constraints.maxHeight,
+                          ),
+                          child: child,
                         ),
-                        child: child,
                       ),
                     ),
-                  ),
-          ),
-        ],
+            ),
+            if (page || child == null)
+              Row(
+                children: [
+                  if (page)
+                    IconButton(
+                      tooltip: 'Back'.tl,
+                      onPressed: onBack,
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                  if (child == null)
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        key: const ValueKey('reader-load-progress'),
+                        value: progress,
+                        minHeight: 3,
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+    // Preloaded neighbours must not acquire focus from the live viewport.
+    if (page) return content;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+      child: Focus(autofocus: true, child: content),
+    );
+  }
 }

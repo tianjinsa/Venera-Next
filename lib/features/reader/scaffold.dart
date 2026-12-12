@@ -346,6 +346,10 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
     final usePrism = _usesMobileChrome;
     final trackGlass = usePrism && prism.LiquidGlassScope.of(context);
     final isOnChapterCommentsPage = widget.data.onCommentsPage;
+    // No page range exists until the chapter is ready. Keep the real reader
+    // header available for exit, including after an error and during retry.
+    final preparing = widget.progress.maxPage == 0 && !_isOpen;
+    final showHeader = _isOpen || preparing;
     final brightnessPanelVisible = _isOpen && _brightnessPanelOpen;
     final menuDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
@@ -420,8 +424,9 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
             trackPointer: false,
           ),
           AnimatedPositioned(
+            key: ValueKey(preparing),
             duration: menuDuration,
-            top: _isOpen ? 0 : -(topBarHeight + context.padding.top),
+            top: showHeader ? 0 : -(topBarHeight + context.padding.top),
             left: 0,
             right: 0,
             // Insets change immediately when the native/custom frame changes.
@@ -429,10 +434,20 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
             child: SizedBox(
               height: topBarHeight + context.padding.top,
               child: _menuRegion(
-                visible: _isOpen,
+                visible: showHeader,
                 child: _coveredChrome(
                   usePrism,
-                  _buildTop(topBarHeight, usePrism),
+                  preparing
+                      ? ReaderTopBar(
+                          backKey: const ValueKey('reader-preparation-back'),
+                          usePrism: usePrism,
+                          toolbarHeight: topBarHeight,
+                          title: widget.data.title,
+                          chapterTitle: widget.data.chapterTitle,
+                          onBack: () => unawaited(widget.onExit()),
+                          actions: const [],
+                        )
+                      : _buildTop(topBarHeight, usePrism),
                 ),
               ),
             ),

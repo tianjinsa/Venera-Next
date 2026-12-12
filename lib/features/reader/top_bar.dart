@@ -17,6 +17,7 @@ class ReaderTopBar extends StatelessWidget {
     this.leadingActions = const [],
     this.trailingAccessory,
     required this.onBack,
+    this.backKey,
     this.usePrism = false,
     this.toolbarHeight = 56,
   });
@@ -30,6 +31,7 @@ class ReaderTopBar extends StatelessWidget {
   /// A separate compact control before the trailing shortcuts, if available.
   final Widget? trailingAccessory;
   final VoidCallback onBack;
+  final Key? backKey;
   final bool usePrism;
   final double toolbarHeight;
   @override
@@ -79,6 +81,7 @@ class ReaderTopBar extends StatelessWidget {
                   MobileToolbarActions(
                     shortcuts: [
                       MobileToolbarButton(
+                        key: backKey,
                         label: 'Back'.tl,
                         icon: const prism.GlyphIcon(prism.Glyphs.chevronBack),
                         onPressed: onBack,
@@ -131,7 +134,7 @@ class ReaderTopBar extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 8),
-              BackButton(onPressed: onBack),
+              BackButton(key: backKey, onPressed: onBack),
               const SizedBox(width: 8),
               Expanded(child: heading),
               const SizedBox(width: 8),

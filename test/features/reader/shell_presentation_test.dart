@@ -301,9 +301,12 @@ void main() {
         'E3 : P12',
       );
       final header = tester.widget<ReaderTopBar>(find.byType(ReaderTopBar));
-      final panel = tester.widget<SettingsSaveScope>(
-        find.byType(SettingsSaveScope),
+      // The draggable menu lock has its own independent save scope.
+      final brightnessScope = find.ancestor(
+        of: find.byType(ReaderBrightnessPanel),
+        matching: find.byType(SettingsSaveScope),
       );
+      final panel = tester.widget<SettingsSaveScope>(brightnessScope);
       brightness = brightness == Brightness.dark
           ? Brightness.light
           : Brightness.dark;
@@ -314,7 +317,7 @@ void main() {
         isNot(same(header)),
       );
       expect(
-        tester.widget<SettingsSaveScope>(find.byType(SettingsSaveScope)),
+        tester.widget<SettingsSaveScope>(brightnessScope),
         isNot(same(panel)),
       );
       await tester.pumpWidget(const SizedBox());

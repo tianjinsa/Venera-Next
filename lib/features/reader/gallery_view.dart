@@ -21,6 +21,7 @@ import 'image_dimensions.dart';
 import 'image_position.dart';
 import 'image_read.dart';
 import 'reader_controller.dart';
+import 'preparation_frame.dart';
 import 'reader_viewport.dart';
 
 class ReaderGalleryView extends StatefulWidget {
@@ -37,6 +38,7 @@ class ReaderGalleryView extends StatefulWidget {
     required this.readerSize,
     required this.readImage,
     this.commentsBuilder,
+    this.onExit,
   });
 
   final ReaderGalleryData data;
@@ -51,6 +53,7 @@ class ReaderGalleryView extends StatefulWidget {
   final Size Function() readerSize;
   final Future<Uint8List?> Function(ReaderImageAddress image) readImage;
   final WidgetBuilder? commentsBuilder;
+  final VoidCallback? onExit;
 
   @override
   State<ReaderGalleryView> createState() => GalleryModeState();
@@ -605,12 +608,17 @@ class GalleryModeState extends State<ReaderGalleryView>
             imageProvider: image,
             fit: BoxFit.contain,
             loadingBuilder: _buildLoading,
-            errorBuilder: (_, error, stack, retry) => NetworkError(
-              message: error.toString(),
-              retry: () {
-                retry();
-                reload?.call();
-              },
+            errorBuilder: (context, error, stack, retry) => ReaderLoadStatus(
+              page: true,
+              onBack: widget.onExit ?? () => Navigator.maybePop(context),
+              child: NetworkError(
+                withAppbar: false,
+                message: error.toString(),
+                retry: () {
+                  retry();
+                  reload?.call();
+                },
+              ),
             ),
           );
           return data.showImageDimensions || data.observeImageReadiness
@@ -642,24 +650,13 @@ class GalleryModeState extends State<ReaderGalleryView>
   }
 
   Widget _buildLoading(BuildContext context, ImageChunkEvent? event) {
-    return PhotoView.customChild(
-      childSize: MediaQuery.of(context).size,
-      initialScale: PhotoViewComputedScale.contained,
-      minScale: PhotoViewComputedScale.contained * 1.0,
-      maxScale: PhotoViewComputedScale.covered * 10.0,
-      backgroundDecoration: BoxDecoration(color: context.colorScheme.surface),
-      child: Center(
-        child: SizedBox(
-          width: 20.0,
-          height: 20.0,
-          child: CircularProgressIndicator(
-            backgroundColor: context.colorScheme.surfaceContainerHigh,
-            value: event == null || event.expectedTotalBytes == null
-                ? null
-                : event.cumulativeBytesLoaded / event.expectedTotalBytes!,
-          ),
-        ),
-      ),
+    final total = event?.expectedTotalBytes;
+    return ReaderLoadStatus(
+      page: true,
+      onBack: widget.onExit ?? () => Navigator.maybePop(context),
+      progress: total == null || total <= 0
+          ? null
+          : (event!.cumulativeBytesLoaded / total).clamp(0.0, 1.0),
     );
   }
 

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'reader_session_scope.dart';
 import 'reader_entry_loader.dart';
 import 'preparation_frame.dart';
+import 'top_bar.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/network/request_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:venera_next/components/loading.dart';
@@ -78,13 +80,34 @@ class _ReaderWithLoadingState
     unawaited(Navigator.of(context).maybePop());
   }
 
-  @override
-  Widget buildLoading() => ReaderPreparationFrame(onBack: _requestBack);
+  // Deep links may need metadata before a Reader can be created. Use the
+  // same in-reader controls without pushing an intermediate route.
+  Widget _entryStatus([Widget? error]) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ReaderLoadStatus(onBack: _requestBack, child: error),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 56 + MediaQuery.paddingOf(context).top,
+        child: ReaderTopBar(
+          backKey: const ValueKey('reader-preparation-back'),
+          title: '',
+          usePrism: MobileUi.enabledOf(context),
+          actions: const [],
+          onBack: _requestBack,
+        ),
+      ),
+    ],
+  );
 
   @override
-  Widget buildError() => ReaderPreparationFrame(
-    onBack: _requestBack,
-    child: NetworkError(message: error!, retry: retry, withAppbar: false),
+  Widget buildLoading() => _entryStatus();
+
+  @override
+  Widget buildError() => _entryStatus(
+    NetworkError(message: error!, retry: retry, withAppbar: false),
   );
 
   @override
