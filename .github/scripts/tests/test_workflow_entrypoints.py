@@ -33,6 +33,16 @@ def event_block(text, name):
 
 
 class WorkflowEntrypointsTests(unittest.TestCase):
+    def test_slim_is_limited_to_lightweight_scope_checks(self):
+        quality = jobs(workflow('analyze.yml'))
+        self.assertIn("runs-on: ${{ inputs.skip_tests && 'ubuntu-slim' || 'ubuntu-24.04' }}",
+                      quality['changes'])
+        self.assertIn('!inputs.skip_tests && steps.scope.outputs.python', quality['changes'])
+        for name, job in quality.items():
+            if name != 'changes':
+                self.assertNotIn('ubuntu-slim', job)
+        self.assertNotIn('ubuntu-slim', workflow('build.yml'))
+
     def test_manual_full_tests_have_no_build_inputs_or_build_jobs(self):
         tests = workflow('tests.yml')
         self.assertIn('on:\n  workflow_dispatch:\n\n', tests)
