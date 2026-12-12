@@ -5,8 +5,8 @@
 | 分表 | 编号 | 常见入口 |
 | --- | --- | --- |
 | [Agent](register/agent.md) | A01–A16 | 主标签 A01，后台 A02，协议与模型 A03–A04，会话 A05–A09，工具与联网 A10–A13、A16，聊天与展示 A14–A15 |
-| [性能与数据](register/performance.md) | O01–O10 | 历史 O01、O10，封面 O02–O03，屏蔽与收藏 O04–O06，阅读器 O07–O09 |
-| [交互与修复](register/fixes.md) | R00–R12 | 收藏 R00–R03，阅读出入 R04–R05，进度 R06–R07，屏蔽原因 R08–R09，设置与翻页 R10–R12 |
+| [性能与数据](register/performance.md) | O01–O11 | 历史 O01、O10，封面 O02–O03，屏蔽与收藏 O04–O06，阅读器 O07–O09，源目录 O11 |
+| [交互与修复](register/fixes.md) | R00–R13 | 收藏 R00–R03，阅读出入 R04–R05，进度 R06–R07，屏蔽原因 R08–R09，设置与翻页 R10–R12，弹窗 R13 |
 | [构建与分发](register/build.md) | C01–C06 | 质量门禁 C01，Android C02–C03，资源与并发 C04，桌面与 Apple C05–C06 |
 | [仓库维护](register/maintenance.md) | M01–M02 | Skill 与记录 M01，启动、分支和提交 M02 |
 

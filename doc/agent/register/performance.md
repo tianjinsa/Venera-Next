@@ -1,10 +1,10 @@
-# 迁移保留的性能与数据约束（O01–O10）
+# 迁移保留的性能与数据约束（O01–O11）
 
 [登记表索引](../branch-change-register.md) · [迁移与验证](../migration.md)
 
 | 编号 | 必须保留的行为 | 实现与回归入口 |
 | --- | --- | --- |
-| O01 | 历史首批 60 条后台分页，稳定时间/ID/类型游标，整库搜索、跨页选择/删除，过期查询结果丢弃 | `lib/features/history/history_paging.dart`、`history_pager.dart`、`history_page.dart`；`test/prime_migration/history_pagination_test.dart`、`history_pager_test.dart`、`history_page_test.dart` |
+| O01 | 历史首批 60 条后台分页，稳定时间/ID/类型游标，整库搜索、跨页选择/删除，过期查询结果丢弃。阅读统计后台读取同一快照，合并刷新并显示加载进度，窄屏时长独立成行。 | `lib/features/history/reading_stats_page.dart`、`test/features/history/reading_stats_layout_test.dart`、`lib/features/history/history_paging.dart`、`history_pager.dart`、`history_page.dart`；`test/prime_migration/history_pagination_test.dart`、`history_pager_test.dart`、`history_page_test.dart` |
 | O02 | 封面按卡片尺寸解码；有效封面不补查详情；无效封面去重、限并发及失败冷却；过滤/更新保持图片状态；无关键盘/标签变化复用配置；共享列表保持占位与成图的尺寸，异步冷加载首帧短渐显，内存与磁盘命中直接呈现 | `lib/features/history/history_image_provider.dart`、`lib/components/image.dart`；`test/prime_migration/history_page_test.dart`、`test/network/image_config_ownership_test.dart` |
 | O03 | 缩略图最多 6 并发，同 key 合并、失败冷却 30 秒；消费者全部取消时撤销排队；保留流式进度和原生清理；连续磁盘读取有限并行，普通落盘从交付路径移出并设置积压上限。坏图按实际键和字节清理，临时失效在共享任务内有限重试，网络封面可见后校验。 | `lib/network/thumbnail_request_queue.dart`、`lib/network/images.dart`、`lib/foundation/cache_manager.dart`；`test/prime_migration/thumbnail_request_queue_test.dart`、`test/network/shared_image_requests_test.dart`、`test/foundation/cache_manager_test.dart`；`test/components/comic_cover_test.dart`、[首绘回放](../performance-audit-20261211-thumbnail-paint.md) |
 | O04 | 作者名称与 author/artist 标签精确匹配。列表用不可变快照检测任意命中，规则原地修改后更新快照。关键词统一按字段、边界和大小写编译，精确标签用索引，文字用 AC 自动机，可按运行时 Unicode 数据折叠大小写。新规则默认区分大小写，保留已存的显式选项和无选项旧记录语义。 | `lib/features/comic_widgets/comic_blocking.dart`、`lib/foundation/keyword_filter.dart`，`test/prime_migration/comic_blocking_test.dart`、`test/foundation/keyword_rules_test.dart`、`lib/foundation/keyword_settings_store.dart` |
@@ -14,5 +14,6 @@
 | O08 | 最后进度、前台时长准确提交；控制器/计时器/监听清理、旧回调门禁和任务所有权有效；返回后由原会话后台收尾。章节准备单独呈现，切章不沿用旧页数。单页失败与重试保留当前视口，保留续读定位和退出守卫。 | R05、R12；`lib/features/reader/reading_session.dart`；`test/features/reader/reader_exit_integration_test.dart`、`reading_session_test.dart`、`test/features/reader/shell_presentation_test.dart` |
 | O09 | 线条增强及强度、暗色/暖色/红色夜览；黑线不变浅、纸白不提亮；评论可跳过增强而保留夜览；实时调整不重置缩放/进度 | `lib/foundation/reader_preferences.dart`、`lib/features/settings/reader_appearance.dart`；`test/prime_migration/reader_color_effects_test.dart`、`test/features/settings/reader_settings_persistence_test.dart` |
 | O10 | 历史后台读取与保存互不阻塞；WAL 快照、恢复前等待读取；主键 `(id, type)` 保留 Next 全部扩展列及每日时长事务；Pica 跨库导入临时 DELETE 后恢复 WAL，失败保留数据 | `lib/features/history/`、Next 导入/恢复队列；`test/prime_migration/history_pagination_test.dart`、`test/features/history/history_repository_test.dart`、`agent_statistics_test.dart` |
+| O11 | 浏览漫画源目录时大型列表后台解析，下载与解析期间保持加载条和搜索输入，条目按需构建。 | `lib/features/comic_source/source_repositories.dart`、`source_repository_page.dart`；`test/features/comic_source/comic_source_page_test.dart` |
 
 省略目录的历史文件位于 `lib/features/history/`；同一测试单元内省略目录的文件沿用该单元第一个测试的目录。
