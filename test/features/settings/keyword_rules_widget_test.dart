@@ -198,8 +198,9 @@ void main() {
       );
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-        isTrue,
+        isFalse,
       );
+      await _tap(tester, find.text('Ignore case'));
       await _tap(tester, find.text('Test match'));
       await tester.enterText(find.byKey(_sampleKey), 'black and white');
       await tester.pumpAndSettle();
@@ -791,7 +792,7 @@ void main() {
       }
       expect(find.text('Retry'), findsOneWidget);
       expect(appdata.settings['blockedWordRules'], {
-        'bl': 'wholeWord:insensitive',
+        'bl': 'wholeWord:sensitive',
       });
       blocked.deleteSync();
       await tester.ensureVisible(find.text('Retry'));
@@ -799,7 +800,7 @@ void main() {
       await tester.pump();
       await _flush(tester, appdata.saveData(false));
       expect(_saved(root)['blockedWords'], ['alpha', 'bl']);
-      expect(_saved(root)['blockedWordRules'], {'bl': 'wholeWord:insensitive'});
+      expect(_saved(root)['blockedWordRules'], {'bl': 'wholeWord:sensitive'});
       expect(find.byType(KeywordRuleEditor), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -828,7 +829,7 @@ void main() {
       expect(find.text('Will stay visible'), findsOneWidget);
       await _save(tester, adding: true);
       expect(_saved(root)['blockedCommentWordRules'], {
-        'BL': 'wholeWord:insensitive',
+        'BL': 'wholeWord:sensitive',
       });
       expect(
         KeywordFilter.fromSettings(
@@ -842,6 +843,13 @@ void main() {
           appdata.settings,
           comments: true,
         ).blocksComment('[bl]'),
+        isFalse,
+      );
+      expect(
+        KeywordFilter.fromSettings(
+          appdata.settings,
+          comments: true,
+        ).blocksComment('[BL]'),
         isTrue,
       );
       await tester.pumpWidget(const SizedBox.shrink());
@@ -861,7 +869,11 @@ void main() {
         store
             .saveRule(
               BlockedKeywordList.comics,
-              const KeywordRule('bl', mode: KeywordMatchMode.wholeWord),
+              const KeywordRule(
+                'bl',
+                mode: KeywordMatchMode.wholeWord,
+                caseSensitive: false,
+              ),
             )
             .then((_) {}),
       );
@@ -954,7 +966,7 @@ void main() {
       expect(find.text('Will stay visible'.tl), findsOneWidget);
       expect(tester.takeException(), isNull);
       if (insets == 0) await _capture(tester, name);
-      await tester.enterText(find.byKey(_sampleKey), '[BL] Story');
+      await tester.enterText(find.byKey(_sampleKey), '[bl] Story');
       await tester.pumpAndSettle();
       expect(find.text('Will be hidden'.tl), findsOneWidget);
       if (name == 'phone-light') await _capture(tester, 'phone-highlight');

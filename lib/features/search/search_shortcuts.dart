@@ -18,8 +18,9 @@ import 'search_shortcut_manager.dart';
 import 'mobile_search_widgets.dart';
 
 PageJumpTarget? resolveSearchShortcut(SearchShortcut shortcut) {
-  return ComicSource.find(shortcut.sourceKey)?.handleClickTagEvent
-      ?.call(shortcut.namespace, shortcut.value);
+  return ComicSource.find(
+    shortcut.sourceKey,
+  )?.handleClickTagEvent?.call(shortcut.namespace, shortcut.value);
 }
 
 void openSearchShortcut(BuildContext context, SearchShortcut shortcut) {
@@ -68,6 +69,7 @@ void showSearchShortcutMenu({
   required Offset location,
   required String copyText,
   SearchShortcut? shortcut,
+  VoidCallback? onBlock,
 }) {
   final manager = SearchShortcutManager.instance;
   final entries = <MenuEntry>[
@@ -87,6 +89,10 @@ void showSearchShortcutMenu({
       ),
     );
   }
+  if (onBlock != null)
+    entries.add(
+      MenuEntry(icon: Icons.block, text: 'Block'.tl, onClick: onBlock),
+    );
   menus.show(context, location, entries, isValid: isValid);
 }
 

@@ -1,4 +1,5 @@
 import 'package:venera_next/foundation/context.dart';
+import 'package:venera_next/foundation/keyword_settings_store.dart';
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
 import 'package:venera_next/routing/local_reading.dart';
@@ -235,7 +236,19 @@ class AgentAppBridge {
 
   Object? setting(String key) => appdata.settings[key];
   FutureOr<void> setSetting(String key, Object? value) =>
-      appdata.updateSettings((draft) => draft[key] = value);
+      appdata.updateSettings((draft) {
+        for (final target in BlockedKeywordList.values) {
+          if (key == target.key && value is List<String>) {
+            KeywordSettingsStore.writeMembership(
+              GlobalPreferenceStore(draft),
+              target,
+              value,
+            );
+            return;
+          }
+        }
+        draft[key] = value;
+      });
   Future<void> saveSettings() async {}
 
   Future<(List<AgentCatalogSource>, List<String>)> sourceCatalog() async {

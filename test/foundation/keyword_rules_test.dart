@@ -34,7 +34,43 @@ void main() {
     }
     expect(splitAppDataFields('other, other'), ['other', 'other']);
   });
-  const whole = KeywordRule('bl', mode: KeywordMatchMode.wholeWord);
+  test(
+    'new rules match original case and preserve explicit stored variants',
+    () {
+      for (final rule in [
+        const KeywordRule('Sun'),
+        KeywordRule.suggested('Sun'),
+        KeywordRule.suggested('Sun', tag: true),
+      ]) {
+        expect(rule.caseSensitive, isTrue);
+        final filter = KeywordFilter.rules([rule]);
+        for (final value in ['Sun', 'sun', 'SUN']) {
+          final tags = ['genre:$value'];
+          expect(
+            filter.blocksComic(title: '', description: '', tags: tags),
+            value == 'Sun',
+          );
+          expect(
+            filter.comicMatch(title: '', description: '', tags: tags) != null,
+            value == 'Sun',
+          );
+        }
+      }
+      expect(
+        _title('sun', KeywordRule.read('Sun', 'contains:insensitive')),
+        isNotNull,
+      );
+      expect(
+        _title('sun', KeywordRule.read('Sun', 'contains:sensitive')),
+        isNull,
+      );
+    },
+  );
+  const whole = KeywordRule(
+    'bl',
+    mode: KeywordMatchMode.wholeWord,
+    caseSensitive: false,
+  );
   for (final (text, matches) in <(String, bool)>[
     ('BL', true),
     ('[BL] Short stories', true),
@@ -72,7 +108,11 @@ void main() {
 
   test('Unicode word search advances past a rejected supplementary letter', () {
     final filter = KeywordFilter.rules([
-      const KeywordRule('𐐨', mode: KeywordMatchMode.wholeWord),
+      const KeywordRule(
+        '𐐨',
+        mode: KeywordMatchMode.wholeWord,
+        caseSensitive: false,
+      ),
     ]);
     expect(filter.blocksComic(title: '𐐀bl', description: ''), isFalse);
     final match = filter.comicMatch(title: '𐐀bl (𐐀)', description: '')!;
@@ -119,7 +159,9 @@ void main() {
       final automaton = LiteralSubstringMatcher([
         pattern,
       ], unicodeIgnoreCase: true);
-      final filter = KeywordFilter.rules([KeywordRule(pattern)]);
+      final filter = KeywordFilter.rules([
+        KeywordRule(pattern, caseSensitive: false),
+      ]);
       final reason = '$pattern against $input';
       expect(native.hasMatch(input), expected, reason: reason);
       expect(automaton.hasMatch(input), expected, reason: reason);
@@ -142,7 +184,9 @@ void main() {
         caseSensitive: false,
         unicode: true,
       ).hasMatch(input);
-      final filter = KeywordFilter.rules([KeywordRule(pattern)]);
+      final filter = KeywordFilter.rules([
+        KeywordRule(pattern, caseSensitive: false),
+      ]);
       expect(filter.blocksComic(title: input, description: ''), expected);
       if (hasCompatibleUnicodeCaseFolding) {
         expect(
@@ -256,7 +300,11 @@ void main() {
       final filter = KeywordFilter.rules([
         for (var i = 0; i < 256; i++) KeywordRule('missing word #$i'),
         const KeywordRule('校园'),
-        const KeywordRule('genre:BL:licensed', mode: KeywordMatchMode.exactTag),
+        const KeywordRule(
+          'genre:BL:licensed',
+          mode: KeywordMatchMode.exactTag,
+          caseSensitive: false,
+        ),
       ]);
       expect(
         filter.blocksComic(title: 'foo', subtitle: '校园日记', description: ''),
@@ -294,7 +342,10 @@ void main() {
     );
     expect(_title('[BL]', sensitive), isNull);
     expect(_title('[bl]', sensitive), isNotNull);
-    final match = _title('😀ÄBC story', const KeywordRule('äbc'))!;
+    final match = _title(
+      '😀ÄBC story',
+      const KeywordRule('äbc', caseSensitive: false),
+    )!;
     expect(match.start, 2);
     expect(match.end, 5);
     expect(match.text.substring(match.start, match.end), 'ÄBC');
@@ -316,7 +367,11 @@ void main() {
 
   test('tag-only rules never match the title, subtitle or description', () {
     final filter = KeywordFilter.rules([
-      const KeywordRule('bl', mode: KeywordMatchMode.exactTag),
+      const KeywordRule(
+        'bl',
+        mode: KeywordMatchMode.exactTag,
+        caseSensitive: false,
+      ),
     ]);
     expect(
       filter.comicMatch(

@@ -52,6 +52,8 @@ void main() {
 
   test('author blocks never match titles, descriptions or ordinary tags', () {
     expect(isBlocked(comic(author: 'sun')), 'sun');
+    expect(isBlocked(comic(author: 'Sun')), isNull);
+    expect(isBlocked(comic(tags: ['artist:SUN'])), isNull);
     expect(isBlocked(comic(title: 'sun', author: 'someone')), isNull);
     expect(isBlocked(comic(description: 'sun', author: 'someone')), isNull);
     expect(isBlocked(comic(tags: ['sun', 'genre:sun'])), isNull);

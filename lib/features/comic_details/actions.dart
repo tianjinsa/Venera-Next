@@ -6,6 +6,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:venera_next/foundation/keyword_settings_store.dart';
+import 'package:venera_next/foundation/keyword_rule.dart';
 import 'package:venera_next/components/app_dialog.dart';
 import 'package:prism_ui/card.dart' as prism;
 import 'package:prism_ui/checkbox.dart' as prism;
@@ -115,27 +117,28 @@ abstract mixin class ComicPageActions {
   void openFavPanel() {
     final target = comic;
     final owner = context;
-    showSideBar(
-      appNavigation.rootContext,
-      ComicFavoritePanel(
-        cid: comic.id,
-        type: comic.comicType,
-        isFavorite: isFavorite,
-        onFavorite: (local, network) {
-          if (!owner.mounted || !isComicActive(target)) return;
-          if (network != null) {
-            isFavorite = network;
-          }
-          if (local != null) {
-            isAddToLocalFav = local;
-          }
-          update();
-        },
-        favoriteItem: _toFavoriteItem(),
-        updateTime: comic.findUpdateTime(),
-      ),
-      allowGlass: false,
+    final panel = ComicFavoritePanel(
+      cid: comic.id,
+      type: comic.comicType,
+      isFavorite: isFavorite,
+      onFavorite: (local, network) {
+        if (!owner.mounted || !isComicActive(target)) return;
+        if (network != null) {
+          isFavorite = network;
+        }
+        if (local != null) {
+          isAddToLocalFav = local;
+        }
+        update();
+      },
+      favoriteItem: _toFavoriteItem(),
+      updateTime: comic.findUpdateTime(),
     );
+    if (MobileUi.enabledOf(owner)) {
+      showComicFavoriteSheet(owner, panel);
+    } else {
+      showSideBar(appNavigation.rootContext, panel, allowGlass: false);
+    }
   }
 
   ComicDetails? _addingQuickFavorite;
@@ -418,6 +421,33 @@ abstract mixin class ComicPageActions {
         offset.dy + renderBox.size.height - 8,
       ),
       copyText: tag,
+      onBlock: tag.trim().isEmpty
+          ? null
+          : () async {
+              if (!isComicActive(target) ||
+                  !NavigationAdmission.allows(context))
+                return;
+              try {
+                final store = KeywordSettingsStore(
+                  readSettings: () => appdata.settings,
+                  updateSettings: (change) => appdata.updateSettings(change),
+                );
+                final result = await store.saveRule(
+                  BlockedKeywordList.comics,
+                  KeywordRule.suggested(tag.trim(), tag: true),
+                );
+                if (context.mounted && isComicActive(target)) {
+                  context.showMessage(
+                    message: result == KeywordRuleSaveResult.saved
+                        ? 'Blocked'.tl
+                        : 'Keyword already exists'.tl,
+                  );
+                }
+              } catch (error) {
+                if (context.mounted && isComicActive(target))
+                  context.showMessage(message: error.toString());
+              }
+            },
       shortcut: shortcut,
     );
   }

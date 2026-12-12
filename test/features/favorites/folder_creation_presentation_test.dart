@@ -1,3 +1,4 @@
+import 'package:venera_next/components/mobile_ui.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -272,6 +273,70 @@ void main() {
       );
     });
   });
+
+  testWidgets(
+    'detail sheet keeps a solid header, keyboard-safe search and selection',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final source = _Source();
+      _registerSource(source);
+      final host = _FolderCreationHost();
+      await host.mount(tester, folders: List.generate(15, (i) => 'Folder $i'));
+      appdata.settings['autoCloseFavoritePanel'] = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    showComicFavoriteSheet(context, _detailPanel(source)),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final sheet = find.byKey(const ValueKey('mobile-large-sheet-surface'));
+      expect(sheet, findsOneWidget);
+      final browser = find.byType(FavoriteFolderBrowser);
+      final scaffold = tester.widget<Scaffold>(
+        find.ancestor(of: browser, matching: find.byType(Scaffold)).first,
+      );
+      expect(
+        (scaffold.appBar as Appbar).backgroundColor,
+        scaffold.backgroundColor,
+      );
+      await tester.enterText(find.byType(EditableText), 'Folder 13');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.byType(EditableText)).dy,
+        lessThanOrEqualTo(544),
+      );
+      expect(find.text('Folder 14'), findsNothing);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Folder 13'));
+      await settleSidebarWork(
+        tester,
+        () => AppDataOperations.instance.run(() async {}),
+      );
+      expect(host.manager.find('qa-comic', ComicType(source.key.hashCode)), [
+        'Folder 13',
+      ]);
+      expect(find.text('Remove'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    },
+  );
 
   for (final scenario in [
     (width: 390.0, create: true),

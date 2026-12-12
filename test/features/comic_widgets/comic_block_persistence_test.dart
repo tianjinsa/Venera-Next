@@ -172,18 +172,23 @@ void main() {
       expect(saved['blockedWords'], ['old', 'old', 'alpha', 'bl', 'group:tag']);
       expect(saved['blockedWordRules'], {
         'alpha': 'contains:sensitive',
-        'bl': 'wholeWord:insensitive',
-        'group:tag': 'exactTag:insensitive',
+        'bl': 'wholeWord:sensitive',
+        'group:tag': 'exactTag:sensitive',
       });
       final filter = KeywordFilter.fromSettings(appdata.settings);
       expect(filter.firstComicMatch(title: 'black', description: ''), isNull);
-      expect(filter.firstComicMatch(title: '[BL]', description: ''), 'bl');
+      expect(filter.firstComicMatch(title: '[BL]', description: ''), isNull);
+      expect(filter.firstComicMatch(title: '[bl]', description: ''), 'bl');
       expect(
         filter.firstComicMatch(title: 'group:tag', description: ''),
         isNull,
       );
       expect(
         filter.firstComicMatch(title: '', description: '', tags: ['group:TAG']),
+        isNull,
+      );
+      expect(
+        filter.firstComicMatch(title: '', description: '', tags: ['group:tag']),
         'group:tag',
       );
       expect(callbacks, 1);

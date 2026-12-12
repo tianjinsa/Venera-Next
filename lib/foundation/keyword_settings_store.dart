@@ -196,6 +196,27 @@ class KeywordSettingsStore {
     });
   }
 
+  /// Assign the list and options together, retaining the exact policy of
+  /// existing words (including legacy comments without an option).
+  static void writeMembership(
+    GlobalPreferenceStore preferences,
+    BlockedKeywordList target,
+    List<String> words,
+  ) {
+    final before = preferences.read(target.preference).toSet();
+    final options = Map.of(preferences.read(target.ruleOptions));
+    for (final removed in before.difference(words.toSet())) {
+      options.remove(removed);
+    }
+    for (final word in words) {
+      if (!before.contains(word) && word.trim().isNotEmpty) {
+        options[word] = KeywordRule(word).storageOptions!;
+      }
+    }
+    preferences.write(target.ruleOptions, options);
+    preferences.write(target.preference, words);
+  }
+
   Future<void> setBlocked(
     BlockedKeywordList target,
     String word,
@@ -207,11 +228,8 @@ class KeywordSettingsStore {
       if (!words.contains(word)) words.add(word);
     } else {
       words.removeWhere((candidate) => candidate == word);
-      final options = Map.of(preferences.read(target.ruleOptions))
-        ..remove(word);
-      preferences.write(target.ruleOptions, options);
     }
-    preferences.write(target.preference, words);
+    writeMembership(preferences, target, words);
   });
 
   /// One idempotent membership assignment for the captured selection. Existing
@@ -224,7 +242,7 @@ class KeywordSettingsStore {
       for (final word in selected) {
         if (!words.contains(word)) words.add(word);
       }
-      preferences.write(target.preference, words);
+      writeMembership(preferences, target, words);
     });
   }
 }

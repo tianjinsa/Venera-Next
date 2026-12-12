@@ -21,7 +21,11 @@ class _Settings implements ReaderPreferenceSettings {
 }
 
 void main() {
-  const newRule = KeywordRule('bl', mode: KeywordMatchMode.wholeWord);
+  const newRule = KeywordRule(
+    'bl',
+    mode: KeywordMatchMode.wholeWord,
+    caseSensitive: false,
+  );
   test(
     'quick rules capture their options and keep concurrently existing rules',
     () async {
@@ -54,7 +58,7 @@ void main() {
       expect(draft['blockedWordRules'], {
         'BL': 'contains:sensitive',
         'GL': 'wholeWord:sensitive',
-        'genre:bl': 'exactTag:insensitive',
+        'genre:bl': 'exactTag:sensitive',
       });
       await store.blockRules(BlockedKeywordList.comics, [
         KeywordRule.suggested('BL'),
@@ -133,7 +137,11 @@ void main() {
         readSettings: () => draft,
         updateSettings: (change) async => change(draft),
       );
-      const replacement = KeywordRule('BL', mode: KeywordMatchMode.wholeWord);
+      const replacement = KeywordRule(
+        'BL',
+        mode: KeywordMatchMode.wholeWord,
+        caseSensitive: false,
+      );
       expect(
         await store.saveRule(
           BlockedKeywordList.comics,
@@ -202,7 +210,11 @@ void main() {
           if (failSave) throw StateError('disk failed after publishing');
         },
       );
-      const replacement = KeywordRule('BL', mode: KeywordMatchMode.wholeWord);
+      const replacement = KeywordRule(
+        'BL',
+        mode: KeywordMatchMode.wholeWord,
+        caseSensitive: false,
+      );
       Future<KeywordRuleSaveResult> save() => store.saveRule(
         BlockedKeywordList.comics,
         replacement,
@@ -238,7 +250,11 @@ void main() {
         isFalse,
       );
       expect(draft['blockedWords'], ['bl', 'keep']);
-      const expected = KeywordRule('bl', mode: KeywordMatchMode.exactTag);
+      const expected = KeywordRule(
+        'bl',
+        mode: KeywordMatchMode.exactTag,
+        caseSensitive: false,
+      );
       expect(
         await store.removeRule(BlockedKeywordList.comics, expected),
         isTrue,
@@ -264,10 +280,13 @@ void main() {
       );
       await store.blockAll(BlockedKeywordList.comics, ['bl', 'new']);
       expect(store.ruleFor(BlockedKeywordList.comics, 'bl'), newRule);
-      expect(store.ruleFor(BlockedKeywordList.comics, 'new')?.isLegacy, isTrue);
+      expect(
+        store.ruleFor(BlockedKeywordList.comics, 'new')?.storageOptions,
+        'contains:sensitive',
+      );
       await store.setBlocked(BlockedKeywordList.comics, 'bl', false);
       expect(draft['blockedWords'], ['new']);
-      expect(draft['blockedWordRules'], isEmpty);
+      expect(draft['blockedWordRules'], {'new': 'contains:sensitive'});
     },
   );
   test(
@@ -417,6 +436,10 @@ void main() {
       }
       await store.setBlocked(BlockedKeywordList.comments, 'missing', false);
       expect(draft['blockedCommentWords'], [' A ', 'a', '']);
+      expect(
+        store.ruleFor(BlockedKeywordList.comments, 'a')?.caseSensitive,
+        isTrue,
+      );
       expect(draft['blockedWords'], isEmpty);
       expect(draft['extension'], {'enabled': true});
     },

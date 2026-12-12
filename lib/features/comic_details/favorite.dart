@@ -1,3 +1,4 @@
+import 'package:venera_next/components/mobile_large_sheet.dart';
 import 'package:venera_next/features/favorites/favorite_folder_browser.dart';
 import 'package:venera_next/features/favorites/favorites_scope.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
@@ -21,6 +22,15 @@ import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 import 'package:venera_next/network/cache.dart';
+
+Future<void> showComicFavoriteSheet(
+  BuildContext owner,
+  ComicFavoritePanel panel,
+) => showMobileLargeSheet<void>(
+  context: owner,
+  builder: (context) =>
+      MediaQuery.removePadding(context: context, removeTop: true, child: panel),
+);
 
 class ComicFavoritePanel extends StatefulWidget {
   const ComicFavoritePanel({
@@ -593,6 +603,8 @@ class _LocalSectionState extends State<_LocalSection> {
           };
     final surface = context.colorScheme.surface;
     return Scaffold(
+      // Prism owns keyboard lift and consumes the sheet's safe area.
+      resizeToAvoidBottomInset: !MobileUi.enabledOf(context),
       backgroundColor: surface,
       appBar: Appbar(
         backgroundColor: surface,
@@ -615,6 +627,7 @@ class _LocalSectionState extends State<_LocalSection> {
         ],
       ),
       body: FavoriteFolderBrowser(
+        primary: MobileUi.enabledOf(context),
         tree: _tree,
         selected: Set.of(localAdded),
         enabled: !saving && _current,

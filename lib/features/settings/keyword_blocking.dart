@@ -284,7 +284,7 @@ class _KeywordRuleEditorState extends SettingsSaveState<KeywordRuleEditor> {
   final _sample = TextEditingController();
   late KeywordMatchMode _mode =
       widget.initialRule?.mode ?? KeywordMatchMode.contains;
-  late bool _caseSensitive = widget.initialRule?.caseSensitive ?? false;
+  late bool _caseSensitive = widget.initialRule?.caseSensitive ?? true;
   bool _modeChosen = false;
   bool _showPreview = false;
   bool _stale = false;

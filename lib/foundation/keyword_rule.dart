@@ -6,7 +6,7 @@ class KeywordRule {
   const KeywordRule(
     this.keyword, {
     this.mode = KeywordMatchMode.contains,
-    this.caseSensitive = false,
+    this.caseSensitive = true,
   }) : isLegacy = false;
 
   const KeywordRule.legacy(this.keyword, {this.caseSensitive = true})

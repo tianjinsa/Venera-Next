@@ -1,3 +1,4 @@
+import 'package:venera_next/foundation/app.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -347,6 +348,32 @@ void main() {
         }
         final owner = review ? root : main;
         final routes = review ? rootRoutes : mainRoutes;
+        if (mobile && !review) {
+          final temp = Directory.systemTemp.createTempSync('tag-rule-');
+          final previous = Directory.systemTemp.path;
+          final rules = appdata.settings['blockedWordRules'];
+          App.dataPath = temp.path;
+          addTearDown(() {
+            App.dataPath = previous;
+            appdata.settings['blockedWordRules'] = rules;
+            temp.deleteSync(recursive: true);
+          });
+          for (var attempt = 0; attempt < 2; attempt++) {
+            await tester.longPress(find.text('Sample tag'));
+            await tester.pumpAndSettle();
+            expect(find.text('Copy'), findsOneWidget);
+            await tester.runAsync(() async {
+              await tester.tap(find.text('Block'));
+              await appdata.saveData(false);
+            });
+            await tester.pumpAndSettle();
+          }
+          expect(appdata.settings['blockedWords'], ['Blocked', 'Sample tag']);
+          expect(
+            appdata.settings['blockedWordRules']['Sample tag'],
+            'exactTag:sensitive',
+          );
+        }
         final parentPushes = review
             ? mainRoutes.pushed.length
             : rootRoutes.pushed.length;
