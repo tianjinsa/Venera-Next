@@ -516,14 +516,18 @@ class ContentDialog extends StatelessWidget {
           if (mobile)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final action in actions)
-                    action is Flexible ? action.child : action,
-                ],
+              child: SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final action in actions)
+                      action is Flexible ? action.child : action,
+                  ],
+                ),
               ),
             )
           else

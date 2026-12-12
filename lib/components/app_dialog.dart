@@ -265,6 +265,7 @@ class AppAlertDialog extends StatelessWidget {
                 const SizedBox(height: 16),
                 Wrap(
                   alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 8,
                   runSpacing: 8,
                   children: actions,

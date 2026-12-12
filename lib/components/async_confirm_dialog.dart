@@ -122,6 +122,7 @@ Future<void> _showAsyncConfirmDialog({
                     Flexible(
                       child: Wrap(
                         alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         runSpacing: 8,
                         children: [
                           TextButton(

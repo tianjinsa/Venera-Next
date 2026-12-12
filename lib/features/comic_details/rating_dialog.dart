@@ -52,30 +52,25 @@ class _ComicRatingDialogState extends State<ComicRatingDialog> {
     title: Text("Rating".tl),
     alignment: Alignment.center,
     children: [
-      SizedBox(
-        height: 100,
-        child: Center(
-          child: SizedBox(
-            width: 210,
-            child: Column(
-              children: [
-                const SizedBox(height: 10),
-                RatingWidget(
-                  padding: 2,
-                  onRatingUpdate: (value) => rating = value,
-                  value: 1,
-                  selectable: true,
-                  size: 40,
-                ),
-                const Spacer(),
-                Button.filled(
-                  isLoading: isLoading,
-                  onPressed: submit,
-                  child: Text("Submit".tl),
-                ),
-              ],
-            ),
+      const SizedBox(height: 10),
+      Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: RatingWidget(
+            padding: 2,
+            onRatingUpdate: (value) => rating = value,
+            value: 1,
+            selectable: true,
+            size: 40,
           ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      Center(
+        child: Button.filled(
+          isLoading: isLoading,
+          onPressed: submit,
+          child: Text("Submit".tl),
         ),
       ),
     ],
