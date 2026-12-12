@@ -7,8 +7,9 @@ import 'package:venera_next/foundation/image_provider/cached_image.dart';
 CachedImageProvider? validatedComicCoverProvider(
   ComicCoverManager? manager,
   ComicCoverIdentity identity,
-  ComicCoverSnapshot? snapshot,
-) {
+  ComicCoverSnapshot? snapshot, {
+  VoidCallback? onMissing,
+}) {
   final key = snapshot?.cacheKey;
   if (manager == null || snapshot == null || key == null) return null;
   return CachedImageProvider(
@@ -16,7 +17,10 @@ CachedImageProvider? validatedComicCoverProvider(
     sourceKey: identity.sourceKey,
     cid: identity.id,
     cacheKey: key,
-    onVersionMissing: () => manager.reportMissingVersion(identity, key),
+    onVersionMissing: () {
+      manager.reportMissingVersion(identity, key);
+      onMissing?.call();
+    },
   );
 }
 
@@ -39,7 +43,8 @@ class ComicCoverImage extends StatefulWidget {
   final String id;
   final String url;
   final ImageProvider image;
-  final Widget Function(ImageProvider, VoidCallback ready) builder;
+  final Widget Function(ImageProvider, void Function({Object? error}) ready)
+  builder;
   final bool waitForFrame;
   final ComicCoverManager? manager;
   final bool enabled;
@@ -55,6 +60,7 @@ class _ComicCoverImageState extends State<ComicCoverImage>
   final _positions = <ScrollPosition>{};
   bool _scheduled = false;
   bool _ready = false;
+  bool _addressExpired = false;
   Timer? _settle;
   late ImageProvider _original;
   ComicCoverIdentity get _identity =>
@@ -108,6 +114,7 @@ class _ComicCoverImageState extends State<ComicCoverImage>
           oldWidget.sourceKey != widget.sourceKey ||
           oldWidget.image != widget.image) {
         _ready = false;
+        _addressExpired = false;
       }
       _bindPositions();
       _snapshot = _manager?.snapshotFor(_identity);
@@ -128,8 +135,13 @@ class _ComicCoverImageState extends State<ComicCoverImage>
     _schedule();
   }
 
-  void _imageReady() {
-    if (!mounted || _ready) return;
+  void _imageReady({Object? error}) {
+    if (!mounted) return;
+    _addressExpired =
+        widget.stored &&
+        widget.image is CachedImageProvider &&
+        CachedImageProvider.isExpiredAddress(error);
+    if (_ready) return;
     _ready = true;
     _schedule();
   }
@@ -195,7 +207,12 @@ class _ComicCoverImageState extends State<ComicCoverImage>
     _settle = Timer(const Duration(milliseconds: 450), () {
       _settle = null;
       if (!mounted || manager.isClosed || !_visible()) return;
-      _lease = manager.acquire(_identity, widget.url, stored: widget.stored);
+      _lease = manager.acquire(
+        _identity,
+        widget.url,
+        stored: widget.stored,
+        addressExpired: _addressExpired,
+      );
       _lease!.changes.addListener(_changed);
       _changed();
     });
@@ -247,6 +264,7 @@ class _ComicCoverImageState extends State<ComicCoverImage>
   @override
   Widget build(BuildContext context) {
     final identity = _identity;
+    final snapshot = _snapshot;
     final image =
         !widget.enabled ||
             widget.sourceKey == 'local' ||
@@ -255,7 +273,19 @@ class _ComicCoverImageState extends State<ComicCoverImage>
         : validatedComicCoverProvider(
                 widget.manager ?? ComicCoverManager.instance,
                 identity,
-                _snapshot,
+                snapshot,
+                onMissing: () {
+                  // The provider can finish before the 450 ms visible lease.
+                  // Do not wait for it (or replace a newer version).
+                  if (mounted &&
+                      _identity == identity &&
+                      _snapshot?.cacheKey == snapshot?.cacheKey) {
+                    setState(() {
+                      _snapshot = null;
+                      _original = widget.image;
+                    });
+                  }
+                },
               ) ??
               _original;
     // A recycled tile can keep the previous frame only for the same comic.

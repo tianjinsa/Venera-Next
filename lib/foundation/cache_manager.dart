@@ -5,6 +5,7 @@ import 'cover_cache_record.dart';
 import 'log.dart';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/foundation/file_system.dart';
 import 'package:venera_next/foundation/sqlite_connection.dart';
@@ -148,12 +149,29 @@ class CacheManager {
     return _enqueue(() => _writeCache(key, bytes, duration));
   }
 
+  // Keep the actual cache key with the delivered buffer. It can differ from
+  // both the Flutter resize key and the URL due to a validated cover alias.
+  final _thumbnailOrigins = Expando<({String key, bool disk})>();
+  ({String key, bool disk})? thumbnailOrigin(Uint8List bytes) =>
+      _thumbnailOrigins[bytes];
+
+  /// A late decoder error must never evict a successful racing replacement.
+  Future<void> discardCorruptThumbnail(String key, Uint8List bytes) => _enqueue(
+    () async {
+      final file = await _findCache(key);
+      if (file == null || !listEquals(await file.readAsBytes(), bytes)) return;
+      await _delete(key);
+      _db.execute('DELETE FROM cover_validation WHERE cache_key = ?', [key]);
+    },
+  );
+
   /// A thumbnail that started on a miss must not replace a newer cache entry.
   Future<void> writeCacheIfMissing(
     String key,
     Uint8List data, {
     ThumbnailValidators? validators,
   }) {
+    _thumbnailOrigins[data] = (key: key, disk: false);
     return _enqueue(() async {
       if (await _findCache(key) == null) {
         await _writeCache(key, data, 7 * 24 * 60 * 60 * 1000, validators);
@@ -221,9 +239,12 @@ class CacheManager {
     final reads = _thumbnailReads ?? _queueThumbnailReads();
     final existing = reads[key];
     if (existing != null) {
-      return existing.future.then(
-        (bytes) => bytes == null ? null : Uint8List.fromList(bytes),
-      );
+      return existing.future.then((bytes) {
+        if (bytes == null) return null;
+        final copy = Uint8List.fromList(bytes);
+        _thumbnailOrigins[copy] = _thumbnailOrigins[bytes];
+        return copy;
+      });
     }
     final result = reads[key] = Completer<Uint8List?>();
     return result.future;
@@ -267,7 +288,11 @@ class CacheManager {
                 }
                 key = row['key'] as String;
                 final file = await _usableCacheFile(key, row);
-                entry.value.complete(await file?.readAsBytes());
+                final bytes = await file?.readAsBytes();
+                if (bytes != null) {
+                  _thumbnailOrigins[bytes] = (key: key, disk: true);
+                }
+                entry.value.complete(bytes);
               } catch (error, stack) {
                 entry.value.completeError(error, stack);
               } finally {

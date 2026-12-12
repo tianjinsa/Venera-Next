@@ -26,6 +26,7 @@ abstract interface class OriginalImageSize {
 
 class _ImageDimensions {
   Size? size;
+  bool diskHit = false;
 }
 
 abstract class BaseImageProvider<T extends BaseImageProvider<T>>
@@ -33,6 +34,16 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
   const BaseImageProvider();
 
   ReaderDiagnostics? get diagnostics => null;
+
+  static bool isDiskHit(ImageStream stream) {
+    final completer = stream.completer;
+    return completer is _CancellableImageStreamCompleter &&
+        completer._dimensions.diskHit;
+  }
+
+  /// Immutable cover versions cannot deliver different bytes under their key.
+  @protected
+  bool recoverCorruptThumbnail() => true;
 
   static final _lifecycle = ImageProviderLifecycle();
 
@@ -248,8 +259,9 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
     StreamController<ImageChunkEvent> chunkEvents,
     ImageDecoderCallback decode,
     ImageProviderLoadAttempt attempt,
-    _ImageDimensions dimensions,
-  ) async {
+    _ImageDimensions dimensions, {
+    bool retryCorruptHit = true,
+  }) async {
     void checkStop() => attempt.check();
     _cancelSignals[checkStop] = attempt.whenCancelled;
     int retryTime = 1;
@@ -298,6 +310,9 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
     }
     attempt.check();
     final bytes = data;
+    final cache = CacheManager.instance;
+    final origin = cache?.thumbnailOrigin(bytes);
+    dimensions.diskHit = origin?.disk == true;
     final diagnostic = diagnostics?.beginImageSpan(
       hashCode,
       ReaderDiagnosticStage.codecInitWait,
@@ -326,7 +341,21 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
     } catch (error) {
       diagnostic?.finish(success: false);
       if (attempt.isCancelled || isCancellation(error)) rethrow;
-      await CacheManager().delete(key);
+      if (cache != null && origin != null) {
+        await cache.discardCorruptThumbnail(origin.key, bytes);
+        attempt.check();
+        if (recoverCorruptThumbnail() && origin.disk && retryCorruptHit) {
+          return _loadAttempt(
+            chunkEvents,
+            decode,
+            attempt,
+            dimensions,
+            retryCorruptHit: false,
+          );
+        }
+      } else {
+        await CacheManager().delete(key);
+      }
       if (bytes.length < 2 * 1024) {
         try {
           var text = const Utf8Codec(

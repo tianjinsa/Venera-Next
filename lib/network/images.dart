@@ -67,6 +67,34 @@ typedef _Validation = ({
 
 class _ThumbnailRecoveryBudget {
   int remaining = 2;
+  bool retriedTransport = false;
+
+  bool retryGet(Map<String, dynamic> config, Object error) {
+    // Source callbacks own their existing retry budget. Only a plain,
+    // idempotent display GET may retry before the queue records a failure.
+    if (retriedTransport ||
+        remaining != 2 ||
+        config['onLoadFailed'] is JSInvokable ||
+        (config['method'] ?? 'GET').toString().toUpperCase() != 'GET' ||
+        config['data'] != null ||
+        error is! DioException ||
+        error.response?.headers.map.containsKey('retry-after') == true) {
+      return false;
+    }
+    return retriedTransport = switch (error.type) {
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.receiveTimeout ||
+      DioExceptionType.connectionError => true,
+      DioExceptionType.badResponse => const {
+        408,
+        500,
+        502,
+        503,
+        504,
+      }.contains(error.response?.statusCode),
+      _ => false,
+    };
+  }
 }
 
 abstract class ImageDownloader {
@@ -607,6 +635,12 @@ abstract class ImageDownloader {
             yield event;
           }
         } catch (error, stack) {
+          if (!refresh &&
+              !scope.isCancelled &&
+              budget.retryGet(configs, error)) {
+            await scope.wait(const Duration(milliseconds: 200));
+            continue;
+          }
           final next = await _recoverThumbnailConfig(
             configs,
             owner,

@@ -484,7 +484,7 @@ class ComicTile extends StatelessWidget {
       waitForFrame: true,
       builder: (provider, ready) => AnimatedImage(
         onFirstFrame: ready,
-        onError: (_, _) => ready(),
+        onError: (Object error, _) => ready(error: error),
         image: ResizeImage(
           provider,
           width: detailed ? 320 : 384,
@@ -1305,7 +1305,7 @@ class SimpleComicTile extends StatelessWidget {
             waitForFrame: true,
             builder: (provider, ready) => AnimatedImage(
               onFirstFrame: ready,
-              onError: (_, _) => ready(),
+              onError: (Object error, _) => ready(error: error),
               image: provider,
               width: double.infinity,
               height: double.infinity,

@@ -2,6 +2,8 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/comic_cover.dart';
+import 'package:venera_next/foundation/comic_cover.dart';
+import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/network/request_scope.dart';
 
 import '../support/cover_cache_fixture.dart';
@@ -14,6 +16,45 @@ Future<void> _disposeFixture(WidgetTester tester, CoverCacheFixture f) async {
 }
 
 void main() {
+  group('validated covers', () {
+    const id = ComicCoverIdentity('source', 'comic');
+    late CoverCacheFixture f;
+    setUp(() async {
+      f = CoverCacheFixture(decode: false);
+      await f.manager.refresh(id, f.url);
+    });
+    testWidgets('a missing version falls back before the visibility timer', (
+      tester,
+    ) async {
+      const original = AssetImage('unused');
+      late ImageProvider current;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicCoverImage(
+            sourceKey: id.sourceKey,
+            id: id.id,
+            url: f.url,
+            image: original,
+            manager: f.manager,
+            waitForFrame: true,
+            builder: (provider, _) {
+              current = provider;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      );
+      final version = current as CachedImageProvider;
+      expect(version.cacheKey, isNotNull);
+      version.onVersionMissing!();
+      await tester.pump();
+      expect(current, same(original));
+      expect(f.manager.snapshotFor(id)?.cacheKey, isNull);
+      expect(f.imageCalls, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
   testWidgets(
     'only covers inside the viewport refresh; scrolling cancels old requests',
     (tester) async {

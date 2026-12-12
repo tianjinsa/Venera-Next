@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/painting.dart';
 import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rhttp/rhttp.dart' as rhttp;
@@ -9,6 +10,7 @@ import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/comic_cover.dart';
+import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/network/images.dart';
 import 'package:venera_next/network/request_scope.dart';
 
@@ -89,7 +91,11 @@ void main() {
         final response = request.response;
         response.headers.set('ETag', etag);
         response.headers.set('Last-Modified', modified);
-        if (request.uri.path == '/bad') {
+        if (request.uri.path == '/flaky' && requests.length == 1) {
+          response.statusCode = 503;
+        } else if (request.uri.path == '/gone') {
+          response.statusCode = 410;
+        } else if (request.uri.path == '/bad') {
           response.add([1, 2, 3]);
         } else if (request.uri.path == '/fail') {
           response.statusCode = 503;
@@ -131,6 +137,129 @@ void main() {
     }
     fail('Cover work did not settle');
   }
+
+  Future<void> paintCover(String address) async {
+    final provider = ResizeImage(
+      CachedImageProvider(address, sourceKey: 'source', cid: 'comic'),
+      width: 100,
+      policy: ResizeImagePolicy.fit,
+    );
+    final stream = provider.resolve(ImageConfiguration.empty);
+    final done = Completer<void>();
+    final listener = ImageStreamListener((info, _) {
+      info.dispose();
+      done.complete();
+    }, onError: done.completeError);
+    stream.addListener(listener);
+    try {
+      await done.future.timeout(const Duration(seconds: 5));
+    } finally {
+      stream.removeListener(listener);
+      await provider.evict();
+    }
+  }
+
+  test(
+    'a corrupt disk hit is replaced once for both resized consumers',
+    () async {
+      final address = url();
+      final key = '$address@source@comic';
+      await cache.writeCache(key, Uint8List.fromList([1, 2, 3]));
+      await Future.wait([paintCover(address), paintCover(address)]);
+      expect(await cache.readCache(key), png);
+      expect(requests, hasLength(1));
+      await paintCover(address);
+      expect(requests, hasLength(1));
+    },
+  );
+
+  test(
+    'a transient 503 gets one shared retry before the failure cooldown',
+    () async {
+      final address = url('flaky');
+      await Future.wait([paintCover(address), paintCover(address)]);
+      expect(requests, hasLength(2));
+      final lease = manager.acquire(id, address);
+      await manager.waitForIdle();
+      expect(requests, hasLength(2));
+      lease.release();
+    },
+  );
+
+  test(
+    'persistent 503 exhausts one retry and repeated opens respect cooldown',
+    () async {
+      final address = url('fail');
+      await expectLater(display(address), throwsA(anything));
+      await expectLater(display(address), throwsA(anything));
+      expect(requests, hasLength(2));
+    },
+  );
+
+  test(
+    'two visible saved covers recover one expired URL on a cold cache',
+    () async {
+      final address = url('gone');
+      await expectLater(
+        paintCover(address),
+        throwsA(predicate(CachedImageProvider.isExpiredAddress)),
+      );
+      final saves = <String>[];
+      candidate = ComicCoverMetadata(url('new'), (cover, check) async {
+        check();
+        saves.add(cover);
+      });
+      final a = manager.acquire(
+        id,
+        address,
+        stored: true,
+        addressExpired: true,
+      );
+      final b = manager.acquire(
+        id,
+        address,
+        stored: true,
+        addressExpired: true,
+      );
+      await manager.waitForIdle();
+      expect(metadataCalls, 1);
+      expect(saves, [url('new')]);
+      expect(requests.map((request) => request.uri.path), ['/gone', '/new']);
+      expect(a.snapshot.cacheKey, isNotNull);
+      expect(b.snapshot.cacheKey, a.snapshot.cacheKey);
+      a.release();
+      b.release();
+    },
+  );
+
+  test('late corruption report cannot erase a newer thumbnail', () async {
+    final address = url();
+    final key = '$address@source@comic';
+    final invalid = Uint8List.fromList([1, 2, 3]);
+    await cache.writeCache(key, invalid);
+    final read = (await cache.readCache(key))!;
+    await cache.writeCache(key, png);
+    await cache.discardCorruptThumbnail(key, read);
+    expect(await display(address), png);
+    expect(requests, isEmpty);
+  });
+
+  test(
+    're-entering during a cancelled validation can acquire the same URL',
+    () async {
+      final address = url();
+      gate = Completer<void>();
+      final gone = manager.acquire(id, address);
+      await until(() => requests.isNotEmpty);
+      gone.release();
+      final back = manager.acquire(id, address);
+      gate!.complete();
+      await until(() => back.snapshot.cacheKey != null);
+      await manager.waitForIdle();
+      expect(requests, hasLength(2));
+      back.release();
+    },
+  );
 
   test(
     'a cold display and a duplicate lease issue one GET and zero detail requests',

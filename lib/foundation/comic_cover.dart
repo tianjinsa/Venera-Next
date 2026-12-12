@@ -202,13 +202,16 @@ class ComicCoverManager {
     ComicCoverIdentity identity,
     String url, {
     bool stored = false,
+    bool addressExpired = false,
   }) {
     if (_closed) throw StateError('Comic covers are closed');
     final entry = _entry(identity, url);
     entry.leases++;
     if (stored) entry.storedLeases++;
+    final recover = stored && addressExpired;
+    if (recover) entry.expiredLeases++;
     _schedule(entry);
-    return ComicCoverLease._(this, entry, stored);
+    return ComicCoverLease._(this, entry, stored, recover);
   }
 
   void _release(_CoverEntry entry) {
@@ -476,9 +479,8 @@ class ComicCoverManager {
           // The current source or database must supply a fresh candidate.
         }
       }
-      // A stored history/favorite row can outlive the source URL. Only ask
-      // for its address after expiry, never after a fresh display or a failed
-      // provider's own recovery. Live discovery lists need only the image.
+      // History has its own address recovery. A saved favorite may also
+      // outlive its address before it ever has a usable disk receipt.
       if (metadata == null &&
           !force &&
           !automaticMetadata &&
@@ -498,7 +500,8 @@ class ComicCoverManager {
           entry.nextAttempt = ordinary.checkedAt.add(freshness);
           return;
         }
-        if (entry.record != null ||
+        if (entry.expiredLeases > 0 ||
+            entry.record != null ||
             ordinary != null ||
             await cache.findCache(key) != null) {
           check();
@@ -734,7 +737,13 @@ class ComicCoverCleanupFailure implements Exception {
 }
 
 class ComicCoverLease {
-  ComicCoverLease._(this._manager, this._entry, [this._stored = false]);
+  ComicCoverLease._(
+    this._manager,
+    this._entry, [
+    this._stored = false,
+    this._expired = false,
+  ]);
+  final bool _expired;
   final bool _stored;
   final ComicCoverManager _manager;
   final _CoverEntry _entry;
@@ -746,6 +755,7 @@ class ComicCoverLease {
     if (_released) return;
     _released = true;
     if (_stored) _entry.storedLeases--;
+    if (_expired) _entry.expiredLeases--;
     _manager._release(_entry);
   }
 }
@@ -767,6 +777,7 @@ class _CoverEntry extends ChangeNotifier {
   String? activeUrl;
   int leases = 0;
   int storedLeases = 0;
+  int expiredLeases = 0;
   int sequence = 0;
   int metadataSequence = 0;
   Future<void>? lastCompleted;

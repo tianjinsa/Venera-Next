@@ -1,6 +1,7 @@
 import 'package:venera_next/foundation/operation_failure.dart';
 import 'dart:async' show Completer, Future, FutureOr, StreamController;
 import 'dart:collection';
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
@@ -25,6 +26,10 @@ class CachedImageProvider extends BaseImageProvider<CachedImageProvider> {
   });
 
   final String url;
+
+  static bool isExpiredAddress(Object? error) =>
+      error is DioException &&
+      const {403, 404, 410}.contains(error.response?.statusCode);
 
   final Map<String, String>? headers;
 
@@ -146,7 +151,17 @@ class CachedImageProvider extends BaseImageProvider<CachedImageProvider> {
   }
 
   @override
-  int get maxLoadAttempts => cacheKey == null ? super.maxLoadAttempts : 1;
+  bool recoverCorruptThumbnail() {
+    if (cacheKey == null) return true;
+    onVersionMissing?.call();
+    return false;
+  }
+
+  // Network retries belong to the shared queue. A second provider attempt
+  // would only replay its 30-second cooldown after blocking the viewport.
+  @override
+  int get maxLoadAttempts =>
+      cacheKey == null && url.startsWith('file://') ? super.maxLoadAttempts : 1;
 
   @override
   String get key =>
