@@ -6,19 +6,15 @@ This configures concurrency; it cannot make serial compilation or I/O use all CP
 
 import argparse
 import ctypes
+from functools import lru_cache
 import math
 import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import time
 import uuid
-
-try:
-    import resource
-except ImportError:  # Windows has no getrusage.
-    resource = None
-
 
 GIB = 1024 ** 3
 CGROUP = Path("/sys/fs/cgroup")
@@ -58,23 +54,99 @@ def available_cpus(cgroup=CGROUP):
     return max(1, min(counts))
 
 
+def windows_memory():
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                    *[(name, ctypes.c_uint64) for name in (
+                        "total_physical", "available_physical", "total_page",
+                        "available_page", "total_virtual", "available_virtual",
+                        "available_extended")]]
+
+    status = MemoryStatus()
+    status.length = ctypes.sizeof(status)
+    if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return status.total_physical, status.available_physical
+    return None
+
+
+@lru_cache(maxsize=1)
+def mac_host():
+    # Hold one send right for the lifetime of this short-lived wrapper.
+    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    return lib, lib.mach_host_self()
+
+
+def mac_statistics(flavor, size):
+    lib, port = mac_host()
+    values = (ctypes.c_uint32 * size)()
+    count = ctypes.c_uint32(size)
+    if lib.host_statistics(port, flavor, values, ctypes.byref(count)) == 0:
+        return values[:count.value]
+    return None
+
+
+def machine_cpu(proc=Path("/proc")):
+    """Return cumulative (busy, total) ticks across the runner's CPUs."""
+    if sys.platform == "win32":
+        kernel32 = ctypes.windll.kernel32
+        # GetSystemTimes is group-local on machines with >64 logical CPUs.
+        kernel32.GetActiveProcessorGroupCount.restype = ctypes.c_ushort
+        if kernel32.GetActiveProcessorGroupCount() != 1:
+            return None
+        idle, kernel, user = (ctypes.c_uint64() for _ in range(3))
+        if not kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel),
+                                       ctypes.byref(user)):
+            return None
+        total = kernel.value + user.value  # Kernel time includes idle.
+        return total - idle.value, total
+    if sys.platform == "darwin":
+        ticks = mac_statistics(3, 4)  # HOST_CPU_LOAD_INFO: user/system/idle/nice
+        if ticks and len(ticks) == 4:
+            return sum(ticks) - ticks[2], sum(ticks)
+        return None
+    with (proc / "stat").open(encoding="ascii") as stream:
+        fields = stream.readline().split()
+    if len(fields) < 6 or fields[0] != "cpu":
+        return None
+    # guest and guest_nice are already included in user and nice.
+    ticks = [int(value) for value in fields[1:9]]
+    total = sum(ticks)
+    return total - ticks[3] - ticks[4], total  # idle and iowait
+
+
+def machine_memory(proc=Path("/proc")):
+    """Return physical (total, available) bytes, independent of job limits."""
+    if sys.platform == "win32":
+        return windows_memory()
+    if sys.platform == "darwin":
+        pages = mac_statistics(2, 15)  # HOST_VM_INFO, speculative is part of free
+        if pages and len(pages) >= 3:
+            available = (pages[0] + pages[2]) * os.sysconf("SC_PAGE_SIZE")
+            return host_memory(), available
+        return None
+    values = {}
+    for line in read_text(proc / "meminfo").splitlines():
+        name, _, raw = line.partition(":")
+        if name in ("MemTotal", "MemAvailable"):
+            amount, unit = raw.split()
+            if unit == "kB":
+                values[name] = int(amount) * 1024
+    if len(values) == 2:
+        return values["MemTotal"], values["MemAvailable"]
+    return None
+
+
+@lru_cache(maxsize=1)
 def host_memory():
     if sys.platform == "win32":
-        class MemoryStatus(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
-                        *[(name, ctypes.c_ulonglong) for name in (
-                            "total_physical", "available_physical", "total_page",
-                            "available_page", "total_virtual", "available_virtual",
-                            "available_extended")]]
-
-        status = MemoryStatus()
-        status.length = ctypes.sizeof(status)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return status.total_physical
-        return None
+        memory = windows_memory()
+        return memory[0] if memory else None
     if sys.platform == "darwin":
-        result = subprocess.run(["sysctl", "-n", "hw.memsize"],
-                                text=True, capture_output=True, check=False)
+        try:
+            result = subprocess.run(["sysctl", "-n", "hw.memsize"],
+                                    text=True, capture_output=True, check=False, timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
         return positive_int(result.stdout)
     try:
         return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
@@ -137,13 +209,81 @@ def configure():
             "| ---: | ---: | ---: | ---: |\n"
             f"| {plan['CI_CPU_COUNT']} | {plan['CI_MEMORY_GIB']} | "
             f"{plan['CI_TEST_JOBS']} | {jobs} |\n\n"
-            "预算预留 2 GiB；每个测试进程按 1.5 GiB、编译任务按 1 GiB 限制。"
+            "并发预算以任务可用资源为准。预留 2 GiB，每个测试进程按 1.5 GiB、编译任务按 1 GiB 限制。"
             "文件内串行、编译队列及 I/O 仍可能限制 CPU 利用率。")
 
 
+SAMPLE_SECONDS = 1.0
+
+
+def probe(reader):
+    # Missing counters must not change the outcome of the wrapped command.
+    try:
+        return reader()
+    except (OSError, AttributeError, ValueError, ctypes.ArgumentError, subprocess.SubprocessError):
+        return None
+
+
+class MachineUsage:
+    def __init__(self):
+        self.previous = None
+        self.busy = self.total = 0
+        self.cpu_peak = 0
+        self.memory_sum = self.memory_samples = 0
+        self.memory_peak = self.capacity = 0
+
+    def sample(self):
+        cpu = probe(machine_cpu)
+        if cpu is not None:
+            if self.previous is not None:
+                busy = cpu[0] - self.previous[0]
+                total = cpu[1] - self.previous[1]
+                # Ignore resets, wraparound and sub-tick windows.
+                if total > 0 and 0 <= busy <= total:
+                    self.busy += busy
+                    self.total += total
+                    self.cpu_peak = max(self.cpu_peak, busy / total)
+            self.previous = cpu
+        memory = probe(machine_memory)
+        if memory is not None:
+            total, available = memory
+            if total and 0 <= available <= total:
+                used = total - available
+                self.memory_sum += used
+                self.memory_samples += 1
+                if used >= self.memory_peak:
+                    self.memory_peak, self.capacity = used, total
+
+    def observe(self, stop):
+        while not stop.wait(SAMPLE_SECONDS):
+            self.sample()
+
+    def columns(self):
+        cpu = peak = memory = maximum = "—"
+        if self.total:
+            average = self.busy / self.total
+            cpu, peak = f"{average:.1%}", f"{self.cpu_peak:.1%}"
+            cores = os.cpu_count()
+            if cores:
+                cpu += f"（{average * cores:.2f} / {cores} 核）"
+        if self.memory_samples:
+            memory = f"{self.memory_sum / self.memory_samples / GIB:.2f}"
+            maximum = (f"{self.memory_peak / GIB:.2f} / {self.capacity / GIB:.2f}"
+                       f"（{self.memory_peak / self.capacity:.1%}）")
+        return f"{cpu} | {peak} | {memory} | {maximum}"
+
+
 def run_measured(label, command):
+    usage = MachineUsage()
+    stop = threading.Event()
+    monitor = threading.Thread(target=usage.observe, args=(stop,), daemon=True)
+    usage.sample()
+    try:
+        monitor.start()
+    except RuntimeError:
+        # Under resource pressure still run the build and sample both ends.
+        monitor = None
     started = time.monotonic()
-    before = resource.getrusage(resource.RUSAGE_CHILDREN) if resource else None
     try:
         status = subprocess.call(command)
         if status < 0:
@@ -153,24 +293,22 @@ def run_measured(label, command):
         status = 127
     except KeyboardInterrupt:
         status = 130
-    elapsed = max(time.monotonic() - started, 0.001)
-    cpu, occupancy, rss = "—", "—", "—"
-    if resource:
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
-        seconds = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
-        cores = seconds / elapsed
-        budget = positive_int(os.environ.get("CI_CPU_COUNT")) or available_cpus()
-        cpu = f"{cores:.2f}"
-        occupancy = f"{cores / budget:.1%}"
-        rss_bytes = after.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
-        rss = f"{rss_bytes / GIB:.2f}"
+    finally:
+        elapsed = max(time.monotonic() - started, 0.001)
+        stop.set()
+        if monitor is not None:
+            monitor.join()
+        usage.sample()
     label = label.replace("|", "/").replace("\n", " ").replace("\r", " ")
-    summary(f"### {label}\n\n"
-            "| 退出码 | 耗时 秒 | 平均占用 CPU 核数 | 占 CPU 预算 | 最大子进程 RSS GiB |\n"
-            "| ---: | ---: | ---: | ---: | ---: |\n"
-            f"| {status} | {elapsed:.2f} | {cpu} | {occupancy} | {rss} |\n\n"
-            "CPU 为已退出子进程及其已回收后代的 user+system 时间，不含常驻构建守护进程；"
-            "RSS 是最大单进程值，并非同时运行的进程树总峰值。Windows 仅记录耗时与退出码。")
+    timing = ("起止各采样一次，期间约每秒采样。" if monitor is not None
+              else "仅在命令起止时采样。")
+    summary(f"### {label} · Runner 整机资源\n\n"
+            "| 退出码 | 耗时（秒） | 整机 CPU 平均 | CPU 采样峰值 | 内存均值（GiB） | 内存峰值 / 总量（GiB） |\n"
+            "| ---: | ---: | ---: | ---: | ---: | ---: |\n"
+            f"| {status} | {elapsed:.2f} | {usage.columns()} |\n\n"
+            "统计命令运行期间整台 Runner 的负载，包含常驻服务和其他任务。"
+            f"{timing}CPU 按全机计数器差值计算，内存为物理总量减可用量。"
+            "短峰可能漏采，缺少有效数据时显示 —。")
     return status
 
 

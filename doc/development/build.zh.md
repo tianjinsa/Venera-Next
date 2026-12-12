@@ -70,7 +70,9 @@ CI 会使用 `flutter test --coverage` 生成 `coverage/lcov.info`，在工作�
 
 Flutter 全量与 TV 测试使用 `CI_TEST_JOBS`；CMake、CTest、Cargo、Rust 测试、Swift 和 Gradle 读取同一预算，Gradle 启用项目并行。Flutter 内部直接调用的 Ninja、Xcode 继续使用工具自身的 CPU 调度；这两个工具不读取 `CMAKE_BUILD_PARALLEL_LEVEL`。Android 手机／TV 和 macOS／iOS 仍在共用目录中顺序构建，避免并发覆盖；HarmonyOS 主线脚本读取预算，冻结旧源码按其原脚本执行。
 
-关键步骤通过 `.github/scripts/ci_resources.py run --label 名称 -- 命令` 记录资源与耗时。Actions 摘要显示预算、墙钟耗时、退出码；POSIX 另显示已回收子进程及后代的平均 CPU 核数、占 CPU 预算比例和最大单进程 RSS，不含仍常驻的 Gradle 等守护进程，RSS 不是整个并行进程树的总峰值。Windows 当前只记录耗时和退出码。串行编译队列、同文件内串行测试和 I/O 仍会限制利用率，配置并发不表示所有阶段持续满载，也不预先声称提速比例。
+关键步骤通过 `.github/scripts/ci_resources.py run --label 名称 -- 命令` 在 Actions 摘要显示退出码、耗时、整机 CPU 平均使用率与采样峰值、物理内存采样均值及峰值／总量。统计范围包括整台 Runner 上的 Gradle 等常驻服务和其他任务。并发预算仍受进程可用资源限制，整机使用率按系统可见总量计算。
+
+命令开始和结束时各取一次样，期间约每秒采样。CPU 平均值按所有有效区间的忙碌与总计数增量之比计算，峰值取最高区间使用率。物理内存用量按总量减可用量估算。Linux 读取 [procfs](https://www.kernel.org/doc/html/latest/filesystems/proc.html)，Windows 使用 [GetSystemTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes) 和 [GlobalMemoryStatusEx](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex)，macOS 使用 [Mach 计数器](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/host_info.h)，把[空闲页和非活跃页](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/mach/vm_statistics.h)计入可用量。采样可能漏掉短峰。无有效数据的列显示 `—`，包括 Windows 多处理器组无法获得整机 CPU 数据时。
 
 PR 还会运行 `依赖安全审查` 和 `PR 平台冒烟构建`。依赖审查会阻止引入高危或严重漏洞依赖；平台工作流按改动选择 Android、Windows、Linux、macOS 或 iOS 冒烟构建；Android 手机／TV 在同一 runner 上顺序验证 ARM64，文档等不影响构建的改动跳过平台任务。质量流程另运行真实 TV flavor 的导航、输入、低内存和更新回归。Dart 格式检查只针对本次修改的 Dart 文件执行，避免历史格式差异阻塞后续贡献。`main` 分支要求 PR 通过代码分析、依赖审查和平台冒烟构建门禁，并禁止直接强推或删除分支。
 
