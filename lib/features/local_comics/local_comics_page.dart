@@ -618,7 +618,6 @@ class _LocalComicsPageState extends SettingsSaveState<LocalComicsPage> {
                           tags: c.tags,
                         ),
                         included: !included,
-                        folderName: 'Read later'.tl,
                       );
                       if (context.mounted) {
                         context.showMessage(

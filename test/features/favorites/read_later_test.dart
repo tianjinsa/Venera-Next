@@ -54,28 +54,15 @@ void main() {
     'read later keeps quick favorites independent and uses comic identity',
     () async {
       final quick = appdata.settings['quickFavorite'];
-      await manager.setReadLater(
-        _comic('1'),
-        included: true,
-        folderName: 'Later',
-      );
-      await manager.setReadLater(
-        _comic('1'),
-        included: true,
-        folderName: 'Later',
-      );
+      await manager.setReadLater(_comic('1'), included: true);
+      await manager.setReadLater(_comic('1'), included: true);
       await manager.setReadLater(
         _comic('1', type: const ComicType(17)),
         included: true,
-        folderName: 'Later',
       );
       expect(manager.getReadLaterComics(), hasLength(2));
       expect(appdata.settings['quickFavorite'], quick);
-      await manager.setReadLater(
-        _comic('1'),
-        included: false,
-        folderName: 'Later',
-      );
+      await manager.setReadLater(_comic('1'), included: false);
       expect(manager.isInReadLater('1', ComicType.local), isFalse);
       expect(manager.isInReadLater('1', const ComicType(17)), isTrue);
     },
@@ -85,42 +72,26 @@ void main() {
     'collisions, rename, deletion and recreation preserve user folders',
     () async {
       await manager.createFolder('Later');
-      await manager.createFolder('Later (2)');
-      await manager.setReadLater(
-        _comic('1'),
-        included: true,
-        folderName: 'Later',
-      );
-      expect(manager.readLaterFolder, 'Later (3)');
-      await manager.rename('Later (3)', 'My queue');
-      expect(manager.readLaterFolder, 'My queue');
-      expect(manager.isInReadLater('1', ComicType.local), isTrue);
+      await manager.addComic('Later', _comic('1'));
+      expect(manager.isInReadLater('1', ComicType.local), isFalse);
+      await manager.setReadLater(_comic('1'), included: true);
+      await manager.setReadLater(_comic('1'), included: false);
+      expect(manager.isExist('1', ComicType.local), isTrue);
+      await manager.setReadLater(_comic('1'), included: true);
+      await manager.rename('Later', 'My queue');
       await manager.deleteFolder('My queue');
-      expect(manager.readLaterFolder, isNull);
-      expect(manager.getReadLaterComics(), isEmpty);
-      await manager.setReadLater(
-        _comic('2'),
-        included: true,
-        folderName: 'Later',
-      );
-      expect(manager.readLaterFolder, 'Later (3)');
+      expect(manager.isInReadLater('1', ComicType.local), isTrue);
+      await manager.createFolder('Later');
       expect(manager.count('Later'), 0);
+      expect(manager.isExist('1', ComicType.local), isFalse);
     },
   );
 
   test(
-    'reading preserves queue membership and order; binding survives reload',
+    'reading preserves queue membership and order; queue survives reload',
     () async {
-      await manager.setReadLater(
-        _comic('1'),
-        included: true,
-        folderName: 'Later',
-      );
-      await manager.setReadLater(
-        _comic('2'),
-        included: true,
-        folderName: 'Later',
-      );
+      await manager.setReadLater(_comic('1'), included: true);
+      await manager.setReadLater(_comic('2'), included: true);
       appdata.settings['moveFavoriteAfterRead'] = 'start';
       await manager.onRead('1', ComicType.local);
       expect(manager.getReadLaterComics().map((c) => c.id), ['2', '1']);
@@ -136,10 +107,43 @@ void main() {
       manager = _favoritesForView();
       await manager.init();
       await appdata.syncData(saved);
-      expect(manager.readLaterFolder, 'Later');
+      expect(manager.readLaterCount, 2);
       expect(manager.getReadLaterComics(limit: 1).single.id, '2');
     },
   );
+
+  for (final adding in [true, false]) {
+    test(
+      'queue change ($adding) bypasses tracking and survives clearing favorites',
+      () async {
+        await manager.createFolder('tracked');
+        await manager.prepareTableForFollowUpdates('tracked');
+        appdata.settings['followUpdatesFolder'] = 'tracked';
+        appdata.settings['readLaterFolder'] = 'tracked';
+        await manager.addComic('tracked', _comic('1'));
+        await manager.setReadLater(_comic('2'), included: true);
+        if (!adding) await manager.setReadLater(_comic('1'), included: true);
+        var called = false;
+        registerFollowUpdatesChangeListener(() => called = true);
+        try {
+          expect(
+            await manager.setReadLater(_comic('1'), included: adding),
+            isTrue,
+          );
+          expect(called, isFalse);
+          expect(manager.getFolderComics('tracked'), [_comic('1')]);
+        } finally {
+          registerFollowUpdatesChangeListener(null);
+        }
+        await manager.clearAll();
+        expect(manager.getReadLaterComics().map((e) => e.id), [
+          if (adding) '1',
+          '2',
+        ]);
+        expect(manager.totalComics, 0);
+      },
+    );
+  }
 
   testWidgets('summary updates and detail action toggles queue membership', (
     tester,
@@ -184,11 +188,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.runAsync(() async {
         for (var i = 0; i < 6; i++) {
-          await manager.setReadLater(
-            _comic('$i'),
-            included: true,
-            folderName: 'Later',
-          );
+          await manager.setReadLater(_comic('$i'), included: true);
         }
       });
       final key = GlobalKey();

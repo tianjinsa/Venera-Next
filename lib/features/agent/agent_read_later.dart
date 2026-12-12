@@ -5,7 +5,7 @@ import 'package:venera_next/features/favorites/favorites_api.dart';
 import 'package:venera_next/foundation/batched_notifications.dart';
 import 'package:venera_next/foundation/comic_type.dart';
 
-/// Compatibility for saved Agent tool calls, backed by Next's read-later folder.
+/// Compatibility for saved Agent tool calls, backed by Next's independent read-later queue.
 /// There is no separate Prime database or second copy of the user's library.
 class ReadLaterManager extends ChangeNotifier with BatchedNotifications {
   ReadLaterManager({LocalFavoritesManager? manager})
@@ -43,10 +43,7 @@ class ReadLaterManager extends ChangeNotifier with BatchedNotifications {
   }
 
   FavoriteItem? getComic(String id, ComicType type) {
-    final folder = _manager.readLaterFolder;
-    return folder != null && _manager.comicExists(folder, id, type)
-        ? _manager.getComic(folder, id, type)
-        : null;
+    return _manager.readLaterComic(id, type);
   }
 
   Future<bool> add(Comic comic) async {
@@ -61,15 +58,13 @@ class ReadLaterManager extends ChangeNotifier with BatchedNotifications {
           : ComicType.fromKey(comic.sourceKey),
       tags: comic.tags ?? [],
     );
-    if (contains(item.id, item.type)) return false;
-    await _manager.setReadLater(item, included: true, folderName: '稍后再看');
-    return true;
+    return _manager.setReadLater(item, included: true);
   }
 
   Future<bool> remove(String id, ComicType type) async {
+    await init();
     final item = getComic(id, type);
     if (item == null) return false;
-    await _manager.setReadLater(item, included: false, folderName: '稍后再看');
-    return true;
+    return _manager.setReadLater(item, included: false);
   }
 }

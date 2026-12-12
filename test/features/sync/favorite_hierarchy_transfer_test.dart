@@ -52,7 +52,10 @@ void main() {
     root.deleteSync(recursive: true);
   });
 
-  File archiveDatabase(void Function(FavoritesRepository) seed) {
+  File archiveDatabase(
+    void Function(FavoritesRepository) seed, {
+    String? oldBinding,
+  }) {
     final path = '${root.path}/incoming.db';
     final db = sqlite3.open(path);
     try {
@@ -64,9 +67,39 @@ void main() {
     final file = File('${root.path}/incoming.venera');
     final zip = ZipFile.open(file.path);
     zip.addFile('local_favorite.db', path);
+    if (oldBinding != null) {
+      final settings = File('${root.path}/old-settings.json')
+        ..writeAsStringSync(
+          jsonEncode({
+            'settings': {'readLaterFolder': oldBinding},
+          }),
+        );
+      zip.addFile('appdata.json', settings.path);
+    }
     zip.close();
     return file;
   }
+
+  test(
+    'legacy restore uses archive binding, never the active setting',
+    () async {
+      appdata.settings['readLaterFolder'] = 'Mine';
+      final snapshot = archiveDatabase((repo) {
+        for (final name in ['Mine', 'Archived']) {
+          repo.createFolder(name);
+          repo.addComic(name, _comic(name), translatedTags: '', append: true);
+        }
+      }, oldBinding: 'Archived');
+      expect(await importAppData(snapshot), DataSyncCommitState.applied);
+      expect(manager.getReadLaterComics().single.id, 'Archived');
+      expect(manager.getFolderComics('Mine').single.id, 'Mine');
+      expect(manager.getFolderComics('Archived').single.id, 'Archived');
+      await manager.setReadLater(_comic('Archived'), included: false);
+      await manager.closeAndWait();
+      await manager.init();
+      expect(manager.readLaterCount, 0);
+    },
+  );
 
   test(
     'complete backups and sync snapshots retain both levels, IDs, direct contents and preferences after restart',
@@ -99,6 +132,7 @@ void main() {
         draft['followUpdatesFolder'] = 'Child';
         draft['readLaterFolder'] = 'Child';
       });
+      await manager.setReadLater(_comic('only-in-queue'), included: true);
       await manager.rename('Parent', 'Renamed parent');
       final singleFolder =
           jsonDecode(manager.folderToJson('Renamed parent')) as Map;
@@ -115,6 +149,7 @@ void main() {
       final syncSnapshot = File('${root.path}/sync.venera');
       await exportSyncAppData(excludeFields: true, destination: syncSnapshot);
       for (final snapshot in [backup, syncSnapshot]) {
+        await manager.setReadLater(_comic('only-in-queue'), included: false);
         await manager.moveFolder(
           'Child',
           manager.folderTree.named('Other')!.id,
@@ -141,8 +176,7 @@ void main() {
           expect(tracked.lastCheckTime, checkedAt);
           expect(appdata.settings['quickFavorite'], 'Child');
           expect(appdata.settings['followUpdatesFolder'], 'Child');
-          expect(manager.readLaterFolder, 'Child');
-          expect(manager.getReadLaterComics(), hasLength(2));
+          expect(manager.getReadLaterComics().single.id, 'only-in-queue');
           expect(
             manager.getFolderComics('Child').first.time,
             '2001-02-03 04:05:06',

@@ -36,11 +36,7 @@ class ReadLaterButton extends StatelessWidget {
           iconColor: context.useTextColor(Colors.orange),
           onPressed: () async {
             try {
-              await manager.setReadLater(
-                comic,
-                included: !included,
-                folderName: 'Read later'.tl,
-              );
+              await manager.setReadLater(comic, included: !included);
               if (context.mounted) {
                 onChanged?.call();
                 context.showMessage(
@@ -71,19 +67,16 @@ class ReadLaterSummary extends StatelessWidget {
       listenable: Listenable.merge([manager, appdata.settings]),
       builder: (context, _) {
         final comics = manager.getReadLaterComics(limit: 10);
-        final folder = manager.readLaterFolder;
-        final count = folder == null ? 0 : manager.count(folder);
+        final count = manager.readLaterCount;
         final mobile = MobileUi.enabledOf(context);
-        final open = folder == null
-            ? null
-            : () => context.to(() => const ReadLaterPage());
+        void open() => context.to(() => const ReadLaterPage());
         final content = Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
               leading: const Icon(Icons.watch_later_outlined),
               title: Text('${'Read later'.tl} · $count'),
-              trailing: folder == null ? null : const Icon(Icons.chevron_right),
+              trailing: const Icon(Icons.chevron_right),
               onTap: mobile ? null : open,
             ),
             if (comics.isEmpty)
@@ -186,7 +179,6 @@ class ReadLaterPage extends StatelessWidget {
                           await manager.setReadLater(
                             comic as FavoriteItem,
                             included: false,
-                            folderName: 'Read later'.tl,
                           );
                         } catch (error) {
                           if (context.mounted) {

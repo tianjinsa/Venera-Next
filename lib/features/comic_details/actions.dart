@@ -179,15 +179,7 @@ abstract mixin class ComicPageActions {
     }
   }
 
-  Widget buildReadLaterAction() => ReadLaterButton(
-    comic: _toFavoriteItem(),
-    onChanged: () {
-      isAddToLocalFav = FavoritesScope.read(
-        context,
-      ).isExist(comic.id, comic.comicType);
-      update();
-    },
-  );
+  Widget buildReadLaterAction() => ReadLaterButton(comic: _toFavoriteItem());
 
   Future<void>? _sharing;
 

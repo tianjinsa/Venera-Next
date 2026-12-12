@@ -1,3 +1,4 @@
+import 'package:venera_next/features/favorites/read_later_service.dart';
 import 'app_data_import_journal.dart';
 import 'pica_import.dart';
 import 'app_data_archive.dart';
@@ -214,6 +215,13 @@ Future<DataSyncCommitState> _importAppData(
         final repository = FavoritesRepository(stagedFavorites);
         repository.initializeMetadata();
         repository.initializeHierarchy();
+        // The manager reopens before settings are applied. Only the incoming
+        // archive can identify its own old read-later folder.
+        final settings = importedAppdata?['settings'];
+        ReadLaterService.open(
+          repository,
+          settings is Map ? settings['readLaterFolder'] : null,
+        );
       } finally {
         stagedFavorites.dispose();
       }

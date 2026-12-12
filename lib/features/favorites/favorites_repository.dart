@@ -545,9 +545,14 @@ class FavoritesRepository {
   static String _qualifiedTable(String folder, String? schema) =>
       schema == null ? _table(folder) : '${_table(schema)}.${_table(folder)}';
 
+  static const queueTablePredicate =
+      "type='table' AND name GLOB '__venera_read_later*' AND sql LIKE '%(%"
+      "read_later_position INTEGER PRIMARY KEY,%'";
+
   List<String> _storedFolderNames({String? schema}) => db
       .select(
-        "SELECT name FROM ${_qualifiedTable('sqlite_master', schema)} WHERE type='table' AND name NOT GLOB 'sqlite_*';",
+        "SELECT name FROM ${_qualifiedTable('sqlite_master', schema)} WHERE type='table' AND name NOT GLOB 'sqlite_*' "
+        "AND NOT ($queueTablePredicate);",
       )
       .map((row) => row['name'] as String)
       .where((name) => name != 'folder_sync' && name != 'folder_order')

@@ -706,6 +706,12 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
       }
       repository.initializeMetadata();
       repository.initializeHierarchy();
+      _readLater = ReadLaterService.open(
+        repository,
+        GlobalPreferenceStore(
+          appdata.settings,
+        ).read(FavoritePreferences.readLaterFolder),
+      );
       final folders = repository.folderNames();
       repository.migrateTranslatedTags(folders, _translateTags);
       if (!databaseExisted && folders.isEmpty) {
@@ -807,98 +813,35 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
 
   static const String trackingFolderName = "追更";
 
-  late final _readLater = ReadLaterService(
-    repository: () => _repository,
-    configuredFolder: () => GlobalPreferenceStore(
-      appdata.settings,
-    ).read(FavoritePreferences.readLaterFolder),
-    translateTags: _translateTags,
-  );
+  late ReadLaterService _readLater;
 
-  String? get readLaterFolder => _readLater.folder;
+  int get readLaterCount => _readLater.count;
 
   bool isInReadLater(String id, ComicType type) =>
       _readLater.contains(id, type);
 
+  FavoriteItem? readLaterComic(String id, ComicType type) =>
+      _readLater.get(id, type);
+
   List<FavoriteItem> getReadLaterComics({int? limit}) =>
       _readLater.comics(limit: limit);
 
-  Future<void> setReadLater(
-    FavoriteItem comic, {
-    required bool included,
-    required String folderName,
-  }) {
+  Future<bool> setReadLater(FavoriteItem comic, {required bool included}) {
     final captured = comic.detached();
-    // This short compound operation changes SQL and its settings reference.
-    // Acquire exclusion before the local queue; no network work occurs here.
-    return AppDataOperations.instance.run(
-      () => _mutate(() async {
-        final generation = _connectionGeneration;
-        late ReadLaterCommit commit;
-        try {
-          commit = _readLater.set(
-            captured,
-            included: included,
-            folderName: folderName,
-          );
-        } on SqliteTransactionRollbackError catch (error, stack) {
-          Error.throwWithStackTrace(
-            PersistenceFailure(
-              commitState: PersistenceCommitState.unknown,
-              cause: error.operationError,
-              stackTrace: error.operationStack,
-              cleanupFailures: [
-                (error: error.rollbackError, stackTrace: error.rollbackStack),
-              ],
-            ),
-            stack,
-          );
-        }
-        final failures = <({Object error, StackTrace stackTrace})>[];
-        try {
-          await appdata.updateSettings((draft) {
-            _checkSourceGeneration(generation);
-            if (commit.created) {
-              draft[FavoritePreferences.readLaterFolder.key] = commit.folder;
-            }
-          });
-        } catch (error, stack) {
-          failures.add((error: error, stackTrace: stack));
-        }
-        try {
-          final folder = commit.folder;
-          if (folder != null && (commit.created || commit.added)) {
-            _publishCommittedFavorites(
-              [folder],
-              [(captured.id, captured.type.value)],
-            );
-          } else if (folder != null && commit.removed) {
-            _applyDeletedComics({
-              folder: [(captured.id, captured.type.value)],
-            });
-          }
-        } catch (error, stack) {
-          failures.add((error: error, stackTrace: stack));
-        }
-        if (failures.isNotEmpty) {
-          if (failures.length == 1) {
-            _throwCommittedFailure(
-              failures.single.error,
-              failures.single.stackTrace,
-            );
-          }
-          Error.throwWithStackTrace(
-            PersistenceFailure(
-              commitState: PersistenceCommitState.committed,
-              cause: failures.first.error,
-              stackTrace: failures.first.stackTrace,
-              cleanupFailures: failures.skip(1),
-            ),
-            failures.first.stackTrace,
-          );
-        }
-      }),
-    );
+    return _mutate(() async {
+      final changed = _readLater.set(captured, included: included);
+      if (!changed) return false;
+      try {
+        await appdata.saveData();
+      } catch (error, stack) {
+        _publishFavoriteChanges(
+          [notifyListeners],
+          priorFailures: [(error: error, stackTrace: stack)],
+        );
+      }
+      notifyListeners();
+      return true;
+    });
   }
 
   Future<void> _refreshHashedIds({
@@ -1523,6 +1466,8 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
   }
 
   Future<void> _clearDatabase(String path) async {
+    // This operation replaces the whole file, but only clears favorites.
+    final retainedQueue = _readLater.comics();
     final previousTracking =
         appdata.settings[FavoritePreferences.followUpdatesFolder.key];
     final previousQuick =
@@ -1540,6 +1485,11 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
       replacement.backup();
       prepared = true;
       await _startInitialization(path);
+      runSqliteTransaction(_db, () {
+        for (final comic in retainedQueue.reversed) {
+          _readLater.set(comic, included: true);
+        }
+      });
     } catch (error, stack) {
       final failures = <({Object error, StackTrace stackTrace})>[];
       Future<bool> recover(FutureOr<void> Function() action) async {
@@ -1679,7 +1629,7 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
       appdata.settings,
     ).read(FavoritePreferences.followUpdatesFolder);
     final changed = _repository.recordRead(
-      folderNames.where((folder) => folder != readLaterFolder),
+      folderNames,
       id,
       type.value,
       time: DateTime.now()

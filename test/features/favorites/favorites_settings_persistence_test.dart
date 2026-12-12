@@ -157,58 +157,36 @@ void main() {
       manager.addListener(listener);
       addTearDown(() => manager.removeListener(listener));
       await expectLater(
-        manager.setReadLater(
-          _comic('first'),
-          included: true,
-          folderName: 'Later',
-        ),
+        manager.setReadLater(_comic('first'), included: true),
         throwsA(checked),
       );
-      expect(manager.readLaterFolder, 'Later');
-      expect(manager.folderComics('Later'), 1);
-      expect(manager.isExist('first', ComicType.local), isTrue);
+      expect(manager.readLaterCount, 1);
+      expect(manager.folderComics('Later'), 0);
+      expect(manager.isExist('first', ComicType.local), isFalse);
       expect(notifications, 1);
       blocked.deleteSync();
-      await manager.setReadLater(
-        _comic('second'),
-        included: true,
-        folderName: 'Later',
-      );
-      await manager.setReadLater(
-        _comic('first'),
-        included: true,
-        folderName: 'Later',
-      );
+      await manager.setReadLater(_comic('second'), included: true);
+      await manager.setReadLater(_comic('first'), included: true);
       expect(manager.getReadLaterComics().map((e) => e.id), [
         'second',
         'first',
       ]);
-      expect(manager.folderNames.where((e) => e.startsWith('Later')), [
-        'Later',
-      ]);
+      expect(manager.folderNames.where((e) => e.startsWith('Later')), isEmpty);
       final data = jsonDecode(
         File('${root.path}/appdata.json').readAsStringSync(),
       );
-      expect(data['settings']['readLaterFolder'], 'Later');
+      expect(data['settings']['readLaterFolder'], isNull);
     },
   );
 
   test(
     'committed read-later removal publishes identity and counts on save failure',
     () async {
-      await manager.setReadLater(
-        _comic('first'),
-        included: true,
-        folderName: 'Later',
-      );
+      await manager.setReadLater(_comic('first'), included: true);
       final blocked = Directory('${root.path}/appdata.json.tmp')..createSync();
       try {
         await expectLater(
-          manager.setReadLater(
-            _comic('first'),
-            included: false,
-            folderName: 'Later',
-          ),
+          manager.setReadLater(_comic('first'), included: false),
           throwsA(
             isA<PersistenceFailure>().having(
               (e) => e.commitState,
@@ -222,11 +200,7 @@ void main() {
       } finally {
         blocked.deleteSync();
       }
-      await manager.setReadLater(
-        _comic('first'),
-        included: false,
-        folderName: 'Later',
-      );
+      await manager.setReadLater(_comic('first'), included: false);
       expect(manager.getReadLaterComics(), isEmpty);
     },
   );
