@@ -68,7 +68,7 @@ void main() {
       final switches = <String>[];
       controller.addListener(() => switches.add(controller.conversation.id));
       final opening = controller.selectConversation(a);
-      await Future<void>.delayed(Duration.zero);
+      await Future<void>.value();
       await Future.wait([
         opening,
         controller.selectConversation(empty),
@@ -81,7 +81,7 @@ void main() {
       controller.searchHistory('正文 0 from ${b.id}');
       expect(controller.conversations.single.id, b.id);
       final discarded = controller.selectConversation(b);
-      await Future<void>.delayed(Duration.zero);
+      await Future<void>.value();
       await controller.deleteConversation(b);
       await discarded;
       check(a);

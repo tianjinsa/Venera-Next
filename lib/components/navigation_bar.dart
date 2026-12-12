@@ -31,6 +31,10 @@ class PaneItemEntry {
 
   /// This destination draws its own toolbar and consumes its own top inset.
   final bool ownsAppBar;
+
+  /// Expensive destinations can wait for the first non-transparent frame.
+  /// The dock acknowledges selection before mounting their content.
+  final bool deferMobileLayout;
   final bool keepBottomBarWithKeyboard;
   final Widget Function(BuildContext context, Widget icon)? iconBuilder;
   Widget buildIcon(BuildContext context, bool enabled) {
@@ -44,6 +48,7 @@ class PaneItemEntry {
     required this.activeIcon,
     this.mobileGlyph,
     this.ownsAppBar = false,
+    this.deferMobileLayout = false,
     this.keepBottomBarWithKeyboard = false,
     this.iconBuilder,
   });
@@ -959,7 +964,11 @@ class _NaviMainViewState extends State<_NaviMainView> {
     final content = mobile
         ? _MobileTabSwitcher(
             index: state.currentPage,
-            scene: _MobileTabScene(toolbar: toolbar, page: page),
+            scene: _MobileTabScene(
+              toolbar: toolbar,
+              page: page,
+              deferLayout: entry.deferMobileLayout,
+            ),
           )
         : AnimatedSwitcher(duration: fastAnimationDuration, child: page);
     // The dock and descendants still get live insets. Building the current
@@ -1050,7 +1059,12 @@ class _NaviMainViewState extends State<_NaviMainView> {
 /// The dock belongs to the viewport. The toolbar and the constraints it
 /// imposes belong to one destination, including while that destination fades.
 class _MobileTabScene extends StatelessWidget {
-  const _MobileTabScene({required this.toolbar, required this.page});
+  const _MobileTabScene({
+    required this.toolbar,
+    required this.page,
+    required this.deferLayout,
+  });
+  final bool deferLayout;
   final Widget? toolbar;
   final Widget page;
 
@@ -1078,14 +1092,14 @@ class _MobileTabScene extends StatelessWidget {
 class _MobileTabSwitcher extends StatefulWidget {
   const _MobileTabSwitcher({required this.index, required this.scene});
   final int index;
-  final Widget scene;
+  final _MobileTabScene scene;
 
   @override
   State<_MobileTabSwitcher> createState() => _MobileTabSwitcherState();
 }
 
 class _MobileTabSwitcherState extends State<_MobileTabSwitcher> {
-  final _outgoing = <int, Widget>{};
+  final _outgoing = <int, _MobileTabScene>{};
   bool _initial = true;
 
   @override
@@ -1097,7 +1111,7 @@ class _MobileTabSwitcherState extends State<_MobileTabSwitcher> {
     _outgoing[oldWidget.index] = oldWidget.scene;
   }
 
-  Widget _layer(int index, Widget scene) {
+  Widget _layer(int index, _MobileTabScene scene) {
     final selected = widget.index == index;
     return TweenAnimationBuilder<double>(
       key: ValueKey(index),
@@ -1106,7 +1120,9 @@ class _MobileTabSwitcherState extends State<_MobileTabSwitcher> {
       onEnd: () {
         if (index != widget.index) setState(() => _outgoing.remove(index));
       },
-      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+      builder: (_, opacity, child) => scene.deferLayout && opacity == 0
+          ? const SizedBox.expand()
+          : Opacity(opacity: opacity, child: child),
       child: IgnorePointer(
         ignoring: !selected,
         child: ExcludeSemantics(

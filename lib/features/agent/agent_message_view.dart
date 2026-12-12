@@ -809,8 +809,9 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   @override
   Widget build(BuildContext context) {
     if (_presentation case final cached?) return cached;
-    if (!TickerMode.valuesOf(context).enabled)
+    if (!TickerMode.valuesOf(context).enabled) {
       return _previous ?? const SizedBox(height: 56);
+    }
     if (_requested != _visible) {
       _requested = _visible;
       _prepared = _queue!.request(
@@ -850,6 +851,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       if (index == _chunkKeys.length) _chunkKeys.add(GlobalKey());
       final body = _MarkdownChunk(
         key: _chunkKeys[index],
+        storageId: (widget.versionKey, index),
         chunk: chunks[index],
         onLink: widget.onLink,
       );
@@ -900,8 +902,14 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
 
 class _MarkdownChunk extends StatefulWidget {
   final AgentMarkdownChunk chunk;
+  final (AgentPartKey, int) storageId;
   final Future<void> Function(String?) onLink;
-  const _MarkdownChunk({super.key, required this.chunk, required this.onLink});
+  const _MarkdownChunk({
+    super.key,
+    required this.chunk,
+    required this.storageId,
+    required this.onLink,
+  });
   @override
   State<_MarkdownChunk> createState() => _MarkdownChunkState();
 }
@@ -911,7 +919,10 @@ class _MarkdownChunkState extends State<_MarkdownChunk> {
   @override
   void didUpdateWidget(covariant _MarkdownChunk oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.chunk.source != widget.chunk.source) _body = null;
+    if (oldWidget.chunk.source != widget.chunk.source ||
+        oldWidget.storageId != widget.storageId) {
+      _body = null;
+    }
   }
 
   @override
@@ -953,7 +964,13 @@ class _MarkdownChunkState extends State<_MarkdownChunk> {
       imageBuilder: (_, _, _) => const Text('[图片已省略]'),
       onTapLink: (_, href, _) => widget.onLink(href),
       styleSheet: styleSheet,
-      builders: {'pre': AgentCodeBlockBuilder(styleSheet, widget.chunk.code)},
+      builders: {
+        'pre': AgentCodeBlockBuilder(
+          styleSheet,
+          widget.chunk.code,
+          widget.storageId,
+        ),
+      },
     );
   }
 }

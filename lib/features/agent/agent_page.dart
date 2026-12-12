@@ -6,7 +6,8 @@ import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
+import 'package:flutter/rendering.dart'
+    show RenderSliverList, ScrollCacheExtent, ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:prism_ui/common_button.dart'
     as prism
@@ -73,6 +74,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   final _draftImages = <AgentImageDraft>[];
   final _draftFiles = <AgentTextDraft>[];
   String? _draftConversation;
+  String? _timelineConversation;
   bool _pickingAttachments = false;
   final _historySearch = TextEditingController();
   late final _scroll = _ConversationScrollController(
@@ -82,13 +84,53 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   static const _tail = ValueKey('agent-tail');
   int? _center;
   int _earlier = _batch;
+  GlobalKey _historyList = GlobalKey();
+  GlobalKey _recentList = GlobalKey();
+
+  _ReadingPosition _readingPosition(ScrollPosition position) {
+    final center = _center!;
+    final pixels = position.pixels;
+    final height = position.viewportDimension;
+    final saved = (center: center, earlier: _earlier, pixels: pixels);
+    // Restoring a distant pixel on a variable-height sliver would lay out
+    // every intervening turn again. Move the origin to a cached row boundary
+    // in the viewport. Its distance to the lower edge becomes the new offset.
+    if (center == 0 || pixels.abs() < height * 2) return saved;
+    final older = pixels < 0;
+    final key = older ? _historyList : _recentList;
+    final sliver = key.currentContext?.findRenderObject();
+    if (sliver is! RenderSliverList || sliver.geometry == null) return saved;
+    var child = sliver.firstChild;
+    while (child != null) {
+      final offset = sliver.childScrollOffset(child);
+      if (offset != null) {
+        final distance = older ? pixels + offset : pixels - offset;
+        if (distance >= 0 && distance < height) {
+          final index = sliver.indexOf(child);
+          final pivot = center + (older ? -index : index);
+          return (
+            center: pivot,
+            earlier: (_earlier + pivot - center).clamp(1, pivot),
+            pixels: distance,
+          );
+        }
+      }
+      child = sliver.childAfter(child);
+    }
+    return saved;
+  }
 
   PageStorageBucket? _positions;
   Object _positionKey(String id) => (AgentPage, widget.standalone, id);
 
   void _rememberPosition() {
     final id = _draftConversation;
-    if (id == null || !_scroll.hasClients) return;
+    if (id == null ||
+        id != _timelineConversation ||
+        _center == null ||
+        !_scroll.hasClients) {
+      return;
+    }
     final position = _scroll.position;
     if (!position.hasContentDimensions || !position.pixels.isFinite) return;
     // A pinned stream may grow while this tab is unmounted. Only a reader
@@ -97,7 +139,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       context,
       _followOutput || position.extentAfter <= 0
           ? null
-          : (center: _center ?? 0, earlier: _earlier, pixels: position.pixels),
+          : _readingPosition(position),
       identifier: _positionKey(id),
     );
   }
@@ -170,6 +212,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     if (_draftConversation != conversationId && conversationId != null) {
       _rememberPosition();
       _draftConversation = conversationId;
+      _historyList = GlobalKey();
+      _recentList = GlobalKey();
       _markdown?.dispose();
       _markdown = AgentMarkdownQueue.create(
         AgentMarkdownCache.of(_controller!),
@@ -868,6 +912,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         );
 
   Widget _timeline(AgentController controller, double bottomClearance) {
+    _timelineConversation = controller.conversation.id;
     final center = _center!;
     final earlier = math.min(center, _earlier);
     return CustomScrollView(
@@ -891,6 +936,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
             sliver: SliverList.builder(
+              key: _historyList,
               itemCount: earlier,
               addSemanticIndexes: false,
               itemBuilder: (_, i) => IndexedSemantics(
@@ -908,6 +954,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             bottomClearance + 4,
           ),
           sliver: SliverList.builder(
+            key: _recentList,
             itemCount: _turnStarts.length - center,
             addSemanticIndexes: false,
             itemBuilder: (_, i) => IndexedSemantics(

@@ -47,18 +47,22 @@ String _measure(void Function() work) {
 }
 
 void main() {
-  for (final pairs in [0, 80]) {
-    testWidgets('Agent tab entry with $pairs pairs', (tester) async {
-      tester.view
-        ..devicePixelRatio = 1
-        ..physicalSize = const Size(390, 844);
-      addTearDown(tester.view.reset);
-      final root = (await tester.runAsync(
-        () => Directory.systemTemp.createTemp('agent-entry-'),
-      ))!;
-      App.dataPath = root.path;
-      App.cachePath = root.path;
-      final controller = (await tester.runAsync(AgentSession.open))!;
+  testWidgets('Agent tab entry with empty and long history', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final root = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('agent-entry-'),
+    ))!;
+    App.dataPath = root.path;
+    App.cachePath = root.path;
+    final controller = (await tester.runAsync(AgentSession.open))!;
+    addTearDown(() async {
+      await AgentSession.closeAndWait();
+      await root.delete(recursive: true);
+    });
+    for (final pairs in [0, 80]) {
       final store = controller.store;
       final id = controller.conversation.id;
       final code = 'int sum(int a, int b) { return a + b; }\n' * 256;
@@ -125,9 +129,6 @@ void main() {
               .selectedIndex,
           1,
         );
-        final first = tester
-            .renderObject<_Probe>(find.byType(_LayoutProbe))
-            .first!;
         final marker = find.text(
           pairs == 0 ? '先连接一个模型' : 'Latest reply',
           findRichText: true,
@@ -152,22 +153,31 @@ void main() {
         }
         expect(visible, isTrue);
         final elapsed = clock.elapsedMicroseconds;
+        final first = tester
+            .renderObject<_Probe>(find.byType(_LayoutProbe))
+            .first!;
         print(
           'entry pairs=$pairs pass=$pass feedback_ms=${_ms(feedback)} '
           'layout_ms=${_ms(first)} visible_ms=${_ms(elapsed)}',
         );
-        await tester.pumpAndSettle();
+        // Other rows in the cache region may still be awaiting real ports.
+        for (
+          var step = 0;
+          step < 200 && tester.binding.hasScheduledFrame;
+          step++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 2)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+        }
         key.currentState!.updatePage(0);
         await tester.pumpAndSettle();
       }
       if (pairs > 0) _components(store, id, code);
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.runAsync(() async {
-        await AgentSession.reset();
-        await root.delete(recursive: true);
-      });
-    });
-  }
+    }
+  });
 }
 
 // Independent micro-replays of the original pipeline. These are not additive

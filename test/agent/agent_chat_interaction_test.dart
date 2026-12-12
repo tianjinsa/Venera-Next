@@ -9,6 +9,7 @@ import 'package:venera_next/features/agent/agent_client.dart';
 import 'package:venera_next/features/agent/agent_controller.dart';
 import 'package:venera_next/features/agent/agent_integration.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
+import 'package:venera_next/features/agent/agent_message_view.dart';
 import 'package:venera_next/features/agent/agent_store.dart';
 import 'package:venera_next/features/agent/agent_session.dart';
 import 'package:venera_next/components/navigation_bar.dart';
@@ -265,14 +266,28 @@ void main() {
       expect(position.pixels, closeTo(offset, .1));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(row(i)), top);
-      if (i == 80) {
+      if (i == 80 || i == 16) {
         await controller.selectConversation(other);
         await tester.pump();
         expect(messages, findsNothing);
-        await controller.selectConversation(original);
-        await tester.pumpAndSettle();
-        position = getPosition();
-        expect(tester.getTopLeft(row(i)), top);
+        var builtUsers = 0;
+        final previous = debugOnRebuildDirtyWidget;
+        debugOnRebuildDirtyWidget = (element, _) {
+          if (element.widget is AgentUserMessageView) builtUsers++;
+        };
+        try {
+          await controller.selectConversation(original);
+          await tester.pumpAndSettle();
+          position = getPosition();
+          expect(tester.getTopLeft(row(i)), top);
+          expect(
+            builtUsers,
+            lessThan(10),
+            reason: 'skip off-screen rows on restore',
+          );
+        } finally {
+          debugOnRebuildDirtyWidget = previous;
+        }
       }
     }
     expect(find.text('加载更早的消息'), findsNothing);

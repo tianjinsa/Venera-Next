@@ -12,7 +12,10 @@ import 'agent_markdown.dart';
 /// Keep Markdown's parsed code, decoration and one horizontal scroll surface.
 /// Lay out complete lines in reusable paragraphs as the parser's tail grows.
 class AgentCodeBlockBuilder extends MarkdownElementBuilder {
-  AgentCodeBlockBuilder(this.styleSheet, this.paragraphs);
+  AgentCodeBlockBuilder(this.styleSheet, this.paragraphs, this.storageId);
+
+  final (AgentPartKey, int) storageId;
+  final _indices = <md.Element, int>{};
 
   final Map<md.Element, List<AgentCodeParagraph>> paragraphs;
 
@@ -33,7 +36,9 @@ class AgentCodeBlockBuilder extends MarkdownElementBuilder {
       fontFamilyFallback: const ['Roboto Mono', 'Courier New'],
       fontSize: styleSheet.code!.fontSize,
     );
+    final index = _indices.putIfAbsent(element, () => _indices.length);
     return _CodeBlock(
+      key: PageStorageKey((storageId, index)),
       text: code,
       paragraphs: paragraphs[element]!,
       language: agentCodeLanguage(element),
@@ -54,6 +59,7 @@ class AgentCodeBlockBuilder extends MarkdownElementBuilder {
 
 class _CodeBlock extends StatefulWidget {
   const _CodeBlock({
+    required super.key,
     required this.text,
     required this.paragraphs,
     required this.language,
@@ -82,7 +88,12 @@ class _CodeBlockState extends State<_CodeBlock> {
   final _selection = _CodeSelection();
   final _paragraphs = <(String, Text)>[];
   // Don't collapse an already visible fence midway through a stream.
-  late bool _expanded = widget.paragraphs.length <= 12;
+  late bool _expanded =
+      widget.paragraphs.length <= 12 ||
+      PageStorage.maybeOf(
+            context,
+          )?.readState(context, identifier: widget.key) ==
+          true;
   static const _previewCount = 4;
   bool get _collapsed => !_expanded && widget.paragraphs.length > 12;
   Widget? _content;
@@ -183,6 +194,9 @@ class _CodeBlockState extends State<_CodeBlock> {
           SelectionContainer.disabled(
             child: TextButton(
               onPressed: () => setState(() {
+                PageStorage.maybeOf(
+                  context,
+                )?.writeState(context, true, identifier: widget.key);
                 _expanded = true;
                 _content = null;
               }),

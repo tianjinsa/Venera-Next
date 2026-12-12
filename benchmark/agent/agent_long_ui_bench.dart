@@ -497,8 +497,9 @@ void main() {
           final opening = Stopwatch()..start();
           while (tester.binding.hasScheduledFrame ||
               loading.evaluate().isNotEmpty) {
-            if (opening.elapsed.inSeconds > 10)
+            if (opening.elapsed.inSeconds > 10) {
               fail('Opening history timed out');
+            }
             await _receive(tester);
             await tester.pump(_step);
           }
@@ -578,8 +579,9 @@ void main() {
             scroll.jumpTo(scroll.position.maxScrollExtent);
             await tester.pump(const Duration(milliseconds: 32));
           }
-          if (!_fenceProbe)
+          if (!_fenceProbe) {
             expect(find.bySubtype<MarkdownBody>(), findsWidgets);
+          }
           final times = <int>[];
           final settledMarkdown = tester
               .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())

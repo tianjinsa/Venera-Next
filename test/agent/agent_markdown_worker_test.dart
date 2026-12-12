@@ -167,6 +167,20 @@ void main() {
         same(position),
       );
       expect(tail, findsOneWidget);
+      final prior = position.pixels;
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+          home: const SizedBox.shrink(),
+        ),
+      );
+      await tester.pumpWidget(_body(msg));
+      await _until(tester, () => tail.evaluate().isNotEmpty);
+      expect(expand, findsNothing);
+      expect(
+        tester.state<ScrollableState>(horizontal).position.pixels,
+        closeTo(prior, 1),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -287,7 +301,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 32));
       }
 
-      await switchTo(1);
+      key.currentState!.updatePage(1);
+      await tester.pump();
+      expect(key.currentState!.currentPage, 1);
+      expect(find.byType(AgentPage), findsNothing);
+      await tester.pump(const Duration(milliseconds: 32));
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       await switchTo(0);
       await switchTo(1);

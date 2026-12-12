@@ -12,6 +12,7 @@ final agentPaneItem = PaneItemEntry(
   activeIcon: Icons.auto_awesome,
   mobileGlyph: MobileNavGlyphs.agent,
   keepBottomBarWithKeyboard: true,
+  deferMobileLayout: true,
   iconBuilder: (_, icon) => AgentTabBadge(child: icon),
 );
 
