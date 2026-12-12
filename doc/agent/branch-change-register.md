@@ -6,6 +6,9 @@
 
 ## 维护基线与状态
 
+- 2026-12-12 [手机主标签与 Agent 切入](migration.md#手机主标签与-agent-切入2026-12-12)。A01 的手机顶栏、顶部安全区和页面在 `lib/components/navigation_bar.dart` 组成同一场景。Dock 和导航栈在过渡外，快速返回复用正在淡出的页面。用 `test/app_shell/mobile_tab_scene_test.dart` 核对首页双向切换的中间帧、滑选、返回与滚动位置。
+- A14 在 `agent_page.dart` 按视口构建，旧消息分批向上展开，搜索和上下文保留全量历史。长会话读取、Markdown 和代码高亮使用后台 isolate。切会话失效旧任务，按消息版本复用解析结果。回归见 `agent_history_entry_test.dart`、`agent_markdown_worker_test.dart`、`agent_chat_interaction_test.dart` 和 `benchmark/agent/agent_tab_bench.dart`。
+
 - 2026-12-12 [收藏、阅读器、缩略图与对话位置](migration.md#收藏阅读器缩略图与对话位置2026-12-12)。收藏入口关闭侧栏玻璃，标题与列表统一为表面色。收藏工具栏消费顶部安全区，移动端保留底栏避让。仅复用同一数据库、路径、目录及修订的最近原始列表。回归见 `folder_creation_presentation_test.dart`、`local_favorites_refresh_test.dart`。
 - O08 的章节加载使用 `ReaderScaffold` 自身的标题栏，页面等待与失败在视口内处理。保留续读定位、重试与退出守卫，见 `reader_exit_integration_test.dart` 和 `shell_presentation_test.dart`。
 - O02/O03 的封面损坏按实际磁盘键和字节清理，临时失效的展示 GET 在共享队列内最多补试一次。打开已存收藏遇到失效地址可共用后台校验。回归见 `cover_validation_test.dart`、`comic_cover_test.dart`、`thumbnail_fade_test.dart` 和 `benchmark/lists/thumbnail_paint_bench.dart`。
@@ -142,8 +145,8 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 
 | 编号 | 必须保留的维护行为 | 入口与验证 |
 | --- | --- | --- |
-| M01 | 维护方式以可发现 Skill 存入分支，由根 `AGENTS.md` / `agent.md` 直接引用；后续修改/合并完整核对登记表并同步真实验证，不以文档存在替代行为验证 | `.agents/skills/venera-agent-branch-maintenance/SKILL.md`；核对 frontmatter、相对链接、全部保留编号与根入口 |
-| M02 | 云环境启动/恢复先核验 `/workspace/Venera-Next` 与完整分支名 `codex/agent-center-tab`，错误分支干净时安全切换，存在修改时保留现场；首轮编辑/提交/推送均复核；复用工具链与代理身份；全量测试等待结束后才一次性读取摘要，不轮询日志 | `.agents/skills/venera-cloud-startup/SKILL.md`；核对启动命令、分支错误/脏工作树策略、身份与 Actions 验证约定；外部云环境配置由用户手动粘贴，仓库提交不代表配置已部署 |
+| M01 | 根 `AGENTS.md` 和 `agent.md` 直接引用两份仓库 Skill。日常修改核对相关条目并登记实测结果，整合上游时核对完整登记表。 | `.agents/skills/venera-agent-branch-maintenance/SKILL.md`，核对元数据、相对链接、保留项编号与根入口。 |
+| M02 | 启动或恢复时核验 `/workspace/Venera-Next` 与 `codex/agent-center-tab`。分支错误时仅在工作树干净时切换，保留已有改动。首次编辑、提交及推送前复核。复用工具链，按任务指定身份或项目默认身份署名，按需运行定向测试或派发 Actions。 | `.agents/skills/venera-cloud-startup/SKILL.md`，核对分支、工作树、身份和验证范围。外部云环境设置单独管理。 |
 
 ## 上游合并时的明确冲突点
 
