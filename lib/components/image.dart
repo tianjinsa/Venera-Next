@@ -28,6 +28,7 @@ class AnimatedImage extends StatefulWidget {
     this.part,
     this.transitionDuration = const Duration(milliseconds: 200),
     this.onError,
+    this.onFirstFrame,
     Map<String, String>? headers,
     int? cacheWidth,
     int? cacheHeight,
@@ -72,6 +73,7 @@ class AnimatedImage extends StatefulWidget {
   final Duration transitionDuration;
 
   final Function? onError;
+  final VoidCallback? onFirstFrame;
 
   static void clear() => _AnimatedImageState.clear();
 
@@ -201,6 +203,7 @@ class _AnimatedImageState extends State<AnimatedImage>
   }
 
   void _handleImageFrame(ImageInfo imageInfo, bool synchronousCall) {
+    if (_frameNumber == null) widget.onFirstFrame?.call();
     setState(() {
       _replaceImage(info: imageInfo);
       _loadingProgress = null;

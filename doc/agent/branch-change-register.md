@@ -166,6 +166,10 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 
 ## 最近验证与维护记录
 
+### 2026-12-12 网络封面校验
+
+- O03。适配上游 [#213](https://github.com/CyrilPeng/Venera-Next/pull/213)（`5e7d006`），保留 #220 的源回调。列表沿用原缩放和首帧路径，校验与显示共用缩略图队列。详情、查看器及保存使用已验证的版本。入口为 `components/comic_cover.dart`、`foundation/comic_cover.dart`、`network/images.dart` 和 `app_runtime/comic_covers.dart`。合并时保留历史、收藏条件更新及退出等待。[验证与取舍](migration.md#网络漫画封面校验2026-12-12)。
+
 ### 2026-12-12 收藏侧栏搜索定位
 
 - O06／R02。手机侧栏在 `favorite_folder_browser.dart` 内用输入框作为搜索滚动锚点，父目录下拉、分组和固定行内容保持不变。详见 [定位与定向回归](migration.md#收藏侧栏搜索定位2026-12-12)。

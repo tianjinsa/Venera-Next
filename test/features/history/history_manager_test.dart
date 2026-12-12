@@ -163,7 +163,7 @@ void main() {
       );
 
       test(
-        'source refresh preserves newer progress and later saves preserve metadata',
+        'source refresh preserves progress and waits for cover publication',
         () async {
           const key = 'history_metadata_test';
           final response = Completer<Res<ComicDetails>>();
@@ -180,6 +180,10 @@ void main() {
           addTearDown(() => ComicSourceManager().remove(key));
           final stale = _history('original')..type = ComicType.fromKey(key);
           await manager.addHistory(stale);
+          final publishCover = manager.metadataUpdaterFor(
+            stale,
+            expectedCover: stale.cover,
+          );
           final refreshing = manager.refreshHistoryInfo(stale);
           final progress = stale.copy()
             ..page = 9
@@ -212,7 +216,7 @@ void main() {
           var stored = manager.find('original', progress.type)!;
           expect(stored.title, 'Refreshed');
           expect(stored.subtitle, 'New author');
-          expect(stored.cover, 'new-cover');
+          expect(stored.cover, 'cover.jpg');
           expect(stored.page, 9);
           expect(stored.ep, 4);
           expect(stored.group, 2);
@@ -221,6 +225,8 @@ void main() {
           expect(stored.time, progress.time);
           expect(stored.readEpisode, {'1', '2-4'});
           expect(stored.readDurationMs, 80);
+          expect(await publishCover(cover: 'new-cover'), isTrue);
+          expect(await publishCover(cover: 'stale-cover'), isFalse);
           progress.page = 10;
           await manager.addHistory(progress);
           stored = manager.find('original', progress.type)!;
@@ -423,6 +429,7 @@ void main() {
         },
       );
     },
+    // Progress and metadata writes exercise separate database connections.
     skip: _sqliteAvailable() ? false : 'sqlite3 native library is unavailable',
   );
 

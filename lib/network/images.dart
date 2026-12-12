@@ -1,3 +1,9 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:venera_next/foundation/cover_cache_record.dart';
+import 'image_stream.dart';
+import 'image_download_progress.dart';
+export 'image_download_progress.dart';
 import 'thumbnail_request_queue.dart';
 import 'package:venera_next/foundation/operation_failure.dart';
 import 'dart:async';
@@ -39,6 +45,25 @@ typedef ComicImageLoader =
       String cid,
       String eid,
     );
+
+class ThumbnailRefreshResult {
+  const ThumbnailRefreshResult({
+    required this.bytes,
+    required this.validators,
+    required this.notModified,
+    this.validated = false,
+  });
+  final bool validated;
+  final Uint8List bytes;
+  final ThumbnailValidators validators;
+  final bool notModified;
+}
+
+typedef _Validation = ({
+  ThumbnailValidators? validators,
+  Uint8List? bytes,
+  bool force,
+});
 
 class _ThumbnailRecoveryBudget {
   int remaining = 2;
@@ -233,7 +258,81 @@ abstract class ImageDownloader {
     String? sourceKey, [
     String? cid,
   ]) {
+    final visible = _validating[_thumbnailKey(url, sourceKey, cid)];
+    if (visible != null) {
+      return Stream.value(
+        ImageDownloadProgress(
+          currentBytes: visible.length,
+          totalBytes: visible.length,
+          imageBytes: visible,
+        ),
+      );
+    }
     return _openThumbnail(url, sourceKey, cid, refresh: false);
+  }
+
+  // Keep the previous bytes immediately available to a second display while
+  // the shared stream is waiting for a conditional HTTP response.
+  static final _validating = <String, Uint8List>{};
+
+  /// Share the display stream, its six slots, source callbacks and cleanup.
+  /// Only the cover owner may commit a version after its generation checks.
+  static Future<ThumbnailRefreshResult> validateThumbnail(
+    String url,
+    String sourceKey,
+    String cid,
+    RequestScope scope, {
+    ThumbnailValidators? validators,
+    Uint8List? cachedBytes,
+    bool force = false,
+  }) async {
+    final validation = (
+      validators: validators,
+      bytes: cachedBytes,
+      force: force,
+    );
+    // A display already reading from disk can win the first subscription.
+    // That cache hit is not a validation. A network response is reusable.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      scope.check();
+      ImageDownloadProgress? result;
+      final bytes = await readImageStream(
+        _openThumbnail(
+          url,
+          sourceKey,
+          cid,
+          refresh: true,
+          validation: validation,
+        ),
+        cancelSignal: scope.whenCancelled,
+        checkStop: scope.check,
+        onProgress: (event) => result = event,
+      );
+      final response = result;
+      if (bytes == null || response == null) {
+        throw StateError('No cover received');
+      }
+      if (response.validators case final validators?) {
+        if (!response.validated) await _validateImage(bytes);
+        scope.check();
+        return ThumbnailRefreshResult(
+          bytes: bytes,
+          validators: validators,
+          notModified: response.notModified,
+          validated: true,
+        );
+      }
+    }
+    throw StateError('No network validation response');
+  }
+
+  static Future<void> _validateImage(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1);
+    try {
+      (await codec.getNextFrame()).image.dispose();
+    } finally {
+      codec.dispose();
+    }
   }
 
   /// Downloads and validates the exact cover before replacing its cached bytes.
@@ -251,9 +350,10 @@ abstract class ImageDownloader {
     String? sourceKey,
     String? cid, {
     required bool refresh,
+    _Validation? validation,
   }) {
     final key = _thumbnailKey(url, sourceKey, cid);
-    final requestKey = refresh ? 'refresh:$key' : key;
+    final requestKey = refresh && validation == null ? 'refresh:$key' : key;
     return _requests.open(
       (scope) => _thumbnails.stream(
         requestKey,
@@ -264,9 +364,11 @@ abstract class ImageDownloader {
           scope,
           _ThumbnailRecoveryBudget(),
           refresh: refresh,
+          validation: validation,
         ),
         scope,
         useFailureCooldown: !refresh,
+        bypassFailure: validation?.force ?? false,
       ),
       key: requestKey,
     );
@@ -275,8 +377,16 @@ abstract class ImageDownloader {
   static final _thumbnails = ThumbnailRequestQueue();
   static int _pendingThumbnailWrites = 0;
 
-  static Future<void> _cacheThumbnail(String key, Uint8List data) async {
-    final write = CacheManager().writeCacheIfMissing(key, data);
+  static Future<void> _cacheThumbnail(
+    String key,
+    Uint8List data,
+    ThumbnailValidators? validators,
+  ) async {
+    final write = CacheManager().writeCacheIfMissing(
+      key,
+      data,
+      validators: validators,
+    );
     // Keep a bounded write backlog. Accepted writes are already owned by the
     // cache queue and will finish before its disposal or a later refresh.
     if (_pendingThumbnailWrites >= _thumbnails.maxConcurrent) return write;
@@ -299,11 +409,19 @@ abstract class ImageDownloader {
     RequestScope scope,
     _ThumbnailRecoveryBudget budget, {
     required bool refresh,
+    _Validation? validation,
+    bool resolveAlias = true,
   }) async* {
     scope.check();
-    final cacheKey = "$url@$sourceKey${cid != null ? '@$cid' : ''}";
+    final cacheKey = thumbnailCacheKey(url, sourceKey, cid);
     if (!refresh) {
-      final data = await CacheManager().readCache(cacheKey);
+      final data =
+          await CacheManager().readCache(cacheKey) ??
+          (resolveAlias
+              ? null
+              : await CacheManager().readCache(
+                  thumbnailCacheKey(url, sourceKey, null),
+                ));
       scope.check();
       if (data != null && data.isNotEmpty) {
         yield ImageDownloadProgress(
@@ -324,11 +442,15 @@ abstract class ImageDownloader {
       );
     }
     final owner = ImageLoadingConfigOwner(configs);
+    final requestKey = _thumbnailKey(url, sourceKey, cid);
+    if (validation?.bytes case final bytes?) _validating[requestKey] = bytes;
     Object? failure;
     StackTrace? failureStack;
     try {
       while (true) {
         Uint8List? downloaded;
+        ThumbnailValidators? responseValidators;
+        var notModified = false;
         try {
           scope.check();
           configs['headers'] ??= {};
@@ -339,7 +461,8 @@ abstract class ImageDownloader {
 
           if (((configs['url'] as String?) ?? url).startsWith('cover.') &&
               sourceKey != null &&
-              cid != null) {
+              cid != null &&
+              resolveAlias) {
             final coverUrl = await _thumbnailCoverResolver?.call(
               sourceKey,
               cid,
@@ -349,10 +472,12 @@ abstract class ImageDownloader {
               await for (final event in _loadThumbnail(
                 coverUrl,
                 sourceKey,
-                null,
+                cid,
                 scope,
                 budget,
                 refresh: refresh,
+                validation: validation,
+                resolveAlias: false,
               )) {
                 if (refresh && event.imageBytes != null) {
                   _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
@@ -363,12 +488,52 @@ abstract class ImageDownloader {
             }
           }
 
+          var requestUrl = (configs['url'] as String?) ?? url;
+          if (requestUrl.startsWith('//')) requestUrl = 'https:$requestUrl';
+          final method = ((configs['method'] as String?) ?? 'GET')
+              .toUpperCase();
+          final headers = Map<String, dynamic>.from(configs['headers']);
+          final eligible = method == 'GET' && configs['data'] == null;
+          final fingerprint = eligible && (cid != null || validation != null)
+              ? sha256
+                    .convert(
+                      utf8.encode(
+                        jsonEncode([
+                          requestUrl,
+                          method,
+                          for (final key in headers.keys.toList()..sort())
+                            [key.toLowerCase(), headers[key].toString()],
+                        ]),
+                      ),
+                    )
+                    .toString()
+              : '';
+          final prior = validation?.validators;
+          final conditional =
+              eligible &&
+              validation != null &&
+              !validation.force &&
+              validation.bytes?.isNotEmpty == true &&
+              prior != null &&
+              prior.requestKey == fingerprint &&
+              (prior.etag != null || prior.lastModified != null);
+          if (conditional) {
+            if (prior.etag != null) headers['If-None-Match'] = prior.etag;
+            if (prior.lastModified != null) {
+              headers['If-Modified-Since'] = prior.lastModified;
+            }
+          }
+          if (refresh) headers['cache-time'] = 'no';
           final http = ImageHttpClient(
             AppDio.forImages(
               BaseOptions(
-                headers: Map<String, dynamic>.from(configs['headers']),
-                method: configs['method'] ?? 'GET',
+                headers: headers,
+                method: method,
                 responseType: ResponseType.stream,
+                validateStatus: (status) =>
+                    status != null &&
+                    (status >= 200 && status < 300 ||
+                        conditional && status == 304),
               ),
             ),
           );
@@ -376,10 +541,6 @@ abstract class ImageDownloader {
           await for (final event in http.run<ImageDownloadProgress>((
             dio,
           ) async* {
-            String requestUrl = configs['url'] ?? url;
-            if (requestUrl.startsWith('//')) {
-              requestUrl = 'https:$requestUrl';
-            }
             var req = await dio.request<ResponseBody>(
               requestUrl,
               data: configs['data'],
@@ -389,6 +550,22 @@ abstract class ImageDownloader {
             var stream =
                 req.data?.stream ??
                 (throw OperationFailure.message("Error: Empty response body."));
+            notModified = req.statusCode == 304;
+            responseValidators = ThumbnailValidators(
+              requestKey: fingerprint,
+              etag:
+                  req.headers['etag']?.firstOrNull ??
+                  (notModified ? prior?.etag : null),
+              lastModified:
+                  req.headers['last-modified']?.firstOrNull ??
+                  (notModified ? prior?.lastModified : null),
+            );
+            if (notModified) {
+              await stream.drain<void>();
+              scope.check();
+              downloaded = validation!.bytes!;
+              return;
+            }
             int? expectedBytes = req.data!.contentLength;
             if (expectedBytes == -1) {
               expectedBytes = null;
@@ -422,15 +599,7 @@ abstract class ImageDownloader {
               throw OperationFailure.message('Error: Empty response body.');
             }
             if (refresh) {
-              final codec = await ui.instantiateImageCodec(
-                bytes,
-                targetWidth: 1,
-              );
-              try {
-                (await codec.getNextFrame()).image.dispose();
-              } finally {
-                codec.dispose();
-              }
+              await _validateImage(bytes);
               scope.check();
             }
             downloaded = bytes;
@@ -453,16 +622,25 @@ abstract class ImageDownloader {
         scope.check();
         final data = downloaded!;
         if (refresh) {
-          await CacheManager().writeCache(cacheKey, data);
+          if (validation == null) {
+            await CacheManager().writeCache(cacheKey, data);
+          }
           _thumbnails.clearFailure(_thumbnailKey(url, sourceKey, cid));
         } else {
-          await _cacheThumbnail(cacheKey, data);
+          await _cacheThumbnail(
+            cacheKey,
+            data,
+            cid == null ? null : responseValidators,
+          );
         }
         scope.check();
         yield ImageDownloadProgress(
           currentBytes: data.length,
           totalBytes: data.length,
           imageBytes: data,
+          validators: responseValidators,
+          notModified: notModified,
+          validated: refresh,
         );
         return;
       }
@@ -472,6 +650,10 @@ abstract class ImageDownloader {
       failureStack = result.stack;
       Error.throwWithStackTrace(result.error, result.stack);
     } finally {
+      if (validation?.bytes != null &&
+          identical(_validating[requestKey], validation?.bytes)) {
+        _validating.remove(requestKey);
+      }
       owner.dispose(cause: failure, stackTrace: failureStack);
     }
   }
@@ -726,18 +908,4 @@ abstract class ImageDownloader {
       rethrow;
     }
   }
-}
-
-class ImageDownloadProgress {
-  final int currentBytes;
-
-  final int? totalBytes;
-
-  final Uint8List? imageBytes;
-
-  const ImageDownloadProgress({
-    required this.currentBytes,
-    required this.totalBytes,
-    this.imageBytes,
-  });
 }

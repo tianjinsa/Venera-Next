@@ -254,6 +254,7 @@ class HistoryRepository {
     String? title,
     String? subtitle,
     String? cover,
+    String? expectedCover,
   }) {
     final fields = <String, String>{
       'title': ?title,
@@ -263,8 +264,8 @@ class HistoryRepository {
     if (fields.isEmpty) return false;
     db.execute(
       'UPDATE $_table SET ${fields.keys.map((field) => '$field = ?').join(', ')} '
-      'WHERE id = ? AND type = ?;',
-      [...fields.values, id, type],
+      'WHERE id = ? AND type = ?${expectedCover == null ? '' : ' AND cover = ?'};',
+      [...fields.values, id, type, ?expectedCover],
     );
     return db.updatedRows > 0;
   }

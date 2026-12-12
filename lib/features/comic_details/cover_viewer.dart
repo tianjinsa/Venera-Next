@@ -1,3 +1,6 @@
+import 'package:venera_next/components/comic_cover.dart';
+import 'package:venera_next/foundation/comic_cover.dart';
+import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/components/file_save_task.dart';
 
 import 'dart:async';
@@ -20,9 +23,11 @@ class ComicCoverViewer extends StatefulWidget {
     required this.imageProvider,
     required this.title,
     required this.heroTag,
+    this.identity,
   });
 
   final ImageProvider imageProvider;
+  final ComicCoverIdentity? identity;
   final String title;
   final String heroTag;
 
@@ -57,31 +62,37 @@ class _ComicCoverViewerState extends State<ComicCoverViewer> {
           body: Stack(
             children: [
               Positioned.fill(
-                child: PhotoView(
-                  imageProvider: widget.imageProvider,
-                  minScale: PhotoViewComputedScale.contained * 1.0,
-                  maxScale: PhotoViewComputedScale.covered * 3.0,
-                  backgroundDecoration: BoxDecoration(
-                    color: context.colorScheme.surface,
-                  ),
-                  loadingBuilder: (context, event) => Center(
-                    child: SizedBox(
-                      width: 24.0,
-                      height: 24.0,
-                      child: CircularProgressIndicator(
-                        value: event == null || event.expectedTotalBytes == null
-                            ? null
-                            : event.cumulativeBytesLoaded /
-                                  event.expectedTotalBytes!,
+                child: _withCover(
+                  (provider) => PhotoView(
+                    imageProvider: provider,
+                    gaplessPlayback: true,
+                    minScale: PhotoViewComputedScale.contained * 1.0,
+                    maxScale: PhotoViewComputedScale.covered * 3.0,
+                    backgroundDecoration: BoxDecoration(
+                      color: context.colorScheme.surface,
+                    ),
+                    loadingBuilder: (context, event) => Center(
+                      child: SizedBox(
+                        width: 24.0,
+                        height: 24.0,
+                        child: CircularProgressIndicator(
+                          value:
+                              event == null || event.expectedTotalBytes == null
+                              ? null
+                              : event.cumulativeBytesLoaded /
+                                    event.expectedTotalBytes!,
+                        ),
                       ),
                     ),
+                    onTapUp: (context, details, controllerValue) {
+                      setState(() {
+                        isAppBarShow = !isAppBarShow;
+                      });
+                    },
+                    heroAttributes: PhotoViewHeroAttributes(
+                      tag: widget.heroTag,
+                    ),
                   ),
-                  onTapUp: (context, details, controllerValue) {
-                    setState(() {
-                      isAppBarShow = !isAppBarShow;
-                    });
-                  },
-                  heroAttributes: PhotoViewHeroAttributes(tag: widget.heroTag),
                 ),
               ),
               AnimatedPositioned(
@@ -171,8 +182,26 @@ class _ComicCoverViewerState extends State<ComicCoverViewer> {
     );
   }
 
+  Widget _withCover(Widget Function(ImageProvider) build) {
+    final id = widget.identity;
+    final image = widget.imageProvider;
+    if (id == null || image is! CachedImageProvider) return build(image);
+    return ComicCoverImage(
+      sourceKey: id.sourceKey,
+      id: id.id,
+      url: image.url,
+      image: image,
+      builder: (provider, _) => build(provider),
+    );
+  }
+
   void _saveCover() {
-    final provider = widget.imageProvider;
+    final id = widget.identity;
+    final manager = ComicCoverManager.instance;
+    final provider = id == null
+        ? widget.imageProvider
+        : validatedComicCoverProvider(manager, id, manager?.snapshotFor(id)) ??
+              widget.imageProvider;
     final name = 'cover_${widget.title}';
     unawaited(
       _saves.save(

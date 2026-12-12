@@ -27,10 +27,13 @@ class ThumbnailRequestQueue {
     Stream<T> Function() source,
     RequestScope scope, {
     bool useFailureCooldown = true,
+    bool bypassFailure = false,
   }) async* {
     scope.check();
     final failure = _failures[key];
-    if (failure != null && _now().difference(failure.$1) < failureCooldown) {
+    if (!bypassFailure &&
+        failure != null &&
+        _now().difference(failure.$1) < failureCooldown) {
       Error.throwWithStackTrace(failure.$2, failure.$3);
     }
     _failures.remove(key);

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'cache_scan.dart';
+import 'cover_cache_record.dart';
 import 'log.dart';
 
 import 'package:crypto/crypto.dart';
@@ -33,6 +34,7 @@ class CacheManager {
   int _currentSize = 0;
   int get currentSize => _currentSize;
   int _directoryIndex = 0;
+  int _writesSincePrune = 0;
   int _limitSize = 2 * 1024 * 1024 * 1024;
 
   Future<T> _enqueue<T>(Future<T> Function() operation) {
@@ -81,6 +83,21 @@ class CacheManager {
         type TEXT
       )
       ''');
+      database.execute('''
+        CREATE TABLE IF NOT EXISTS cover_validation (
+          identity TEXT PRIMARY KEY NOT NULL,
+          url TEXT NOT NULL,
+          thumbnail_key TEXT NOT NULL UNIQUE,
+          cache_key TEXT NOT NULL,
+          checked_at INTEGER NOT NULL,
+          request_key TEXT NOT NULL,
+          etag TEXT,
+          last_modified TEXT
+        );
+      ''');
+      database.execute(
+        'CREATE INDEX IF NOT EXISTS cover_checked ON cover_validation(checked_at)',
+      );
       _db = database;
     } catch (_) {
       database.dispose();
@@ -132,9 +149,15 @@ class CacheManager {
   }
 
   /// A thumbnail that started on a miss must not replace a newer cache entry.
-  Future<void> writeCacheIfMissing(String key, Uint8List data) {
+  Future<void> writeCacheIfMissing(
+    String key,
+    Uint8List data, {
+    ThumbnailValidators? validators,
+  }) {
     return _enqueue(() async {
-      if (await _findCache(key) == null) await _writeCache(key, data);
+      if (await _findCache(key) == null) {
+        await _writeCache(key, data, 7 * 24 * 60 * 60 * 1000, validators);
+      }
     });
   }
 
@@ -142,6 +165,7 @@ class CacheManager {
     String key,
     List<int> data, [
     int duration = 7 * 24 * 60 * 60 * 1000,
+    ThumbnailValidators? validators,
   ]) async {
     _directoryIndex = (_directoryIndex + 1) % 100;
     final existing = _db.select('SELECT dir, name FROM cache WHERE key = ?', [
@@ -160,9 +184,15 @@ class CacheManager {
       var expires = DateTime.now().millisecondsSinceEpoch + duration;
       _db.execute(
         '''
-      INSERT OR REPLACE INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)
+      INSERT OR REPLACE INTO cache (key, dir, name, expires, type) VALUES (?, ?, ?, ?, ?)
     ''',
-        [key, dir.toString(), name, expires],
+        [
+          key,
+          dir.toString(),
+          name,
+          expires,
+          validators?.encode(DateTime.now()),
+        ],
       );
     } catch (_) {
       if (await file.exists()) await file.delete();
@@ -208,10 +238,23 @@ class CacheManager {
           final next = reads.entries.take(6).toList();
           await Future.wait(
             next.map((entry) async {
-              final key = entry.key;
+              var key = entry.key;
               var deferredAlias = false;
               try {
-                final row = _cacheRow(key);
+                // On a cold start the provider can beat the visibility check.
+                // Use the last validated version before consulting a legacy URL.
+                final row = _db
+                    .select(
+                      '''
+                  SELECT * FROM cache WHERE key = COALESCE((
+                    SELECT v.cache_key FROM cover_validation v
+                    JOIN cache c ON c.key = v.cache_key
+                    WHERE v.thumbnail_key = ?
+                  ), ?)
+                ''',
+                      [key, key],
+                    )
+                    .firstOrNull;
                 if (row == null) {
                   entry.value.complete(null);
                   return;
@@ -222,12 +265,13 @@ class CacheManager {
                   deferredAlias = true;
                   return;
                 }
+                key = row['key'] as String;
                 final file = await _usableCacheFile(key, row);
                 entry.value.complete(await file?.readAsBytes());
               } catch (error, stack) {
                 entry.value.completeError(error, stack);
               } finally {
-                if (!deferredAlias) reads.remove(key);
+                if (!deferredAlias) reads.remove(entry.key);
               }
             }),
           );
@@ -370,6 +414,86 @@ class CacheManager {
   /// Delete cache by key.
   Future<void> delete(String key) => _enqueue(() => _delete(key));
 
+  /// Ordinary network misses already paid for the response. Its validators
+  /// and fetch time belong to those exact bytes, independent of LRU renewal.
+  Future<CoverCacheRecord?> readThumbnailRecord(String url, String key) =>
+      _enqueue(() async {
+        final row = _cacheRow(key);
+        if (row == null) return null;
+        final value = row['type'];
+        if (value is! String || !value.startsWith('thumbnail:')) return null;
+        try {
+          final record = ThumbnailValidators.decode(value);
+          if (await _usableCacheFile(key, row) == null) return null;
+          return CoverCacheRecord(
+            url: url,
+            cacheKey: key,
+            thumbnailKey: key,
+            checkedAt: record.time,
+            validators: record.validators,
+          );
+        } on FormatException {
+          return null;
+        }
+      });
+
+  Future<CoverCacheRecord?> readCoverRecord(String identity) =>
+      _enqueue(() async {
+        final row = _db.select(
+          'SELECT * FROM cover_validation WHERE identity = ?;',
+          [identity],
+        ).firstOrNull;
+        if (row == null) return null;
+        return CoverCacheRecord(
+          url: row['url'] as String,
+          cacheKey: row['cache_key'] as String,
+          thumbnailKey: row['thumbnail_key'] as String,
+          checkedAt: DateTime.fromMillisecondsSinceEpoch(
+            row['checked_at'] as int,
+            isUtc: true,
+          ),
+          validators: ThumbnailValidators(
+            requestKey: row['request_key'] as String,
+            etag: row['etag'] as String?,
+            lastModified: row['last_modified'] as String?,
+          ),
+        );
+      });
+
+  Future<void> writeCoverRecord(
+    String identity,
+    CoverCacheRecord record, {
+    void Function()? checkActive,
+  }) => _enqueue(() async {
+    checkActive?.call();
+    _db.execute(
+      '''
+          INSERT OR REPLACE INTO cover_validation
+            (identity, url, thumbnail_key, cache_key, checked_at, request_key, etag, last_modified)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+        ''',
+      [
+        identity,
+        record.url,
+        record.thumbnailKey,
+        record.cacheKey,
+        record.checkedAt.millisecondsSinceEpoch,
+        record.validators.requestKey,
+        record.validators.etag,
+        record.validators.lastModified,
+      ],
+    );
+    // Amortize pruning so each validation doesn't walk 4096 index entries.
+    if (++_writesSincePrune < 64) return;
+    _writesSincePrune = 0;
+    _db.execute('''
+          DELETE FROM cover_validation WHERE identity IN (
+            SELECT identity FROM cover_validation
+            ORDER BY checked_at DESC LIMIT -1 OFFSET 4096
+          );
+        ''');
+  });
+
   Future<void> _delete(String key) async {
     var res = _db.select(
       '''
@@ -409,6 +533,7 @@ class CacheManager {
     _db.execute('''
       DELETE FROM cache
     ''');
+    _db.execute('DELETE FROM cover_validation;');
     _currentSize = 0;
   }
 }

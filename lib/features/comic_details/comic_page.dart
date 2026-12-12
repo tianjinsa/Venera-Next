@@ -1,3 +1,5 @@
+import 'package:venera_next/components/comic_cover.dart';
+import 'package:venera_next/foundation/comic_cover.dart';
 import 'package:venera_next/features/history/history_scope.dart';
 import 'package:venera_next/features/favorites/favorites_scope.dart';
 import 'package:venera_next/components/file_save_task.dart';
@@ -394,11 +396,21 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                 clipBehavior: Clip.antiAlias,
                 child: _cover == null
                     ? const SizedBox()
-                    : AnimatedImage(
+                    : ComicCoverImage(
                         key: ValueKey(_coverRevision),
+                        sourceKey: widget.sourceKey,
+                        id: widget.id,
+                        url: _cover!,
                         image: _coverProvider!,
-                        width: double.infinity,
-                        height: double.infinity,
+                        waitForFrame: true,
+                        builder: (image, ready) => AnimatedImage(
+                          image: image,
+                          gaplessPlayback: true,
+                          onFirstFrame: ready,
+                          onError: (_, _) => ready(),
+                          width: double.infinity,
+                          height: double.infinity,
+                        ),
                       ),
               ),
             ),
@@ -875,13 +887,14 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   }
 
   void _viewCover(BuildContext context) {
-    final provider = _coverProvider;
+    final provider = _displayedCover;
     if (provider == null) {
       return;
     }
     context.to(
       () => ComicCoverViewer(
         imageProvider: provider,
+        identity: _identity,
         title: comic.title,
         heroTag: "cover${widget.heroID}",
       ),
@@ -889,7 +902,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   }
 
   void _saveCover(BuildContext context) {
-    final provider = _coverProvider;
+    final provider = _displayedCover;
     if (provider == null) return;
     unawaited(
       _saves.save(
@@ -897,6 +910,19 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
         name: 'cover',
       ),
     );
+  }
+
+  ComicCoverIdentity get _identity =>
+      ComicCoverIdentity(widget.sourceKey, widget.id);
+
+  CachedImageProvider? get _displayedCover {
+    final manager = ComicCoverManager.instance;
+    return validatedComicCoverProvider(
+          manager,
+          _identity,
+          manager?.snapshotFor(_identity),
+        ) ??
+        _coverProvider;
   }
 
   CachedImageProvider? get _coverProvider => switch (_cover) {
@@ -910,7 +936,11 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
 
   VoidCallback? get _coverRefreshAction {
     final provider = _coverProvider;
-    if (provider == null || provider.url.startsWith('file://')) return null;
+    if (widget.sourceKey == 'local' ||
+        provider == null ||
+        provider.url.startsWith('file://')) {
+      return null;
+    }
     return () => unawaited(_refreshCover(provider));
   }
 
@@ -920,6 +950,14 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     final actionContext = context;
     bool isCurrent() => identical(_coverRefresh, scope);
     try {
+      final manager = ComicCoverManager.instance;
+      if (manager != null) {
+        await manager.refresh(_identity, provider.url, parent: scope);
+        if (actionContext.mounted && isCurrent()) {
+          actionContext.showMessage(message: 'Refresh Success'.tl);
+        }
+        return;
+      }
       final bytes = await readImageStream(
         ImageDownloader.refreshThumbnail(
           provider.url,
@@ -951,6 +989,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   String? get _cover {
     final cover = widget.cover?.trim().isNotEmpty == true
         ? widget.cover
+        : history?.cover.contains('/') == true
+        ? history?.cover
         : comic.cover;
     if (cover == null || cover.trim().isEmpty) {
       return null;

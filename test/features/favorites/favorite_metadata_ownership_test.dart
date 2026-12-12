@@ -139,6 +139,7 @@ class _Manager extends Fake implements LocalFavoritesManager {
     FavoriteItem item, {
     required int generation,
     void Function()? checkActive,
+    bool updateCover = true,
   }) => AppDataOperations.instance.access(() async {
     if (generation != connectionGeneration) throw const SelectionCancelled();
     checkActive?.call();

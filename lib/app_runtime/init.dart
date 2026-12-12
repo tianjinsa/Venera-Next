@@ -48,6 +48,20 @@ Future<void> init(CoreBootstrap core) async {
     authorRuleEditor: showAuthorRuleEditor,
     tileStateResolver: _resolveComicTileState,
     tileImageProviderResolver: _resolveComicTileImageProvider,
+    coverRefreshResolver: (comic) {
+      if (comic is LocalComic ||
+          comic.sourceKey == 'local' ||
+          comic.sourceKey.startsWith('Unknown:') ||
+          (comic is History &&
+              !comic.cover.contains('/') &&
+              LocalManager().isInitialized &&
+              LocalManager().find(comic.id, comic.type) != null)) {
+        return ComicCoverPolicy.disabled;
+      }
+      return comic is History || comic is FavoriteItem
+          ? ComicCoverPolicy.stored
+          : ComicCoverPolicy.image;
+    },
     addStateListener: (listener) {
       HistoryManager().addListener(listener);
       LocalFavoritesManager().addListener(listener);

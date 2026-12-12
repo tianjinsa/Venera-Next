@@ -1,3 +1,4 @@
+import 'package:venera_next/components/comic_cover.dart';
 import 'dart:math' as math;
 
 import 'package:venera_next/foundation/application_preferences.dart';
@@ -46,6 +47,10 @@ typedef AddComicFavoriteHandler =
       VoidCallback? onAdded,
     });
 typedef ComicTileStateResolver = ComicTileState Function(Comic comic);
+
+enum ComicCoverPolicy { disabled, image, stored }
+
+typedef ComicCoverRefreshResolver = ComicCoverPolicy Function(Comic comic);
 typedef ComicTileImageProviderResolver = ImageProvider? Function(Comic comic);
 typedef ComicWidgetListenerRegistrar = void Function(VoidCallback listener);
 typedef ComicFavoriteDisplayStateResolver =
@@ -93,6 +98,7 @@ ComicPageBuilder? _comicPageBuilder;
 AddComicFavoriteHandler? _addComicFavoriteHandler;
 ComicTileStateResolver? _comicTileStateResolver;
 ComicTileImageProviderResolver? _comicTileImageProviderResolver;
+ComicCoverRefreshResolver? _comicCoverRefreshResolver;
 ComicWidgetListenerRegistrar? _addComicWidgetStateListener;
 ComicWidgetListenerRegistrar? _removeComicWidgetStateListener;
 ComicFavoriteDisplayStateResolver? _comicFavoriteDisplayStateResolver;
@@ -104,6 +110,7 @@ void configureComicWidgets({
   AddComicFavoriteHandler? addFavorite,
   ComicTileStateResolver? tileStateResolver,
   ComicTileImageProviderResolver? tileImageProviderResolver,
+  ComicCoverRefreshResolver? coverRefreshResolver,
   ComicWidgetListenerRegistrar? addStateListener,
   ComicWidgetListenerRegistrar? removeStateListener,
   ComicFavoriteDisplayStateResolver? favoriteDisplayStateResolver,
@@ -114,6 +121,7 @@ void configureComicWidgets({
   _addComicFavoriteHandler = addFavorite;
   _comicTileStateResolver = tileStateResolver;
   _comicTileImageProviderResolver = tileImageProviderResolver;
+  _comicCoverRefreshResolver = coverRefreshResolver;
   _addComicWidgetStateListener = addStateListener;
   _removeComicWidgetStateListener = removeStateListener;
   _comicFavoriteDisplayStateResolver = favoriteDisplayStateResolver;
@@ -465,19 +473,31 @@ class ComicTile extends StatelessWidget {
                   appdata.settings,
                 ).read(DiscoveryPreferences.comicDisplayMode) ==
                 'detailed');
-    return AnimatedImage(
-      image: ResizeImage(
-        image,
-        width: detailed ? 320 : 384,
-        height: detailed ? 384 : 512,
-        policy: ResizeImagePolicy.fit,
+    final policy = _comicCoverRefreshResolver?.call(comic);
+    return ComicCoverImage(
+      sourceKey: comic.sourceKey,
+      id: comic.id,
+      url: comic.cover,
+      image: image,
+      enabled: policy != ComicCoverPolicy.disabled,
+      stored: policy == ComicCoverPolicy.stored,
+      waitForFrame: true,
+      builder: (provider, ready) => AnimatedImage(
+        onFirstFrame: ready,
+        onError: (_, _) => ready(),
+        image: ResizeImage(
+          provider,
+          width: detailed ? 320 : 384,
+          height: detailed ? 384 : 512,
+          policy: ResizeImagePolicy.fit,
+        ),
+        // Show list covers as soon as the resized frame is available.
+        transitionDuration: Duration.zero,
+        gaplessPlayback: true,
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
       ),
-      // Show list covers as soon as the resized frame is available.
-      transitionDuration: Duration.zero,
-      gaplessPlayback: true,
-      fit: BoxFit.cover,
-      width: double.infinity,
-      height: double.infinity,
     );
   }
 
@@ -1272,15 +1292,27 @@ class SimpleComicTile extends StatelessWidget {
   Widget build(BuildContext context) {
     var image = _findImageProvider(comic);
 
+    final policy = _comicCoverRefreshResolver?.call(comic);
     Widget child = image == null
         ? const SizedBox()
-        : AnimatedImage(
+        : ComicCoverImage(
+            sourceKey: comic.sourceKey,
+            id: comic.id,
+            url: comic.cover,
             image: image,
-            width: double.infinity,
-            height: double.infinity,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.medium,
-            gaplessPlayback: gaplessPlayback,
+            enabled: policy != ComicCoverPolicy.disabled,
+            stored: policy == ComicCoverPolicy.stored,
+            waitForFrame: true,
+            builder: (provider, ready) => AnimatedImage(
+              onFirstFrame: ready,
+              onError: (_, _) => ready(),
+              image: provider,
+              width: double.infinity,
+              height: double.infinity,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: gaplessPlayback || provider != image,
+            ),
           );
 
     child = Container(

@@ -561,17 +561,23 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
 
   /// Capture this before starting a metadata request. Late responses cannot
   /// target a reopened database or follow mutation of the caller's identity.
-  HistoryMetadataUpdater metadataUpdaterFor(History item) {
+  HistoryMetadataUpdater metadataUpdaterFor(
+    History item, {
+    String? expectedCover,
+    void Function()? checkActive,
+  }) {
     final id = item.id;
     final type = item.type.value;
     final generation = _generation;
     final path = isInitialized ? _dbPath : null;
     return ({String? title, String? subtitle, String? cover}) {
+      checkActive?.call();
       if (path == null || !isInitialized || generation != _generation) {
         return Future.value(false);
       }
       return _enqueueAsyncWrite(
         () => () async {
+          checkActive?.call();
           if (!isInitialized || generation != _generation) return false;
           final changed = await _updateMetadataAsync(
             path,
@@ -580,6 +586,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
             title: title,
             subtitle: subtitle,
             cover: cover,
+            expectedCover: expectedCover,
           );
           if (changed && isInitialized && generation == _generation) {
             _cachePersistedHistory(id, type);
@@ -598,6 +605,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
     String? title,
     String? subtitle,
     String? cover,
+    String? expectedCover,
   }) => Isolate.run(() {
     final db = openSqliteDatabase(path, writeAheadLog: true);
     try {
@@ -607,6 +615,7 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
         title: title,
         subtitle: subtitle,
         cover: cover,
+        expectedCover: expectedCover,
       );
     } finally {
       db.dispose();
@@ -872,7 +881,6 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
         return await updateMetadata(
           title: comicDetails.title,
           subtitle: comicDetails.subTitle ?? '',
-          cover: comicDetails.cover,
         );
       } catch (e, s) {
         Log.error("History", "Exception while refreshing history info: $e\n$s");

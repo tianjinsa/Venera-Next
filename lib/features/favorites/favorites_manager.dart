@@ -296,6 +296,50 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
 
   int get connectionGeneration => _connectionGeneration;
 
+  /// Captured references survive a folder rename, but never adopt a recreated
+  /// folder, a new favorite or a database restored while the request was open.
+  Future<void> Function(String, void Function()) captureCoverUpdate(
+    String id,
+    ComicType type, {
+    Set<String>? previousUrls,
+  }) {
+    final generation = _connectionGeneration;
+    final references = _repository.coverReferences(id, type.value);
+    previousUrls?.addAll(references.map((reference) => reference.cover));
+    return (cover, checkActive) => _mutate(() {
+      _checkSourceGeneration(generation);
+      checkActive();
+      if (references.isEmpty || references.every((r) => r.cover == cover)) {
+        return;
+      }
+      final changed = <String>[];
+      _commitFavoriteTransaction(
+        () => runSqliteTransaction(_db, () {
+          final currentTree = _repository.folderTree();
+          for (final reference in references) {
+            final folder = currentTree.identified(reference.folderId);
+            if (folder == null) continue;
+            if (_repository.updateCoverIfCurrent(
+              folder.name,
+              id,
+              type.value,
+              reference.cover,
+              reference.time,
+              cover,
+            )) {
+              changed.add(folder.name);
+            }
+          }
+        }),
+      );
+      if (changed.isEmpty) return;
+      final row = changed.length == 1
+          ? _repository.findComic(changed.single, id, type.value)
+          : null;
+      _publishChange(row == null ? null : (folder: changed.single, item: row));
+    });
+  }
+
   void _checkSourceGeneration(int generation) {
     if (generation != _connectionGeneration) {
       throw StateError(
@@ -309,12 +353,13 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
     FavoriteItem comic, {
     required int generation,
     void Function()? checkActive,
+    bool updateCover = true,
   }) {
     final captured = comic.detached();
     return _mutate(() {
       _checkSourceGeneration(generation);
       checkActive?.call();
-      _updateInfo(folder, captured);
+      _updateInfo(folder, captured, updateCover);
     });
   }
 
@@ -1665,11 +1710,11 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
   bool hasNewUpdate(String id, ComicType type) =>
       _updates.contains(id, type.value);
 
-  void _updateInfo(String folder, FavoriteItem comic) {
+  void _updateInfo(String folder, FavoriteItem comic, bool updateCover) {
     final row = _commitFavoriteTransaction(
       () => runSqliteTransaction(_db, () {
         final repository = _repository;
-        repository.updateInfo(folder, comic);
+        repository.updateInfo(folder, comic, updateCover: updateCover);
         return repository.findComic(folder, comic.id, comic.type.value);
       }),
     );

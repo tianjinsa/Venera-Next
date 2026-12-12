@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'images.dart';
+import 'image_download_progress.dart';
 
 /// A stream failure together with the errors from releasing its subscription.
 /// These failures must not trigger a fallback request or a network retry.

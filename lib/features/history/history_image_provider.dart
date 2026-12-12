@@ -1,4 +1,7 @@
 import 'package:venera_next/network/request_scope.dart';
+import 'package:venera_next/features/comic_source/comic_metadata.dart';
+import 'package:venera_next/foundation/comic_cover.dart';
+import 'package:venera_next/foundation/log.dart';
 import 'dart:collection';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 import 'package:venera_next/foundation/operation_failure.dart';
@@ -52,6 +55,7 @@ class HistoryImageProvider extends BaseImageProvider<HistoryImageProvider> {
     final id = history.id;
     final type = history.type;
     final updateMetadata = manager.metadataUpdaterFor(history);
+    final managed = ComicCoverManager.instance != null;
     final future = () async {
       if (_activeRefreshes >= 2) {
         final waiter = Completer<void>();
@@ -86,7 +90,8 @@ class HistoryImageProvider extends BaseImageProvider<HistoryImageProvider> {
           throw const RequestCancelled();
         }
         await updateMetadata(
-          cover: cover,
+          // The source parser hands managed covers to the visible lease.
+          cover: managed ? null : cover,
           title: result.data.title,
           subtitle: result.data.subTitle,
         );
@@ -170,9 +175,30 @@ class HistoryImageProvider extends BaseImageProvider<HistoryImageProvider> {
       if (url == null || url.trim().isEmpty || !tried.add(url)) return null;
       checkStop();
       try {
+        final managed = save && ComicCoverManager.instance != null;
+        Future<void> Function(String)? publish;
+        if (managed) {
+          try {
+            publish = captureComicMetadataPublication(history.sourceKey, id);
+          } catch (error, stack) {
+            Log.error('History cover', error, stack);
+          }
+        }
         final bytes = await _readCover(url, chunkEvents, checkStop);
-        if (save) {
-          await HistoryManager().metadataUpdaterFor(history)(cover: url);
+        if (managed) {
+          try {
+            await publish?.call(url);
+          } on RequestCancelled {
+            // A newer source read owns publication, not the display bytes.
+          } catch (error, stack) {
+            Log.error('History cover', error, stack);
+          }
+          checkStop();
+        } else if (save) {
+          await HistoryManager().metadataUpdaterFor(
+            history,
+            expectedCover: original,
+          )(cover: url);
           checkStop();
           if (history.id == id && history.type == type) history.cover = url;
         }

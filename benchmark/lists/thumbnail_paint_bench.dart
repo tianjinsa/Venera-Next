@@ -14,6 +14,7 @@ import 'package:venera_next/features/comic_widgets/comic_tile.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
+import 'package:venera_next/foundation/cover_cache_record.dart';
 import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/network/images.dart';
 
@@ -47,10 +48,14 @@ class _Cache extends CacheManager {
   }
 
   @override
-  Future<void> writeCacheIfMissing(String key, Uint8List data) {
+  Future<void> writeCacheIfMissing(
+    String key,
+    Uint8List data, {
+    ThumbnailValidators? validators,
+  }) {
     final sample = samples[key]!;
     sample.downloaded = sample.now;
-    return super.writeCacheIfMissing(key, data);
+    return super.writeCacheIfMissing(key, data, validators: validators);
   }
 }
 

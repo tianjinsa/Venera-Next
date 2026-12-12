@@ -158,6 +158,7 @@ Future<void> _showFavoriteMetadataDialog({
           await manager.updateInfo(
             folder,
             item,
+            updateCover: false,
             generation: generation,
             checkActive: () {
               operation.checkActive();
