@@ -14,15 +14,9 @@
 
 ## 提交身份
 
-- 所有由本项目 AI 代理创建的提交，作者（author）和提交者（committer）的姓名都必须完整写为：
-  - `Codex Cloud (GPT-6)`（如果使用云端 Codex）。
-  - `Codex (GPT-6)`（如果使用本地 Codex）。
-- 使用代理专用的 noreply 邮箱 `codex@openai.com`，不要沿用仓库维护者的个人提交身份。
-- 如果是云端 Codex，在本仓库设置本地配置：
+当前任务明确指定了 author、committer 或协作者时，按该任务的要求署名。未指定时，代理提交的 author 和 committer 默认使用以下身份。
 
-  ```sh
-  git config --local user.name 'Codex Cloud (GPT-6)'
-  git config --local user.email 'codex@openai.com'
-  ```
+- 云端使用 `Codex Cloud (GPT-6) <codex@openai.com>`。
+- 本地使用 `Codex (GPT-6) <codex@openai.com>`。
 
-- 提交前检查 author 和 committer，避免环境变量覆盖本地配置；不要修改全局 Git 身份。
+优先使用单次命令的 Git 身份参数。需要持久配置时仅设置本仓库，避免影响全局身份。提交前检查有效身份，提交后核对实际署名。
