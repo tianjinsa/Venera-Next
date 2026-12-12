@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:venera_next/foundation/translations.dart';
 
-/// Content for an existing reader viewport. The reader owns the title, back
-/// action and route. A single gallery page may also offer an inline exit when
-/// the menu has disappeared and its image is still in flight.
+/// Chapter preparation has no reader chrome. Keep a standalone exit wired
+/// to the current owner instead of introducing another route or image viewer.
 class ReaderLoadStatus extends StatelessWidget {
   const ReaderLoadStatus({
     super.key,
@@ -21,53 +20,62 @@ class ReaderLoadStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final content = SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, page ? 0 : 56, 16, 40),
-        child: Column(
-          children: [
-            Expanded(
-              child: child == null
-                  ? const SizedBox.expand()
-                  : LayoutBuilder(
-                      builder: (context, constraints) => SingleChildScrollView(
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: constraints.maxHeight,
-                          ),
-                          child: child,
-                        ),
-                      ),
+    final colors = Theme.of(context).colorScheme;
+    final content = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (child != null)
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 48),
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
                     ),
-            ),
-            if (page || child == null)
-              Row(
-                children: [
-                  if (page)
-                    IconButton(
-                      tooltip: 'Back'.tl,
-                      onPressed: onBack,
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                  if (child == null)
-                    Expanded(
-                      child: LinearProgressIndicator(
-                        key: const ValueKey('reader-load-progress'),
-                        value: progress,
-                        minHeight: 3,
-                      ),
-                    ),
-                ],
+                    child: child,
+                  ),
+                ),
               ),
-          ],
+            ),
+          )
+        else
+          Center(
+            child: page
+                ? SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                      key: const ValueKey('reader-image-progress'),
+                      backgroundColor: colors.surfaceContainerHigh,
+                      value: progress,
+                    ),
+                  )
+                : const CircularProgressIndicator(
+                    key: ValueKey('reader-load-progress'),
+                  ),
+          ),
+        SafeArea(
+          child: Align(
+            alignment: page ? Alignment.bottomLeft : Alignment.topLeft,
+            child: IconButton(
+              key: page ? null : const ValueKey('reader-preparation-back'),
+              tooltip: 'Back'.tl,
+              onPressed: onBack,
+              icon: const Icon(Icons.arrow_back),
+            ),
+          ),
         ),
-      ),
+      ],
     );
-    // Preloaded neighbours must not acquire focus from the live viewport.
+    // A preloaded gallery neighbour must never claim keyboard focus.
     if (page) return content;
-    return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
-      child: Focus(autofocus: true, child: content),
+    return Material(
+      color: colors.surface,
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+        child: Focus(autofocus: true, child: content),
+      ),
     );
   }
 }

@@ -82,6 +82,14 @@ class ReaderController {
   ReaderContentState get content => _content;
   ReaderContentLoad? _contentLoad;
 
+  // The shell builds before the next ReaderImages begins its load. Do not
+  // expose the prior chapter's page range during that handoff.
+  int? _readyChapter;
+  bool get chapterReady =>
+      _readyChapter == _chapter &&
+      !_content.isLoading &&
+      _content.error == null;
+
   ReaderContentLoad beginContentLoad() {
     if (_disposed) throw StateError('ReaderController is disposed');
     _cancelContentLoad();
@@ -168,6 +176,7 @@ class ReaderController {
     if (!_accepts(attempt)) return false;
     attempt._finished = true;
     attempt.scope.dispose();
+    _readyChapter = _chapter;
     _content = ReaderContentState(images: _content.images);
     return true;
   }
@@ -203,6 +212,7 @@ class ReaderController {
   void replaceChapterImages(List<String> images) {
     if (_disposed) return;
     _cancelContentLoad();
+    _readyChapter = _chapter;
     _content = ReaderContentState(images: List.unmodifiable(images));
   }
 

@@ -119,6 +119,129 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('window_manager'), null);
   });
 
+  testWidgets(
+    'slow chapter, pending image and consecutive chapters use distinct reader stages',
+    (tester) async {
+      final fixture = await _ReaderFixture.create(tester, imageCount: 1);
+      final native = _NativeFrameGate();
+      final pending = [for (var i = 0; i < 3; i++) Completer<void>()];
+      final requests = <String?>[];
+      final image = '${fixture.directory.path}/comics/book/one/1.png';
+      final source = _ReaderPagesSource((_, chapter) async {
+        requests.add(chapter);
+        await pending[requests.length - 1].future;
+        return Res(['file://$image']);
+      });
+      const type = _OtherComicType();
+      final manager = ComicSourceManager();
+      configureComicSourceRegistry(
+        all: manager.all,
+        find: (key) => key == type.sourceKey ? source : manager.find(key),
+        fromIntKey: (key) =>
+            key == type.value ? source : manager.fromIntKey(key),
+        isEmpty: () => false,
+      );
+      try {
+        appdata.settings['readerMode'] = ReaderMode.galleryLeftToRight.key;
+        appdata.settings['preloadImageCount'] = 0;
+        binding.nativeGate = native;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          mobile: true,
+          withWindow: false,
+          glass: 'off',
+          comicType: type,
+          expectContent: false,
+          chapters: const ComicChapters({
+            'one': 'First',
+            'two': 'Second',
+            'three': 'Third',
+          }),
+        );
+        final reader = fixture.readerKey.currentState!;
+        final shell = reader.scaffoldKey.currentState!;
+        final big = find.byKey(const ValueKey('reader-load-progress'));
+        final small = find.byKey(const ValueKey('reader-image-progress'));
+        final top = find.byType(ReaderTopBar);
+        void preparing() {
+          expect(top, findsNothing);
+          expect(find.byType(ReaderBottomBar), findsNothing);
+          expect(find.byType(LinearProgressIndicator), findsNothing);
+          expect(small, findsNothing);
+          expect(big, findsOneWidget);
+          expect(tester.getSize(big).width, greaterThan(20));
+          expect(
+            tester.getCenter(big),
+            tester.getCenter(find.byType(ReaderScaffold)),
+          );
+          final material = tester.widget<Material>(
+            find.ancestor(of: big, matching: find.byType(Material)).first,
+          );
+          expect(
+            material.color,
+            Theme.of(tester.element(big)).colorScheme.surface,
+          );
+        }
+
+        for (var i = 0; i < pending.length; i++) {
+          if (i > 0) {
+            expect(reader.toChapter(i + 1), isTrue);
+            await tester.pump();
+            preparing();
+          }
+          await _pumpUntil(tester, () => requests.length == i + 1);
+          await tester.pump(const Duration(milliseconds: 400));
+          preparing();
+          expect(reader.toChapter(i + 1), isFalse);
+          pending[i].complete();
+          await _pumpUntil(tester, () => top.evaluate().isNotEmpty);
+          expect(big, findsNothing);
+          expect(reader.scaffoldKey.currentState, same(shell));
+          if (i == 0) {
+            await _pumpUntil(tester, () => native.pendingFrames > 0);
+            await tester.pump(const Duration(milliseconds: 150));
+            expect(tester.getSize(small), const Size.square(20));
+            expect(find.byType(LinearProgressIndicator), findsNothing);
+            native.release();
+            await _pumpUntil(tester, () => small.evaluate().isEmpty);
+            expect(
+              _paintedImages(find.byType(ReaderGalleryView)),
+              findsWidgets,
+            );
+          }
+          if (!shell.isOpen) shell.openOrClose();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+          final headings = tester.widgetList<Text>(
+            find.descendant(of: top, matching: find.byType(Text)),
+          );
+          expect(headings.first.data, ['First', 'Second', 'Third'][i]);
+          expect(
+            headings.first.style!.fontSize,
+            greaterThan(headings.elementAt(1).style!.fontSize!),
+          );
+          expect(tester.getRect(top).top, 0);
+        }
+        expect(requests, ['one', 'two', 'three']);
+        expect(tester.takeException(), isNull);
+      } finally {
+        binding.nativeGate = null;
+        native.release();
+        for (final request in pending) {
+          if (!request.isCompleted) request.complete();
+        }
+        await fixture.dispose(tester);
+        configureComicSourceRegistry(
+          all: manager.all,
+          find: manager.find,
+          fromIntKey: manager.fromIntKey,
+          isEmpty: () => manager.isEmpty,
+        );
+      }
+    },
+  );
+
   testWidgets('pending chapter can exit from the loading surface', (
     tester,
   ) async {
@@ -152,10 +275,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       final back = find.byKey(const ValueKey('reader-preparation-back'));
       expect(back.hitTestable(), findsOneWidget);
-      expect(
-        find.ancestor(of: back, matching: find.byType(ReaderTopBar)),
-        findsOneWidget,
-      );
+      expect(find.byType(ReaderTopBar), findsNothing);
+      expect(find.byType(ReaderBottomBar), findsNothing);
       expect(
         find.descendant(
           of: find.byType(ReaderScaffold),
@@ -163,7 +284,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
       await tester.tap(back);
       await _pumpUntil(tester, () => fixture.readerKey.currentState == null);
       await _pumpUntil(tester, () => fixture.notifications == 1);
@@ -297,11 +419,9 @@ void main() {
           find.byKey(const ValueKey('reader-preparation-back')).hitTestable(),
           findsOneWidget,
         );
-        final bar = tester.widget<ReaderBottomBar>(
-          find.byType(ReaderBottomBar),
-        );
-        expect(bar.label, isNull);
-        expect(bar.maxPage, 0);
+        expect(find.byType(ReaderBottomBar), findsNothing);
+        expect(find.byType(ReaderTopBar), findsNothing);
+        expect(shell.widget.progress.maxPage, 0);
         expect(find.byType(ReaderProgressSlider), findsNothing);
         expect(tester.takeException(), isNull);
 

@@ -346,10 +346,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
     final usePrism = _usesMobileChrome;
     final trackGlass = usePrism && prism.LiquidGlassScope.of(context);
     final isOnChapterCommentsPage = widget.data.onCommentsPage;
-    // No page range exists until the chapter is ready. Keep the real reader
-    // header available for exit, including after an error and during retry.
-    final preparing = widget.progress.maxPage == 0 && !_isOpen;
-    final showHeader = _isOpen || preparing;
+    final preparing = widget.progress.maxPage == 0;
     final brightnessPanelVisible = _isOpen && _brightnessPanelOpen;
     final menuDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
@@ -381,7 +378,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       menuLockBottomClearance = 94;
     }
     return TvReaderInput(
-      menuOpen: _isOpen,
+      menuOpen: !preparing && _isOpen,
       contentInteractive: isOnChapterCommentsPage,
       onToggleMenu: _toggleMenuFromRemote,
       onReadKey: widget.onRemoteKey ?? (_) {},
@@ -395,7 +392,8 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
               child: AbsorbPointer(
                 absorbing: widget.data.animating,
                 child: ExcludeFocus(
-                  excluding: _isOpen && TvNavigation.enabledOf(context),
+                  excluding:
+                      !preparing && _isOpen && TvNavigation.enabledOf(context),
                   child: ReaderColorEffects(
                     comicId: widget.data.comicId,
                     sourceKey: widget.data.sourceKey,
@@ -412,91 +410,82 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
               ),
             ),
           ),
-          if (!isOnChapterCommentsPage)
-            Positioned.fill(child: _buildBrightnessOverlay(context)),
-          if (!isOnChapterCommentsPage) _buildInformation(),
-          _coveredChrome(
-            usePrism,
-            ReaderChapterNavigationButton(
-              action: widget.chapterNavigation,
-              usePrism: usePrism,
-            ),
-            trackPointer: false,
-          ),
-          AnimatedPositioned(
-            key: ValueKey(preparing),
-            duration: menuDuration,
-            top: showHeader ? 0 : -(topBarHeight + context.padding.top),
-            left: 0,
-            right: 0,
-            // Insets change immediately when the native/custom frame changes.
-            // Keep content height in sync; animate only its entrance position.
-            child: SizedBox(
-              height: topBarHeight + context.padding.top,
-              child: _menuRegion(
-                visible: showHeader,
-                child: _coveredChrome(
-                  usePrism,
-                  preparing
-                      ? ReaderTopBar(
-                          backKey: const ValueKey('reader-preparation-back'),
-                          usePrism: usePrism,
-                          toolbarHeight: topBarHeight,
-                          title: widget.data.title,
-                          chapterTitle: widget.data.chapterTitle,
-                          onBack: () => unawaited(widget.onExit()),
-                          actions: const [],
-                        )
-                      : _buildTop(topBarHeight, usePrism),
-                ),
+          if (!preparing) ...[
+            if (!isOnChapterCommentsPage)
+              Positioned.fill(child: _buildBrightnessOverlay(context)),
+            if (!isOnChapterCommentsPage) _buildInformation(),
+            _coveredChrome(
+              usePrism,
+              ReaderChapterNavigationButton(
+                action: widget.chapterNavigation,
+                usePrism: usePrism,
               ),
+              trackPointer: false,
             ),
-          ),
-          AnimatedPositioned(
-            duration: menuDuration,
-            bottom: _isOpen
-                ? 0
-                : -(ReaderBottomBar.height +
-                      MediaQuery.of(context).padding.bottom),
-            left: 0,
-            right: 0,
-            child: _menuRegion(
-              visible: _isOpen,
-              child: _coveredChrome(usePrism, _bindBottom(usePrism)),
-            ),
-          ),
-          if (!usePrism)
             AnimatedPositioned(
               duration: menuDuration,
-              curve: Curves.easeOut,
-              right: 16 + context.padding.right,
-              bottom: brightnessPanelVisible
-                  ? ReaderBottomBar.height + context.padding.bottom + 12
-                  : -context.height,
-              child: _menuRegion(
-                visible: brightnessPanelVisible,
-                child: _buildBrightnessPanel(usePrism),
-              ),
-            ),
-          Positioned.fill(
-            child: SettingsSaveScope(
-              work: widget.imageWork,
-              child: ReaderMenuLockControl(
-                key: _menuLockKey,
-                visible: _isMenuLocked,
-                identity: (
-                  widget.data.comicId,
-                  widget.data.sourceKey,
-                  widget.imageWork,
+              top: _isOpen ? 0 : -(topBarHeight + context.padding.top),
+              left: 0,
+              right: 0,
+              // Insets change immediately when the native/custom frame changes.
+              // Keep content height in sync; animate only its entrance position.
+              child: SizedBox(
+                height: topBarHeight + context.padding.top,
+                child: _menuRegion(
+                  visible: _isOpen,
+                  child: _coveredChrome(
+                    usePrism,
+                    _buildTop(topBarHeight, usePrism),
+                  ),
                 ),
-                onUnlock: unlockMenu,
-                readPreferences: widget.readMenuLockPreferences,
-                savePosition: widget.saveMenuLockPosition,
-                markHintShown: widget.markMenuLockHintShown,
-                bottomClearance: menuLockBottomClearance,
               ),
             ),
-          ),
+            AnimatedPositioned(
+              duration: menuDuration,
+              bottom: _isOpen
+                  ? 0
+                  : -(ReaderBottomBar.height +
+                        MediaQuery.of(context).padding.bottom),
+              left: 0,
+              right: 0,
+              child: _menuRegion(
+                visible: _isOpen,
+                child: _coveredChrome(usePrism, _bindBottom(usePrism)),
+              ),
+            ),
+            if (!usePrism)
+              AnimatedPositioned(
+                duration: menuDuration,
+                curve: Curves.easeOut,
+                right: 16 + context.padding.right,
+                bottom: brightnessPanelVisible
+                    ? ReaderBottomBar.height + context.padding.bottom + 12
+                    : -context.height,
+                child: _menuRegion(
+                  visible: brightnessPanelVisible,
+                  child: _buildBrightnessPanel(usePrism),
+                ),
+              ),
+            Positioned.fill(
+              child: SettingsSaveScope(
+                work: widget.imageWork,
+                child: ReaderMenuLockControl(
+                  key: _menuLockKey,
+                  visible: _isMenuLocked,
+                  identity: (
+                    widget.data.comicId,
+                    widget.data.sourceKey,
+                    widget.imageWork,
+                  ),
+                  onUnlock: unlockMenu,
+                  readPreferences: widget.readMenuLockPreferences,
+                  savePosition: widget.saveMenuLockPosition,
+                  markHintShown: widget.markMenuLockHintShown,
+                  bottomClearance: menuLockBottomClearance,
+                ),
+              ),
+            ),
+          ],
           Positioned.fill(
             child: EInkRefreshOverlay(controller: _eInkRefreshController),
           ),

@@ -17,7 +17,6 @@ class ReaderTopBar extends StatelessWidget {
     this.leadingActions = const [],
     this.trailingAccessory,
     required this.onBack,
-    this.backKey,
     this.usePrism = false,
     this.toolbarHeight = 56,
   });
@@ -31,12 +30,12 @@ class ReaderTopBar extends StatelessWidget {
   /// A separate compact control before the trailing shortcuts, if available.
   final Widget? trailingAccessory;
   final VoidCallback onBack;
-  final Key? backKey;
   final bool usePrism;
   final double toolbarHeight;
   @override
   Widget build(BuildContext context) {
-    final heading = chapterTitle == null
+    final chapter = chapterTitle?.trim();
+    final heading = chapter == null || chapter.isEmpty || chapter == title
         ? Text(
             title,
             style: ts.s18,
@@ -48,13 +47,13 @@ class ReaderTopBar extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                title,
+                chapter,
                 style: ts.s16,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                chapterTitle!,
+                title,
                 style: ts.s12,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -81,7 +80,6 @@ class ReaderTopBar extends StatelessWidget {
                   MobileToolbarActions(
                     shortcuts: [
                       MobileToolbarButton(
-                        key: backKey,
                         label: 'Back'.tl,
                         icon: const prism.GlyphIcon(prism.Glyphs.chevronBack),
                         onPressed: onBack,
@@ -134,7 +132,7 @@ class ReaderTopBar extends StatelessWidget {
           child: Row(
             children: [
               const SizedBox(width: 8),
-              BackButton(key: backKey, onPressed: onBack),
+              BackButton(onPressed: onBack),
               const SizedBox(width: 8),
               Expanded(child: heading),
               const SizedBox(width: 8),
