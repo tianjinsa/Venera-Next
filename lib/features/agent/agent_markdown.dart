@@ -231,6 +231,19 @@ class AgentMarkdownQueue {
   final bool frameBatched;
   bool restoring = false;
 
+  // Only mounted history parts count. A speculative preload can be superseded
+  // or never reach the viewport, and must never hold up tab entry.
+  final _pendingLayout = <Object>{};
+  bool get hasPendingLayout => _pendingLayout.isNotEmpty;
+
+  void setLayoutPending(Object owner, bool pending) {
+    if (pending) {
+      _pendingLayout.add(owner);
+    } else {
+      _pendingLayout.remove(owner);
+    }
+  }
+
   factory AgentMarkdownQueue.create(AgentMarkdownCache cache) =>
       factoryForTesting?.call(cache) ??
       AgentMarkdownQueue(cache, frameBatched: true);
@@ -269,6 +282,7 @@ class AgentMarkdownQueue {
   }
 
   void cancel(Object owner) {
+    _pendingLayout.remove(owner);
     _deliveries.remove(owner);
     _waiting.remove(owner);
     if (identical(_priority, owner)) _priority = null;
@@ -389,6 +403,7 @@ class AgentMarkdownQueue {
 
   void dispose() {
     _disposed = true;
+    _pendingLayout.clear();
     _deliveries.clear();
     _stop();
   }

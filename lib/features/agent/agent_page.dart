@@ -44,7 +44,7 @@ import 'agent_turn_view.dart';
 enum _AgentAttachmentType { images, files }
 
 class _AgentEntry extends StatelessWidget {
-  const _AgentEntry();
+  const _AgentEntry({super.key});
   @override
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surface,
@@ -99,7 +99,40 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   AgentController? _controller;
   bool _presented = false;
   bool _deferred = false;
-  bool _loadingRows = false;
+  bool _preparing = false;
+
+  // Keep the same progress element throughout the fade and actual layout.
+  // Offstage gives Scaffold and the slivers their final constraints without
+  // exposing partially measured rows to paint, semantics or input.
+  Widget _entry([Widget? page]) => Stack(
+    fit: StackFit.expand,
+    children: [
+      if (page != null)
+        ExcludeFocus(
+          excluding: _preparing,
+          child: Offstage(offstage: _preparing, child: page),
+        ),
+      if (page == null || _preparing)
+        const _AgentEntry(key: ValueKey('agent-loading')),
+    ],
+  );
+
+  void _checkEntry(Duration _) {
+    if (!mounted || !_preparing) return;
+    final controller = _controller!;
+    if (controller.messages.isNotEmpty &&
+        !controller.busy &&
+        (_initialRows.value < _batch ||
+            _markdown!.hasPendingLayout ||
+            !(_tickerMode?.value.enabled ?? false))) {
+      // Each delivery, row batch and ticker-mode change schedules its own
+      // frame. Never spin or wait for the stream itself to finish.
+      WidgetsBinding.instance.addPostFrameCallback(_checkEntry);
+      return;
+    }
+    setState(() => _preparing = false);
+  }
+
   bool _selectedTail = false;
   final _preloadOwner = Object();
   String? _preloaded;
@@ -187,7 +220,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
 
   void _rememberPosition() {
     final id = _draftConversation;
-    if (id == null ||
+    if (_preparing ||
+        id == null ||
         id != _timelineConversation ||
         _center == null ||
         !_scroll.hasClients) {
@@ -364,7 +398,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   }
 
   void _moveToLatest(ScrollPosition position) {
-    if (_smoothFollow && position is ScrollPositionWithSingleContext) {
+    if (!_preparing &&
+        _smoothFollow &&
+        position is ScrollPositionWithSingleContext) {
       position.beginActivity(_FollowLatest(position, () => _smoothFollow));
     } else {
       position.jumpTo(position.maxScrollExtent);
@@ -750,23 +786,19 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       if (controller != null && TickerMode.valuesOf(context).enabled) {
         _preloadTail(controller);
       }
-      return const _AgentEntry();
+      return _entry();
     }
     if (controller == null && _loadError == null ||
         controller != null &&
             _selectingHistory != null &&
             _selectingHistory != controller.conversation.id) {
-      return const _AgentEntry();
+      return _entry();
     }
     if (!_presented && controller != null) {
       _presented = true;
       if (_deferred && controller.messages.isNotEmpty) {
-        // Let controls establish the real bottom clearance before attaching
-        // the transcript. Old deep anchors remain intact until then.
-        _loadingRows = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() => _loadingRows = false);
-        });
+        _preparing = true;
+        WidgetsBinding.instance.addPostFrameCallback(_checkEntry);
       }
     }
     if (controller == null) {
@@ -821,7 +853,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (!widget.standalone) return page;
+    if (!widget.standalone) return _deferred ? _entry(page) : page;
     // Its own route has no navigation bars to keep clear of the system bars.
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
@@ -845,7 +877,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       _scroll.restored = null;
     }
     if (messages.isNotEmpty) {
-      _center ??= _selectedTail || _turnStarts.length > 8
+      _center ??= _preparing || _selectedTail || _turnStarts.length > 8
           ? _turnStarts.length - (controller.busy ? 1 : 0)
           : 0;
     }
@@ -985,9 +1017,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     AgentController controller,
     AgentModel? model,
     double bottomClearance,
-  ) => _loadingRows
-      ? const _AgentEntry()
-      : controller.messages.isEmpty
+  ) => controller.messages.isEmpty
       ? Padding(
           padding: EdgeInsets.only(bottom: bottomClearance),
           child: _empty(model == null),

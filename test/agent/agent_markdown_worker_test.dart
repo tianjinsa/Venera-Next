@@ -46,7 +46,109 @@ Widget _body(AgentMessage message) => MaterialApp(
   ),
 );
 
+class _DelayedMarkdown extends AgentMarkdownQueue {
+  _DelayedMarkdown(super.cache) : super(frameBatched: true);
+
+  final pending = <Object, void Function()>{};
+
+  @override
+  AgentDocument? request(
+    Object owner,
+    AgentPartKey key,
+    String text,
+    void Function(AgentDocument) ready, {
+    required bool live,
+  }) {
+    pending[owner] = () => ready(AgentMarkdownParser().parse(text));
+    return null;
+  }
+
+  @override
+  void cancel(Object owner) {
+    pending.remove(owner);
+    super.cancel(owner);
+  }
+}
+
 void main() {
+  testWidgets(
+    'tab retains one loading surface until short history is in its final position',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 740);
+      addTearDown(tester.view.reset);
+      final root = Directory.systemTemp.createTempSync('agent-entry-');
+      configureAgentTestPaths(root.path);
+      addTearDown(() async {
+        AgentMarkdownQueue.factoryForTesting = null;
+        await AgentSession.reset();
+        root.deleteSync(recursive: true);
+      });
+      late _DelayedMarkdown queue;
+      AgentMarkdownQueue.factoryForTesting = (cache) =>
+          queue = _DelayedMarkdown(cache);
+      final controller = (await tester.runAsync(AgentSession.open))!;
+      for (var i = 0; i < 4; i++) {
+        controller.store.saveMessage(
+          AgentMessage(
+            id: 'message-$i',
+            createdAt: i,
+            conversationId: controller.conversation.id,
+            role: i.isEven ? 'user' : 'assistant',
+            parts: [
+              {
+                'type': 'text',
+                'text': i == 3 ? '${'paragraph\n\n' * 55}**ready**' : 'row $i',
+              },
+            ],
+          ),
+        );
+      }
+      controller.reload();
+      Widget page(bool entering) => MaterialApp(
+        localizationsDelegates: const [MobileUiLocalizations.delegate],
+        builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+        home: MobileTabTransition(entering: entering, child: const AgentPage()),
+      );
+      await tester.pumpWidget(page(true));
+      final loading = find
+          .byKey(const ValueKey('agent-entry-progress'))
+          .hitTestable();
+      final rect = tester.getRect(loading);
+      final list = find.byKey(const ValueKey('agent-messages'));
+      final tail = find.text('ready', findRichText: true);
+      await tester.pumpWidget(page(false));
+      for (var i = 0; i < 16; i++) {
+        expect(tester.getRect(loading), rect, reason: 'frame $i');
+        expect(list, findsNothing);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(queue.pending, isNotEmpty);
+      for (final release in queue.pending.values.toList()) {
+        release();
+      }
+      Rect? first;
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (loading.evaluate().isNotEmpty) {
+          expect(first, isNull);
+          expect(list, findsNothing);
+          continue;
+        }
+        final position = tester.widget<ScrollView>(list).controller!.position;
+        expect(position.extentAfter, lessThan(1));
+        expect(position.isScrollingNotifier.value, isFalse);
+        expect(tail, findsOneWidget);
+        first ??= tester.getRect(tail);
+        expect(tester.getRect(tail), first, reason: 'frame $i');
+        expect(tester.getRect(list).overlaps(first), isTrue);
+      }
+      expect(first, isNotNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('cached history results apply in bounded cancellable frames', (
     tester,
   ) async {
@@ -422,7 +524,10 @@ void main() {
       ScrollPosition position() =>
           tester.widget<ScrollView>(list).controller!.position;
       expect(position().extentAfter, lessThan(1));
-      expect(position().maxScrollExtent, greaterThan(300));
+      expect(
+        position().maxScrollExtent - position().minScrollExtent,
+        greaterThan(300),
+      );
       expect(find.text('old reply', findRichText: true), findsNothing);
       await switchTo(0);
       await tester.pumpAndSettle();
@@ -435,7 +540,13 @@ void main() {
       await _until(tester, () => latest.evaluate().isNotEmpty);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(latest, findsOneWidget);
-      expect(position().extentAfter, lessThan(1));
+      final initial = tester.getRect(latest);
+      for (var i = 0; i < 24; i++) {
+        expect(tester.getRect(latest), initial, reason: 're-entry frame $i');
+        expect(position().extentAfter, lessThan(1));
+        expect(position().isScrollingNotifier.value, isFalse);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
     },

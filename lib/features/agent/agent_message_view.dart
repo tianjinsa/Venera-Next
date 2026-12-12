@@ -848,6 +848,10 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       );
     }
     final chunks = _prepared;
+    _queue!.setLayoutPending(
+      this,
+      widget.livePart == null && (chunks == null || _firstChunk > 0),
+    );
     if (chunks == null) {
       // Preserve the last laid-out prefix while the next slice is in flight.
       // Replacements (edits, display_text, different sessions) never show it.
