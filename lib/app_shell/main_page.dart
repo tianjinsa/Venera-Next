@@ -63,7 +63,7 @@ class _MainPageState extends State<MainPage> {
   }
 
   late final _pages = [
-    const HomePage(),
+    const HomePage(key: PageStorageKey('home')),
     const FavoritesPage(key: PageStorageKey('favorites')),
     AgentPage(
       key: const PageStorageKey('agent'),
@@ -86,7 +86,6 @@ class _MainPageState extends State<MainPage> {
       observer: _observer,
       navigatorKey: _navigatorKey!,
       additionalObservers: widget.additionalObservers,
-      pageOwnsAppBar: index != 0 && index != agentTabIndex,
       paneItems: [
         PaneItemEntry(
           label: 'Home'.tl,
@@ -99,6 +98,7 @@ class _MainPageState extends State<MainPage> {
           icon: Icons.local_activity_outlined,
           activeIcon: Icons.local_activity,
           mobileGlyph: MobileNavGlyphs.favorites,
+          ownsAppBar: true,
         ),
         agentPaneItem,
         PaneItemEntry(
@@ -106,12 +106,14 @@ class _MainPageState extends State<MainPage> {
           icon: Icons.explore_outlined,
           activeIcon: Icons.explore,
           mobileGlyph: MobileNavGlyphs.explore,
+          ownsAppBar: true,
         ),
         PaneItemEntry(
           label: 'Categories'.tl,
           icon: Icons.category_outlined,
           activeIcon: Icons.category,
           mobileGlyph: MobileNavGlyphs.categories,
+          ownsAppBar: true,
         ),
       ],
       onPageChanged: (i) {

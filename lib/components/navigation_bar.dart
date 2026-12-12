@@ -28,6 +28,9 @@ class PaneItemEntry {
 
   IconData activeIcon;
   final prism.Glyph? mobileGlyph;
+
+  /// This destination draws its own toolbar and consumes its own top inset.
+  final bool ownsAppBar;
   final bool keepBottomBarWithKeyboard;
   final Widget Function(BuildContext context, Widget icon)? iconBuilder;
   Widget buildIcon(BuildContext context, bool enabled) {
@@ -40,6 +43,7 @@ class PaneItemEntry {
     required this.icon,
     required this.activeIcon,
     this.mobileGlyph,
+    this.ownsAppBar = false,
     this.keepBottomBarWithKeyboard = false,
     this.iconBuilder,
   });
@@ -76,7 +80,6 @@ class NaviPane extends StatefulWidget {
     this.mobileDockBadge,
     required this.observer,
     required this.navigatorKey,
-    this.pageOwnsAppBar = false,
     this.additionalObservers = const [],
     super.key,
   });
@@ -97,8 +100,6 @@ class NaviPane extends StatefulWidget {
 
   final GlobalKey<NavigatorState> navigatorKey;
 
-  /// A root page can place its selector in its own fixed toolbar.
-  final bool pageOwnsAppBar;
   final List<NavigatorObserver> additionalObservers;
 
   @override
@@ -468,9 +469,8 @@ class NaviPaneState extends State<NaviPane>
 
   Widget buildLeft() {
     final value = controller.value;
-    final media = MediaQuery.of(context);
-    final topPadding = media.padding.top;
-    final bottomPadding = media.viewPadding.bottom;
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
     final dividerColor = Theme.of(context).colorScheme.outlineVariant;
     const paddingHorizontal = 12.0;
     return Material(
@@ -948,24 +948,27 @@ class _NaviMainViewState extends State<_NaviMainView> {
     final useMobileDock =
         mobile &&
         state.widget.paneItems.every((item) => item.mobileGlyph != null);
-    final keepBottomBar =
-        state.widget.paneItems[state.currentPage].keepBottomBarWithKeyboard;
-    final content = AnimatedSwitcher(
-      duration: fastAnimationDuration,
-      child: state.buildMainViewContent(),
-    );
-    final toolbar = !shouldShowAppBar || state.widget.pageOwnsAppBar
+    final entry = state.widget.paneItems[state.currentPage];
+    final keepBottomBar = entry.keepBottomBarWithKeyboard;
+    final page = state.buildMainViewContent();
+    final toolbar = !shouldShowAppBar || entry.ownsAppBar
         ? null
         : mobile
         ? state.buildTop()
         : state.buildTop().paddingTop(context.padding.top);
+    final content = mobile
+        ? _MobileTabSwitcher(
+            index: state.currentPage,
+            scene: _MobileTabScene(toolbar: toolbar, page: page),
+          )
+        : AnimatedSwitcher(duration: fastAnimationDuration, child: page);
     // The dock and descendants still get live insets. Building the current
     // tab, its transition and the toolbar does not depend on the IME.
     return Builder(
       builder: (context) => _buildViewport(
         context,
         content,
-        toolbar,
+        mobile ? null : toolbar,
         useMobileDock: useMobileDock,
         showNavigation: shouldShowAppBar,
         keepBottomBar: keepBottomBar,
@@ -1042,4 +1045,90 @@ class _NaviMainViewState extends State<_NaviMainView> {
       ],
     );
   }
+}
+
+/// The dock belongs to the viewport. The toolbar and the constraints it
+/// imposes belong to one destination, including while that destination fades.
+class _MobileTabScene extends StatelessWidget {
+  const _MobileTabScene({required this.toolbar, required this.page});
+  final Widget? toolbar;
+  final Widget page;
+
+  @override
+  Widget build(BuildContext context) {
+    if (toolbar == null) return page;
+    return Column(
+      children: [
+        toolbar!,
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: page,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Keep exactly one element per destination during interrupted transitions.
+/// Re-selecting a leaving scene reverses its fade in place. Once invisible,
+/// release its listeners/controllers and let PageStorage retain scroll state.
+class _MobileTabSwitcher extends StatefulWidget {
+  const _MobileTabSwitcher({required this.index, required this.scene});
+  final int index;
+  final Widget scene;
+
+  @override
+  State<_MobileTabSwitcher> createState() => _MobileTabSwitcherState();
+}
+
+class _MobileTabSwitcherState extends State<_MobileTabSwitcher> {
+  final _outgoing = <int, Widget>{};
+  bool _initial = true;
+
+  @override
+  void didUpdateWidget(_MobileTabSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index == oldWidget.index) return;
+    _initial = false;
+    _outgoing.remove(widget.index);
+    _outgoing[oldWidget.index] = oldWidget.scene;
+  }
+
+  Widget _layer(int index, Widget scene) {
+    final selected = widget.index == index;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(index),
+      tween: Tween(begin: _initial ? 1.0 : 0.0, end: selected ? 1.0 : 0.0),
+      duration: fastAnimationDuration,
+      onEnd: () {
+        if (index != widget.index) setState(() => _outgoing.remove(index));
+      },
+      builder: (_, opacity, child) => Opacity(opacity: opacity, child: child),
+      child: IgnorePointer(
+        ignoring: !selected,
+        child: ExcludeSemantics(
+          excluding: !selected,
+          child: ExcludeFocus(
+            excluding: !selected,
+            child: HeroMode(
+              enabled: selected,
+              child: TickerMode(enabled: selected, child: scene),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      for (final entry in _outgoing.entries) _layer(entry.key, entry.value),
+      _layer(widget.index, widget.scene),
+    ],
+  );
 }
