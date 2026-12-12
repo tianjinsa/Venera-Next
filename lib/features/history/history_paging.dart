@@ -4,6 +4,8 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/foundation/comic_type.dart';
 import 'history_model.dart';
 import 'history_row.dart';
+import 'history_repository.dart';
+import 'package:venera_next/foundation/sqlite_transaction.dart';
 
 final _historyQuerySeparator = RegExp(r'\s+');
 
@@ -129,6 +131,44 @@ Future<Set<ComicID>> readHistoryIds(
       ))
         ComicID(ComicType(row['type'] as int), row['id'] as String),
     };
+  } finally {
+    db.dispose();
+  }
+});
+
+typedef ReadingStats = ({
+  int totalMs,
+  List<({String title, String subtitle, int readDurationMs})> comics,
+});
+
+/// One snapshot for both the ranking and the summary. Avoid deserializing
+/// covers, chapter progress, and episode sets for every comic.
+Future<ReadingStats> readHistoryStats(String dbPath) => Isolate.run(() {
+  final db = sqlite3.open(dbPath, mode: OpenMode.readOnly);
+  try {
+    db.execute('PRAGMA busy_timeout = 1000;');
+    final (total, rows) = runSqliteTransaction(
+      db,
+      () => (
+        HistoryRepository(db).getTotalReadDurationMs(),
+        db.select('''
+      SELECT title, subtitle, read_duration_ms FROM history
+      WHERE read_duration_ms > 0
+      ORDER BY read_duration_ms DESC, time DESC
+    '''),
+      ),
+    );
+    return (
+      totalMs: total,
+      comics: [
+        for (final row in rows)
+          (
+            title: row['title'] as String,
+            subtitle: row['subtitle'] as String,
+            readDurationMs: (row['read_duration_ms'] as num).round(),
+          ),
+      ],
+    );
   } finally {
     db.dispose();
   }

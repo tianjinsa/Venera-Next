@@ -53,6 +53,22 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test(
+    'statistics read a duration-ordered snapshot without progress metadata',
+    () async {
+      manager.imageFavoritesDatabase.execute("""
+      INSERT INTO history(id,type,time,title,subtitle,read_duration_ms)
+      VALUES ('1',1,2,'older','one',900),('2',1,3,'newer','two',900),
+             ('3',1,1,'longest','three',1200),('4',1,4,'empty','four',0);
+    """);
+      final stats = await manager.getReadingStats();
+      expect(stats.totalMs, 3000);
+      expect(stats.comics.map((c) => c.title), ['longest', 'newer', 'older']);
+      expect(stats.comics.first.subtitle, 'three');
+      expect(stats.comics.first.readDurationMs, 1200);
+    },
+  );
+
   void seed(List<History> histories) {
     final db = sqlite3.open('${directory.path}/history.db');
     try {

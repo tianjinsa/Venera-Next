@@ -795,6 +795,8 @@ class HistoryManager with ChangeNotifier, BatchedNotifications {
       source.key.hashCode: '${source.key}\n${source.name}',
   };
 
+  Future<ReadingStats> getReadingStats() => _readPage(readHistoryStats);
+
   Future<HistoryPageResult> getPage({
     HistoryCursor? cursor,
     int limit = 60,

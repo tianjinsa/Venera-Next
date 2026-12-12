@@ -1,4 +1,5 @@
 import 'package:venera_next/features/history/history_scope.dart';
+import 'package:venera_next/features/history/history_paging.dart';
 import 'package:flutter/material.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/scroll.dart';
@@ -22,108 +23,154 @@ class _ReadingStatsPageState extends State<ReadingStatsPage> {
   @override
   void initState() {
     super.initState();
-    _manager.addListener(_onHistoryChanged);
+    _manager.addListener(_refresh);
+    _refresh();
   }
 
   @override
   void dispose() {
-    _manager.removeListener(_onHistoryChanged);
+    _manager.removeListener(_refresh);
     super.dispose();
   }
 
-  void _onHistoryChanged() {
-    if (mounted) setState(() {});
+  ReadingStats? _stats;
+  bool _loading = false;
+  bool _dirty = false;
+  bool _failed = false;
+
+  Future<void> _refresh() async {
+    if (_loading) {
+      _dirty = true;
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    // Collapse notifications during a read into one fresh snapshot. Never
+    // publish the intermediate result or launch concurrent full rankings.
+    do {
+      _dirty = false;
+      try {
+        final result = await _manager.getReadingStats();
+        if (!mounted) return;
+        if (!_dirty) _stats = result;
+      } catch (_) {
+        if (!mounted) return;
+        if (!_dirty) _failed = true;
+      }
+    } while (_dirty);
+    setState(() => _loading = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final manager = _manager;
-    final histories = manager.getAllByReadDuration();
-    final totalDuration = Duration(
-      milliseconds: manager.getTotalReadDurationMs(),
-    );
-    final longestReadTitle = histories.isEmpty ? null : histories.first.title;
-
+    final stats = _stats;
     return Scaffold(
       body: SmoothCustomScrollView(
         slivers: [
           SliverAppbar(title: Text('Reading statistics'.tl)),
-          SliverToBoxAdapter(
-            child: ReadingStatsSummary(
-              totalDuration: totalDuration,
-              comicCount: manager.countWithReadDuration(),
-              mostReadTitle: longestReadTitle,
+          if (_loading)
+            const PinnedHeaderSliver(child: LinearProgressIndicator()),
+          if (_failed)
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  Text('Failed to load history'.tl),
+                  TextButton(onPressed: _refresh, child: Text('Retry'.tl)),
+                ],
+              ),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: ListTile(title: Text('Reading time by comic'.tl)),
-          ),
-          if (histories.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: Text('No reading time recorded'.tl)),
-            )
-          else
-            SliverList.builder(
-              itemCount: histories.length,
-              itemBuilder: (context, index) {
-                final history = histories[index];
-                final duration = formatReadingDuration(
-                  Duration(milliseconds: history.readDurationMs),
-                );
-                return LayoutBuilder(
-                  builder: (context, constraints) {
-                    final compact = constraints.maxWidth < 520;
-                    final compactSubtitle = history.subtitle.isEmpty
-                        ? duration
-                        : '${history.subtitle} - $duration';
-                    return ListTile(
-                      leading: SizedBox(
-                        width: 32,
-                        child: Text(
-                          '${index + 1}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: context.colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      title: Text(
-                        history.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: compact
-                          ? Text(
-                              compactSubtitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            )
-                          : history.subtitle.isEmpty
-                          ? null
-                          : Text(
-                              history.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                      trailing: compact
-                          ? null
-                          : Text(
-                              duration,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                    );
-                  },
-                );
-              },
-            ),
-          const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+          if (stats != null) ..._ranking(stats),
         ],
       ),
     );
+  }
+
+  List<Widget> _ranking(ReadingStats stats) {
+    final histories = stats.comics;
+    return [
+      SliverToBoxAdapter(
+        child: ReadingStatsSummary(
+          totalDuration: Duration(milliseconds: stats.totalMs),
+          comicCount: histories.length,
+          mostReadTitle: histories.firstOrNull?.title,
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: ListTile(title: Text('Reading time by comic'.tl)),
+      ),
+      if (histories.isEmpty)
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: Text('No reading time recorded'.tl)),
+        )
+      else
+        SliverList.builder(
+          itemCount: histories.length,
+          itemBuilder: (context, index) {
+            final history = histories[index];
+            final duration = formatReadingDuration(
+              Duration(milliseconds: history.readDurationMs),
+            );
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final compact =
+                    constraints.maxWidth < 520 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 20;
+                return ListTile(
+                  leading: SizedBox(
+                    width: 32,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${index + 1}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: context.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    history.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: compact
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (history.subtitle.isNotEmpty)
+                              Text(
+                                history.subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            Text(duration),
+                          ],
+                        )
+                      : history.subtitle.isEmpty
+                      ? null
+                      : Text(
+                          history.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                  trailing: compact
+                      ? null
+                      : Text(
+                          duration,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                );
+              },
+            );
+          },
+        ),
+      const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+    ];
   }
 }
 
