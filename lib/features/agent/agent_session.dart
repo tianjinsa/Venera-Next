@@ -42,6 +42,9 @@ class AgentSession with WidgetsBindingObserver {
   static AgentController Function(AgentStore store) createController =
       AgentController.new;
 
+  /// A tab returning to a live session can lay out its messages immediately.
+  static AgentController? get opened => _closing ? null : _current?.controller;
+
   static Future<AgentController> open() async {
     if (_closing) throw StateError('Agent session is closing');
     final opening = _opening ??= _open();

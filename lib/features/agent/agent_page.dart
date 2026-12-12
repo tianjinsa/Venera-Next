@@ -72,7 +72,32 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   String? _draftConversation;
   bool _pickingAttachments = false;
   final _historySearch = TextEditingController();
-  final _scroll = ScrollController();
+  final _scroll = _ConversationScrollController();
+  PageStorageBucket? _positions;
+  Object _positionKey(String id) => (AgentPage, widget.standalone, id);
+
+  void _rememberPosition() {
+    final id = _draftConversation;
+    if (id == null || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions || !position.pixels.isFinite) return;
+    // A pinned stream may grow while this tab is unmounted. Only a reader
+    // browsing history needs a fixed pixel offset (including zero).
+    _positions?.writeState(
+      context,
+      _followOutput || position.extentAfter <= 0
+          ? null
+          : math.max(0.0, position.pixels),
+      identifier: _positionKey(id),
+    );
+  }
+
+  @override
+  void deactivate() {
+    _rememberPosition();
+    super.deactivate();
+  }
+
   final _streamKeys = Expando<GlobalKey>();
   bool _smoothFollow = false;
 
@@ -105,7 +130,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
 
   Future<void> _load() async {
     try {
-      final controller = widget.controller ?? await AgentSession.open();
+      final controller =
+          widget.controller ?? AgentSession.opened ?? await AgentSession.open();
       if (!mounted) {
         if (widget.controller != null) controller.dispose();
         return;
@@ -130,13 +156,26 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   void _onUpdate() {
     if (!mounted) return;
     final conversationId = _controller?.conversation.id;
-    if (_draftConversation != conversationId) {
+    if (_draftConversation != conversationId && conversationId != null) {
+      _rememberPosition();
       _draftConversation = conversationId;
+      _positions = PageStorage.maybeOf(context);
+      final saved = _positions?.readState(
+        context,
+        identifier: _positionKey(conversationId),
+      );
+      _scroll.restored =
+          saved is double &&
+              saved.isFinite &&
+              saved >= 0 &&
+              _controller!.messages.isNotEmpty
+          ? saved
+          : null;
       _draft.clear();
       _draftImages.clear();
       _draftFiles.clear();
       _focusedGroup = null;
-      _followOutput = true;
+      _followOutput = _scroll.restored == null;
       _userScrolling = false;
       _scrollPointers.clear();
       _userScrollDirection = ScrollDirection.idle;
@@ -234,6 +273,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         _userScrolling = false;
         _userScrollDirection = ScrollDirection.idle;
       }
+      _rememberPosition();
       _scheduleFollow();
     }
     return false;
@@ -262,7 +302,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   }
 
   void _visibilityChanged() {
-    if (widget.controller != null) return;
+    if (widget.controller != null || _tickerMode == null) return;
     AgentSession.setPageVisible(
       context,
       _controller != null && _tickerMode!.value.enabled,
@@ -778,6 +818,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           child: _empty(model == null),
         )
       : Listener(
+          key: ValueKey(controller.conversation.id),
           // Holding a fling is not reported as an active scroll, but
           // must still keep streaming output from moving the viewport.
           onPointerDown: (event) => _scrollPointers.add(event.pointer),
@@ -1639,5 +1680,55 @@ class _FollowLatest extends ScrollActivity {
   void dispose() {
     _ticker.dispose();
     super.dispose();
+  }
+}
+
+/// PageStorage's automatic offset is shared with other scrollables on this
+/// route and cannot distinguish an old reading position from a pinned tail.
+class _ConversationScrollController extends ScrollController {
+  _ConversationScrollController() : super(keepScrollOffset: false);
+
+  double? restored;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _ConversationPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+    restored: restored,
+  );
+}
+
+class _ConversationPosition extends ScrollPositionWithSingleContext {
+  _ConversationPosition({
+    required super.physics,
+    required super.context,
+    required super.oldPosition,
+    required double? restored,
+  }) : _startAtEnd = oldPosition == null && restored == null,
+       super(initialPixels: restored ?? 0, keepScrollOffset: false);
+
+  final bool _startAtEnd;
+  int _corrections = 0;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // Correct during layout, before paint. SliverList may refine its estimate
+    // after laying out the last turns. Leave headroom for viewport corrections.
+    if (!hasContentDimensions && maxScrollExtent.isFinite && _corrections < 7) {
+      final target = _startAtEnd
+          ? maxScrollExtent
+          : pixels.clamp(minScrollExtent, maxScrollExtent);
+      if ((target - pixels).abs() > .01) {
+        _corrections++;
+        correctPixels(target);
+        return false;
+      }
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
   }
 }

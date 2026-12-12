@@ -248,6 +248,14 @@ void main() {
         (widget) =>
             widget is Scrollable && widget.axisDirection == AxisDirection.right,
       );
+      expect(
+        find.ancestor(of: horizontal, matching: find.byType(Scrollbar)),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(of: horizontal, matching: find.byType(RawScrollbar)),
+        findsNothing,
+      );
       expect(horizontal, findsOneWidget);
       final horizontalPosition = tester
           .state<ScrollableState>(horizontal)

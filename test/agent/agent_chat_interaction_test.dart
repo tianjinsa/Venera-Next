@@ -10,6 +10,7 @@ import 'package:venera_next/features/agent/agent_controller.dart';
 import 'package:venera_next/features/agent/agent_integration.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_store.dart';
+import 'package:venera_next/features/agent/agent_session.dart';
 import 'package:venera_next/components/navigation_bar.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/mobile_dock_inset.dart';
@@ -123,6 +124,97 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'tab lays out at the tail or the saved reading position on its first frame',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 720);
+      addTearDown(tester.view.reset);
+      controller.dispose();
+      controller = (await tester.runAsync(AgentSession.open))!;
+      store = controller.store;
+      addTearDown(AgentSession.reset);
+      final id = controller.conversation.id;
+      void append(int start, int count) {
+        for (var i = start; i < start + count; i++) {
+          store.saveMessage(
+            AgentMessage(
+              id: 'row-$i',
+              conversationId: id,
+              role: i.isEven ? 'user' : 'assistant',
+              createdAt: i + 1,
+              state: 'done',
+              parts: [
+                {'type': 'text', 'text': '第 $i 条 ${'较长的一段。' * (1 + i % 7)}'},
+              ],
+            ),
+          );
+        }
+      }
+
+      append(0, 36);
+      controller.reload();
+      final active = ValueNotifier(false);
+      addTearDown(active.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          home: MobileUiTheme(
+            glass: 'off',
+            child: ValueListenableBuilder<bool>(
+              valueListenable: active,
+              builder: (_, open, _) => open
+                  ? const AgentPage(key: PageStorageKey('agent'))
+                  : const SizedBox(),
+            ),
+          ),
+        ),
+      );
+      Future<ScrollPosition> enter() async {
+        active.value = true;
+        await tester.pump();
+        return tester.widget<ListView>(messages).controller!.position;
+      }
+
+      Future<void> leave() async {
+        active.value = false;
+        await tester.pump();
+      }
+
+      final initial = await enter();
+      expect(initial.extentAfter, lessThan(1));
+      expect(initial.isScrollingNotifier.value, isFalse);
+      expect(
+        find.byKey(const ValueKey('row-35')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      await tester.dragFrom(tester.getCenter(messages), const Offset(0, 320));
+      await tester.pumpAndSettle();
+      final held = initial.pixels;
+      expect(initial.extentAfter, greaterThan(100));
+      await leave();
+      append(36, 6);
+      controller.reload();
+      final restored = await enter();
+      expect(restored.pixels, closeTo(held, .1));
+      await tester.pumpAndSettle();
+      expect(restored.pixels, closeTo(held, .1));
+      await tester.tap(find.byKey(const ValueKey('agent-jump-bottom')));
+      await tester.pumpAndSettle();
+      expect(restored.extentAfter, lessThan(1));
+      await leave();
+      append(42, 8);
+      controller.reload();
+      final latest = await enter();
+      expect(latest.extentAfter, lessThan(1));
+      expect(latest.isScrollingNotifier.value, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   for (final finishDelay in [300, 35]) {
     testWidgets(

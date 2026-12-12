@@ -79,21 +79,25 @@ class DiscoveryToolbar extends StatelessWidget {
                               ),
                       ),
                       DiscoveryManageButton(section: section),
-                      if (MobileUi.enabledOf(context)) ...[
-                        MobileSearchAnchor(
-                          builder: (origin) => MobileToolbarButton(
-                            label: 'Search'.tl,
-                            icon: const Icon(Icons.search),
-                            onPressed: () => openGlobalSearch(origin),
-                          ),
-                        ),
-                        MobileToolbarButton(
-                          label: 'Settings'.tl,
-                          icon: const Icon(Icons.settings),
-                          onPressed: () =>
-                              context.to(() => const SettingsPage()),
-                        ),
-                      ] else ...[
+                      if (MobileUi.enabledOf(context))
+                        MobileToolbarActions(
+                          shortcuts: [
+                            MobileSearchAnchor(
+                              builder: (origin) => MobileToolbarButton(
+                                label: 'Search'.tl,
+                                icon: const Icon(Icons.search),
+                                onPressed: () => openGlobalSearch(origin),
+                              ),
+                            ),
+                            MobileToolbarButton(
+                              label: 'Settings'.tl,
+                              icon: const Icon(Icons.settings),
+                              onPressed: () =>
+                                  context.to(() => const SettingsPage()),
+                            ),
+                          ],
+                        )
+                      else ...[
                         IconButton(
                           tooltip: 'Search'.tl,
                           icon: const Icon(Icons.search),

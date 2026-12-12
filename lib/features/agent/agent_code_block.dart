@@ -189,8 +189,8 @@ class _CodeBlockState extends State<_CodeBlock> {
           ),
         ),
         Divider(height: 1, color: scheme.outlineVariant),
-        Scrollbar(
-          controller: _scroll,
+        ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: SingleChildScrollView(
             controller: _scroll,
             scrollDirection: Axis.horizontal,

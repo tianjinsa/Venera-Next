@@ -338,6 +338,14 @@ void main() {
                 widget.axisDirection == AxisDirection.right,
           );
           expect(
+            find.ancestor(of: horizontal, matching: find.byType(Scrollbar)),
+            findsNothing,
+          );
+          expect(
+            find.ancestor(of: horizontal, matching: find.byType(RawScrollbar)),
+            findsNothing,
+          );
+          expect(
             tester.state<ScrollableState>(horizontal).position.maxScrollExtent,
             greaterThan(100),
           );
