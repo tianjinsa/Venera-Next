@@ -38,6 +38,7 @@ String _wireText(AgentJson message) {
 }
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   const textModel = AgentModel(
     id: 'text',
     name: '文本模型',

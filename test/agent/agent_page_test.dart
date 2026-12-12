@@ -27,6 +27,7 @@ import 'package:venera_next/routing/app_navigation.dart';
 import 'agent_test_support.dart';
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   test('legacy launch values retain the four upstream page meanings', () {
     expect([0, 1, 2, 3].map(agentInitialPage), [0, 1, 3, 4]);
     expect(['0', '1', '2', '3'].map(agentInitialPage), [0, 1, 3, 4]);
@@ -348,7 +349,7 @@ void main() {
           expect(find.text('运行中的补充要求'), findsOneWidget);
           expect(
             tester
-                .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+                .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
                 .map((w) => w.data),
             ['正文步骤1', '正文步骤2', '正文步骤3'],
           );
@@ -405,7 +406,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             tester
-                .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+                .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
                 .map((w) => w.data),
             ['正文步骤3'],
           );
@@ -418,7 +419,7 @@ void main() {
           expect(find.text('运行中的补充要求'), findsOneWidget);
           expect(
             tester
-                .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+                .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
                 .map((w) => w.data),
             ['正文步骤1', '正文步骤2', '正文步骤3'],
           );

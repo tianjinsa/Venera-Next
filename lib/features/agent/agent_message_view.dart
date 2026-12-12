@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
@@ -12,6 +13,7 @@ import 'package:venera_next/components/mobile_ui.dart';
 import 'agent_disclosure.dart';
 import 'agent_image_view.dart';
 import 'agent_models.dart';
+import 'agent_markdown.dart';
 import 'agent_text_view.dart';
 import 'agent_stream_tail.dart';
 
@@ -239,6 +241,7 @@ class AgentMessageParts extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: _CachedMarkdown(
             key: streamKey ?? ValueKey('${message.id}-$index'),
+            versionKey: (message.conversationId, message.id, index),
             text: text,
             livePart: live ? part : null,
             finishedPart: animate && message.state == 'done' ? part : null,
@@ -546,7 +549,24 @@ String agentToolCaption(AgentJson part) {
   return '';
 }
 
+class AgentMarkdownScope extends InheritedWidget {
+  const AgentMarkdownScope({
+    super.key,
+    required this.queue,
+    required super.child,
+  });
+  final AgentMarkdownQueue queue;
+
+  static AgentMarkdownQueue? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AgentMarkdownScope>()?.queue;
+
+  @override
+  bool updateShouldNotify(AgentMarkdownScope oldWidget) =>
+      queue != oldWidget.queue;
+}
+
 class _CachedMarkdown extends StatefulWidget {
+  final AgentPartKey versionKey;
   final String text;
   final Future<void> Function(String?) onLink;
   final AgentJson? livePart;
@@ -554,6 +574,7 @@ class _CachedMarkdown extends StatefulWidget {
   const _CachedMarkdown({
     super.key,
     required this.text,
+    required this.versionKey,
     required this.livePart,
     required this.finishedPart,
     required this.onLink,
@@ -564,7 +585,38 @@ class _CachedMarkdown extends StatefulWidget {
 }
 
 class _CachedMarkdownState extends State<_CachedMarkdown> {
-  final _chunker = AgentMarkdownChunker();
+  AgentMarkdownQueue? _local;
+  AgentMarkdownQueue? _queue;
+  AgentDocument? _prepared;
+  Widget? _previous;
+  String _rendered = '';
+  String? _requested;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final queue =
+        AgentMarkdownScope.maybeOf(context) ??
+        (_local ??= AgentMarkdownQueue.create(AgentMarkdownCache()));
+    if (_queue != queue || !TickerMode.valuesOf(context).enabled) {
+      _queue?.cancel(this);
+      _requested = null;
+      _queue = queue;
+    }
+  }
+
+  @override
+  void dispose() {
+    _queue?.cancel(this);
+    _local?.dispose();
+    super.dispose();
+  }
+
+  void _ready(AgentDocument chunks) {
+    if (!mounted) return;
+    setState(() => _prepared = chunks);
+  }
+
   final _chunkKeys = <GlobalKey>[];
 
   static final _seen = Expando<bool>();
@@ -713,6 +765,14 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   @override
   void didUpdateWidget(_CachedMarkdown oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.versionKey != oldWidget.versionKey) {
+      _queue?.cancel(this);
+      _previous = null;
+      _requested = null;
+      _prepared = null;
+      _settle();
+      return;
+    }
     if (widget.text == oldWidget.text &&
         identical(widget.livePart, oldWidget.livePart) &&
         identical(widget.finishedPart, oldWidget.finishedPart)) {
@@ -749,7 +809,39 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   @override
   Widget build(BuildContext context) {
     if (_presentation case final cached?) return cached;
-    final chunks = _chunker.split(_visible);
+    if (!TickerMode.valuesOf(context).enabled)
+      return _previous ?? const SizedBox(height: 56);
+    if (_requested != _visible) {
+      _requested = _visible;
+      _prepared = _queue!.request(
+        this,
+        widget.versionKey,
+        _visible,
+        _ready,
+        live: widget.livePart != null || _finishing,
+      );
+    }
+    final chunks = _prepared;
+    if (chunks == null) {
+      // Preserve the last laid-out prefix while the next slice is in flight.
+      // Replacements (edits, display_text, different sessions) never show it.
+      if (_previous != null && _visible.startsWith(_rendered)) {
+        return _previous!;
+      }
+      return SizedBox(
+        height: 56,
+        child: Center(
+          child: SizedBox(
+            width: 48,
+            child: LinearProgressIndicator(
+              semanticsLabel: '正在排版消息',
+              value: MediaQuery.disableAnimationsOf(context) ? .5 : null,
+            ),
+          ),
+        ),
+      );
+    }
+    _rendered = _visible;
     // A shared selection region avoids a separate scrollable EditableText for
     // every paragraph, while preserving long-press selection and link taps.
     // Long responses are parsed in stable chunks: while streaming, only the
@@ -758,7 +850,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       if (index == _chunkKeys.length) _chunkKeys.add(GlobalKey());
       final body = _MarkdownChunk(
         key: _chunkKeys[index],
-        text: chunks[index],
+        chunk: chunks[index],
         onLink: widget.onLink,
       );
       if (index != chunks.length - 1 ||
@@ -768,7 +860,9 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       return AgentStreamTail(
         suffix: _suffix,
         end: _shown,
-        onSettled: _painted,
+        onSettled: () {
+          if (_rendered == _visible) _painted();
+        },
         duration: _sweep,
         child: body,
       );
@@ -793,7 +887,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
         ],
       ),
     );
-    return _presentation = Listener(
+    return _previous = _presentation = Listener(
       onPointerDown: widget.livePart == null
           ? null
           : (event) => _pointers.add(event.pointer),
@@ -805,9 +899,9 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
 }
 
 class _MarkdownChunk extends StatefulWidget {
-  final String text;
+  final AgentMarkdownChunk chunk;
   final Future<void> Function(String?) onLink;
-  const _MarkdownChunk({super.key, required this.text, required this.onLink});
+  const _MarkdownChunk({super.key, required this.chunk, required this.onLink});
   @override
   State<_MarkdownChunk> createState() => _MarkdownChunkState();
 }
@@ -817,7 +911,7 @@ class _MarkdownChunkState extends State<_MarkdownChunk> {
   @override
   void didUpdateWidget(covariant _MarkdownChunk oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _body = null;
+    if (oldWidget.chunk.source != widget.chunk.source) _body = null;
   }
 
   @override
@@ -854,14 +948,96 @@ class _MarkdownChunkState extends State<_MarkdownChunk> {
         width: .6,
       ),
     );
-    return _body = MarkdownBody(
-      data: widget.text,
-      selectable: false,
+    return _body = _PreparedBody(
+      chunk: widget.chunk,
       imageBuilder: (_, _, _) => const Text('[图片已省略]'),
       onTapLink: (_, href, _) => widget.onLink(href),
       styleSheet: styleSheet,
-      builders: {'pre': AgentCodeBlockBuilder(styleSheet)},
+      builders: {'pre': AgentCodeBlockBuilder(styleSheet, widget.chunk.code)},
     );
+  }
+}
+
+/// Reuse the package's public AST builder and MarkdownBody layout without
+/// invoking MarkdownWidget's synchronous source parser a second time.
+class _PreparedBody extends MarkdownBody {
+  _PreparedBody({
+    required this.chunk,
+    required super.imageBuilder,
+    required super.onTapLink,
+    required super.styleSheet,
+    required super.builders,
+  }) : super(data: chunk.source);
+
+  final AgentMarkdownChunk chunk;
+
+  @override
+  State<_PreparedBody> createState() => _PreparedBodyState();
+
+  Widget layout(BuildContext context, List<Widget> children) =>
+      build(context, children);
+}
+
+class _PreparedBodyState extends State<_PreparedBody>
+    implements MarkdownBuilderDelegate {
+  final _links = <TapGestureRecognizer>[];
+  Widget? _content;
+
+  @override
+  GestureRecognizer createLink(String text, String? href, String title) {
+    final link = TapGestureRecognizer()
+      ..onTap = () => widget.onTapLink?.call(text, href, title);
+    _links.add(link);
+    return link;
+  }
+
+  @override
+  TextSpan formatText(MarkdownStyleSheet styleSheet, String code) =>
+      TextSpan(style: styleSheet.code, text: code);
+
+  void _clear() {
+    for (final link in _links) {
+      link.dispose();
+    }
+    _links.clear();
+    _content = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _clear();
+  }
+
+  @override
+  void didUpdateWidget(_PreparedBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_content case final content?) return content;
+    final builder = MarkdownBuilder(
+      delegate: this,
+      selectable: false,
+      styleSheet: widget.styleSheet!,
+      imageDirectory: null,
+      imageBuilder: widget.imageBuilder,
+      checkboxBuilder: null,
+      bulletBuilder: null,
+      builders: widget.builders,
+      paddingBuilders: widget.paddingBuilders,
+      fitContent: widget.fitContent,
+      listItemCrossAxisAlignment: widget.listItemCrossAxisAlignment,
+    );
+    return _content = widget.layout(context, builder.build(widget.chunk.nodes));
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
   }
 }
 

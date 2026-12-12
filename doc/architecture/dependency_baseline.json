@@ -884,6 +884,7 @@
     "features/agent/agent_context.dart",
     "features/agent/agent_files.dart",
     "features/agent/agent_http_adapter.dart",
+    "features/agent/agent_markdown.dart",
     "features/agent/agent_model_discovery.dart",
     "features/agent/agent_models.dart",
     "features/agent/agent_protocol.dart",

@@ -99,6 +99,7 @@ class _TabHostState extends State<_TabHost> {
 }
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   TestWidgetsFlutterBinding.ensureInitialized();
   final previewFont = Platform.environment['AGENT_UI_PREVIEW_FONT'];
   final previewDirectory = Platform.environment['AGENT_UI_PREVIEW_DIR'];

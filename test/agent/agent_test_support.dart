@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/foundation/app.dart';
+import 'package:venera_next/features/agent/agent_markdown.dart';
 
 /// Never let storage tests discover a real user's application directory.
 void configureAgentTestPaths(String path) {
@@ -103,4 +104,29 @@ Future<List<int>> agentGlyphInk(
       image.dispose();
     }
   }))!;
+}
+
+/// Virtual time cannot advance isolate ports. Keep the real Markdown parser,
+/// AST renderer, highlight tokens and frame-by-frame gesture assertions.
+/// agent_markdown_worker_test and agent_tab_bench exercise real delivery.
+void useFrameSynchronousMarkdown() {
+  AgentMarkdownQueue.factoryForTesting = _FrameQueue.new;
+  addTearDown(() => AgentMarkdownQueue.factoryForTesting = null);
+}
+
+class _FrameQueue extends AgentMarkdownQueue {
+  _FrameQueue(super.cache);
+
+  final _parser = AgentMarkdownParser();
+
+  @override
+  AgentDocument request(
+    Object owner,
+    AgentPartKey key,
+    String text,
+    void Function(AgentDocument) ready, {
+    required bool live,
+  }) {
+    return _parser.parse(text);
+  }
 }

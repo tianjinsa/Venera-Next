@@ -1,0 +1,320 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/components/navigation_bar.dart';
+import 'package:venera_next/features/agent/agent_integration.dart';
+import 'package:venera_next/features/agent/agent_markdown.dart';
+import 'package:venera_next/features/agent/agent_message_view.dart';
+import 'package:venera_next/features/agent/agent_models.dart';
+import 'package:venera_next/features/agent/agent_session.dart';
+import 'package:venera_next/features/agent/agent_stream_tail.dart';
+
+import 'agent_test_support.dart';
+
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  final clock = Stopwatch()..start();
+  while (!done()) {
+    if (clock.elapsed > const Duration(seconds: 10)) fail('No worker result');
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 2)),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+}
+
+Widget _body(AgentMessage message) => MaterialApp(
+  builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: AgentMessageParts(
+        key: ValueKey(message.id),
+        message: message,
+        busy: message.state == 'running',
+        indices: const [0],
+        canRetry: (_) => false,
+        onRetry: (_) {},
+        onShowcase: (_) {},
+        hasUndo: (_) => false,
+        onUndo: (_) {},
+      ),
+    ),
+  ),
+);
+
+void main() {
+  test(
+    'worker coalesces pending and in-flight revisions, isolates cache keys',
+    () async {
+      const key = ('a', 'id', 0);
+      final cache = AgentMarkdownCache();
+      final queue = AgentMarkdownQueue(cache);
+      addTearDown(queue.dispose);
+      final owner = Object();
+      final first = Completer<AgentDocument>();
+      expect(
+        queue.request(owner, key, '**A**', first.complete, live: false),
+        isNull,
+      );
+      final tree = await first.future;
+      expect(cache.lookup(key, '**A**'), same(tree));
+      expect(cache.lookup(key, '**B**'), isNull);
+      expect(cache.lookup(('b', 'id', 0), '**A**'), isNull);
+      expect(cache.lookup(('a', 'id', 1), '**A**'), isNull);
+      final published = <String>[];
+      final finish = Completer<void>();
+      for (var i = 0; i <= 150; i++) {
+        queue.request(owner, key, 'version $i', (result) {
+          published.add(result.single.source);
+          if (i == 150) finish.complete();
+        }, live: true);
+      }
+      final other = Object();
+      queue.request(
+        other,
+        ('b', 'id', 0),
+        'cancelled',
+        (_) => fail('cancelled'),
+        live: false,
+      );
+      queue.cancel(other);
+      await finish.future;
+      expect(published, ['version 150']);
+      expect(cache.lookup(key, '**A**'), isNull);
+      expect(cache.lookup(key, 'version 150'), isNotNull);
+      expect(cache.lookup(('b', 'id', 0), 'cancelled'), isNull);
+      for (var i = 0; i < 100; i++) {
+        cache.store(('a', '$i', 0), 'item', tree);
+      }
+      expect(cache.lookup(key, 'version 150'), isNull);
+      expect(cache.lookup(('a', '99', 0), 'item'), same(tree));
+    },
+  );
+
+  testWidgets(
+    'large code is highlighted, scrollable and copied in full before expansion',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(380, 740);
+      addTearDown(tester.view.reset);
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      final code = List.generate(
+        500,
+        (i) => 'const int item$i = $i; // ${'wide' * 20}',
+      ).join('\n');
+      final msg = AgentMessage(
+        id: 'fence',
+        conversationId: 'a',
+        role: 'assistant',
+        createdAt: 0,
+        parts: [
+          {'type': 'text', 'text': '```cpp\n$code\n```'},
+        ],
+      );
+      await tester.pumpWidget(_body(msg));
+      final loading = find.byType(LinearProgressIndicator);
+      expect(loading, findsOneWidget);
+      final placeholder = tester.getRect(loading);
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(tester.getRect(loading), placeholder);
+      final expand = find.text('展开完整代码');
+      await _until(tester, () => expand.evaluate().isNotEmpty);
+      expect(loading, findsNothing);
+      expect(find.textContaining('item0 =', findRichText: true), findsNothing);
+      final tail = find.textContaining('item499 =', findRichText: true);
+      expect(tail, findsOneWidget);
+      final colors = <Color>{};
+      tester.widget<RichText>(tail).text.visitChildren((span) {
+        if (span.style?.color case final color?) colors.add(color);
+        return true;
+      });
+      expect(colors.length, greaterThan(1));
+      await tester.tap(find.byIcon(Icons.copy_outlined));
+      expect(copied, code);
+      final horizontal = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axisDirection == AxisDirection.right,
+      );
+      final position = tester.state<ScrollableState>(horizontal).position;
+      await tester.dragFrom(
+        tester.getTopLeft(horizontal) + const Offset(260, 60),
+        const Offset(-120, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(50));
+      await tester.tap(expand);
+      await tester.pump();
+      expect(
+        find.textContaining('item0 =', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        tester.state<ScrollableState>(horizontal).position,
+        same(position),
+      );
+      expect(tail, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'real streaming worker settles the final revision without replaying obsolete text',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final part = <String, dynamic>{'type': 'text', 'text': 'start'};
+      final message = AgentMessage(
+        id: 'stream',
+        conversationId: 'c',
+        role: 'assistant',
+        createdAt: 0,
+        state: 'running',
+        parts: [part],
+      );
+      await tester.pumpWidget(_body(message));
+      await _until(
+        tester,
+        () => find.byType(AgentStreamTail).evaluate().isNotEmpty,
+      );
+      for (var i = 0; i < 24; i++) {
+        part['text'] += '\n\npacket $i ${'甲' * 128}';
+        await tester.pumpWidget(
+          _body(message),
+          duration: const Duration(milliseconds: 16),
+        );
+      }
+      part['display_text'] = '**replacement**';
+      message.state = 'done';
+      await tester.pumpWidget(_body(message));
+      await _until(
+        tester,
+        () =>
+            find.text('replacement', findRichText: true).evaluate().isNotEmpty,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AgentStreamTail), findsNothing);
+      expect(
+        tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>()).data,
+        '**replacement**',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'rapid tab and conversation changes cancel old work and reenter at the tail',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final root = Directory.systemTemp.createTempSync('agent-worker-');
+      configureAgentTestPaths(root.path);
+      addTearDown(() async {
+        await AgentSession.reset();
+        root.deleteSync(recursive: true);
+      });
+      final controller = (await tester.runAsync(AgentSession.open))!;
+      final store = controller.store;
+      final original = controller.conversation;
+      final next = store.createConversation();
+      void save(String id, String conversation, String text) =>
+          store.saveMessage(
+            AgentMessage(
+              id: id,
+              role: 'assistant',
+              createdAt: 1,
+              conversationId: conversation,
+              parts: [
+                {'type': 'text', 'text': text},
+              ],
+            ),
+          );
+      save(
+        'old',
+        original.id,
+        '```cpp\n${'const int a = 1;\n' * 3000}```\n\nold reply',
+      );
+      save('new', next.id, '${'new content\n\n' * 35}**end of reply**');
+      controller.reload();
+      final key = GlobalKey<NaviPaneState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+          home: Material(
+            child: NaviPane(
+              key: key,
+              navigatorKey: GlobalKey<NavigatorState>(),
+              observer: NaviObserver(),
+              paneItems: [
+                PaneItemEntry(
+                  label: 'Home',
+                  icon: Icons.home,
+                  activeIcon: Icons.home,
+                  mobileGlyph: MobileNavGlyphs.home,
+                ),
+                agentPaneItem,
+              ],
+              paneActions: const [],
+              pageBuilder: (i) => i == 0
+                  ? const Text('Welcome')
+                  : const AgentPage(key: PageStorageKey('agent')),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> switchTo(int i) async {
+        key.currentState!.updatePage(i);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+      }
+
+      await switchTo(1);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await switchTo(0);
+      await switchTo(1);
+      expect(find.byType(AgentPage), findsOneWidget);
+      await controller.selectConversation(next);
+      await tester.pump();
+      await controller.selectConversation(original);
+      await tester.pump();
+      await controller.selectConversation(next);
+      await tester.pump();
+      final latest = find.text('end of reply', findRichText: true);
+      await _until(tester, () => latest.evaluate().isNotEmpty);
+      final list = find.byKey(const ValueKey('agent-messages'));
+      ScrollPosition position() =>
+          tester.widget<ScrollView>(list).controller!.position;
+      expect(position().extentAfter, lessThan(1));
+      expect(position().maxScrollExtent, greaterThan(300));
+      expect(find.text('old reply', findRichText: true), findsNothing);
+      await switchTo(0);
+      await tester.pumpAndSettle();
+      expect(find.byType(AgentPage), findsNothing);
+      await switchTo(1);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(latest, findsOneWidget);
+      expect(position().extentAfter, lessThan(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

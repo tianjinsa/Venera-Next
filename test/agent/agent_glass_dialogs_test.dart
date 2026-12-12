@@ -24,6 +24,7 @@ class _ReplyClient extends AgentClient {
 }
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
   late AgentStore store;

@@ -11,6 +11,7 @@ import 'agent_images_resources_test.dart' show resourceImage;
 import 'agent_test_support.dart';
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   const model = AgentModel(
     id: 'vision',
     name: '识图模型',

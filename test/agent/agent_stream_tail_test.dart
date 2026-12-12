@@ -12,7 +12,8 @@ import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_stream_tail.dart';
 import 'package:venera_next/features/agent/agent_store.dart';
 
-import 'agent_test_support.dart' show agentGlyphInk;
+import 'agent_test_support.dart'
+    show agentGlyphInk, useFrameSynchronousMarkdown;
 
 const _scene = ValueKey('reply-scene');
 
@@ -66,6 +67,7 @@ Future<List<int>> _ink(WidgetTester tester, String text, {int? limit}) async {
 }
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   testWidgets(
     'timed large packets sustain the writing front until the next packet',
     (tester) async {
@@ -83,7 +85,7 @@ void main() {
         state: 'running',
       );
       String visible() => tester
-          .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+          .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
           .map((b) => b.data)
           .join();
       var maxPending = 0, firstInkMs = -1, idleMs = 0, tailMs = 0;
@@ -146,7 +148,7 @@ void main() {
     part['text'] += '甲乙丙丁' * 24;
     await tester.pumpWidget(_reply(message));
     String visible() =>
-        tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data;
+        tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>()).data;
     expect(visible().length, inExclusiveRange(2, 98));
     for (var i = 0; i < 100; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -188,10 +190,12 @@ void main() {
       expect(second.take(2), old);
       expect(second[2], lessThanOrEqualTo(partial.last));
       expect(second.last, greaterThan(second[2] + 25));
-      final markdown = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+      final markdown = tester.widget<MarkdownBody>(
+        find.bySubtype<MarkdownBody>(),
+      );
       await tester.pump(const Duration(milliseconds: 40));
       expect(
-        tester.widget<MarkdownBody>(find.byType(MarkdownBody)),
+        tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>()),
         same(markdown),
       );
       final beforeRebuild = await _ink(tester, '旧字甲甲');
@@ -327,7 +331,7 @@ void main() {
           final theme = Theme.of(tester.element(rich));
           final decoration =
               tester
-                      .widget<MarkdownBody>(find.byType(MarkdownBody))
+                      .widget<MarkdownBody>(find.bySubtype<MarkdownBody>())
                       .styleSheet!
                       .codeblockDecoration!
                   as BoxDecoration;
@@ -401,7 +405,7 @@ void main() {
     const text = '旧甲乙丙丁';
     part['text'] = text;
     await tester.pumpWidget(_reply(message));
-    final body = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+    final body = tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>());
     final paragraph = tester.renderObject<RenderParagraph>(
       find.byWidgetPredicate(
         (w) => w is RichText && w.text.toPlainText() == text,
@@ -416,7 +420,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       frames.add(await _ink(tester, text));
       expect(
-        tester.widget<MarkdownBody>(find.byType(MarkdownBody)),
+        tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>()),
         same(body),
       );
       if (i < 4) await tester.pump(const Duration(milliseconds: 16));
@@ -484,7 +488,7 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(
-        tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
+        tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>()).data,
         original,
       );
       await tester.tap(find.text('Copy'));
@@ -495,7 +499,7 @@ void main() {
           .clearSelection();
       await tester.pumpAndSettle();
       expect(
-        tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
+        tester.widget<MarkdownBody>(find.bySubtype<MarkdownBody>()).data,
         part['text'],
       );
     },
@@ -548,7 +552,7 @@ void main() {
     await tester.pumpWidget(_reply(message));
     await tester.pumpAndSettle();
     String shown() => tester
-        .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+        .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
         .map((b) => b.data)
         .join();
     part['text'] += '甲乙丙丁';

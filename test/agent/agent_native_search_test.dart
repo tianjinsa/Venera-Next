@@ -84,6 +84,7 @@ const _openAiMessage = <String, dynamic>{
 };
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   TestWidgetsFlutterBinding.ensureInitialized();
 
   for (final protocol in [AgentProtocol.responses, AgentProtocol.messages]) {
@@ -603,7 +604,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final markdown = tester.widget<MarkdownBody>(find.byType(MarkdownBody));
+      final markdown = tester.widget<MarkdownBody>(
+        find.bySubtype<MarkdownBody>(),
+      );
       expect(
         markdown.data,
         contains('[Venera Prime](<https://example.org/prime>)'),

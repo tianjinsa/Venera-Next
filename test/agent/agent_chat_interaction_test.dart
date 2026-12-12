@@ -41,6 +41,7 @@ class _StreamingClient extends AgentClient {
 }
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   const model = AgentModel(
     id: 'streaming',
     name: '流式模型',

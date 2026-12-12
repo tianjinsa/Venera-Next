@@ -5,6 +5,8 @@ import 'package:venera_next/features/agent/agent_message_view.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_text_view.dart';
 
+import 'agent_test_support.dart' show useFrameSynchronousMarkdown;
+
 String _longReply(int paragraphs) => [
   for (var i = 0; i < paragraphs; i++)
     '## 第 $i 节\n\n${'这一段介绍漫画的剧情与人物。' * 12}\n\n'
@@ -38,6 +40,7 @@ Widget _message(String text) => MaterialApp(
 );
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   test('markdown chunks reassemble exactly and respect block structure', () {
     final text = _longReply(30);
     final chunks = agentMarkdownChunks(text);
@@ -99,14 +102,14 @@ void main() {
     final text = _longReply(12);
     await tester.pumpWidget(_message(text));
     final bodies = tester
-        .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+        .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
         .toList();
     expect(bodies.length, agentMarkdownChunks(text).length);
     expect(bodies.map((b) => b.data).join('\n\n').length, greaterThan(0));
 
     await tester.pumpWidget(_message('$text\n\n追加的新段落'));
     final updated = tester
-        .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+        .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
         .toList();
     // Unchanged chunks reuse their widget, so Flutter skips their subtree.
     for (var i = 0; i < bodies.length - 1; i++) {

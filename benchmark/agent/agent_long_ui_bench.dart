@@ -249,6 +249,12 @@ int _parseSamples(List<String> samples) {
   return nodes;
 }
 
+// Isolate ports advance on the real event loop, outside the virtual clock.
+// Give the worker a turn between frames, outside pump timing samples.
+Future<void> _receive(WidgetTester tester) => tester.runAsync(
+  () => Future<void>.delayed(const Duration(milliseconds: 1)),
+);
+
 Future<void> _replayScroll(
   WidgetTester tester,
   _Packets packets,
@@ -282,6 +288,7 @@ Future<void> _replayScroll(
     bool following = false,
     Future<void> Function()? input,
   }) async {
+    await _receive(tester);
     final before = position.pixels;
     final needsFollow = following && position.extentAfter > 1;
     final clock = Stopwatch()..start();
@@ -486,7 +493,15 @@ void main() {
               home: AgentPage(controller: controller),
             ),
           );
-          await tester.pumpAndSettle();
+          final loading = find.byType(LinearProgressIndicator);
+          final opening = Stopwatch()..start();
+          while (tester.binding.hasScheduledFrame ||
+              loading.evaluate().isNotEmpty) {
+            if (opening.elapsed.inSeconds > 10)
+              fail('Opening history timed out');
+            await _receive(tester);
+            await tester.pump(_step);
+          }
           expect(controller.messages, hasLength(160));
           running = controller.send('Continue the long conversation');
           for (var i = 0; i < 20 && packets._receive == null; i++) {
@@ -509,7 +524,9 @@ void main() {
                 widget.messages.first.id.startsWith('answer-')) {
               oldTurnBuilds++;
             }
-            final name = widget.runtimeType.toString();
+            final name = widget is MarkdownBody
+                ? 'MarkdownBody'
+                : widget.runtimeType.toString();
             builds.update(name, (count) => count + 1, ifAbsent: () => 1);
           };
           if (_scrollProbe) {
@@ -554,16 +571,18 @@ void main() {
             );
           }
           for (var i = 0; i < 30; i++) {
+            await _receive(tester);
             await tester.pump(const Duration(milliseconds: 80));
           }
           for (var i = 0; i < 3; i++) {
             scroll.jumpTo(scroll.position.maxScrollExtent);
             await tester.pump(const Duration(milliseconds: 32));
           }
-          if (!_fenceProbe) expect(find.byType(MarkdownBody), findsWidgets);
+          if (!_fenceProbe)
+            expect(find.bySubtype<MarkdownBody>(), findsWidgets);
           final times = <int>[];
           final settledMarkdown = tester
-              .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+              .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
               .toSet();
           final phases = await tester.runAsync(_Phases.start);
           builds.clear();
@@ -579,6 +598,7 @@ void main() {
           }
           for (final packet in deliveries) {
             packets.add(packet);
+            await _receive(tester);
             final clock = Stopwatch()..start();
             if (_fenceProbe) {
               for (var i = 0; i < 5; i++) {
@@ -605,12 +625,13 @@ void main() {
                 lastSweep = tail.duration;
                 break;
               }
+              await _receive(tester);
               await tester.pump(const Duration(milliseconds: 16));
             }
             expect(lastSweep, isNotNull);
           }
           final retained = tester
-              .widgetList<MarkdownBody>(find.byType(MarkdownBody))
+              .widgetList<MarkdownBody>(find.bySubtype<MarkdownBody>())
               .where(settledMarkdown.contains)
               .length;
           print(

@@ -8,6 +8,8 @@ import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_message_view.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 
+import 'agent_test_support.dart' show useFrameSynchronousMarkdown;
+
 const _phones = TargetPlatformVariant({
   TargetPlatform.android,
   TargetPlatform.iOS,
@@ -113,6 +115,7 @@ Offset _glyphCenter(WidgetTester tester, String prefix, {int offset = 3}) {
 }
 
 void main() {
+  setUp(useFrameSynchronousMarkdown);
   testWidgets('touch dragging a user message bubble scrolls the conversation', (
     tester,
   ) async {
@@ -242,7 +245,7 @@ void main() {
       final source = '```text\n$code\n```';
       final vertical = await _pumpMessage(tester, source);
       final style = tester
-          .widget<MarkdownBody>(find.byType(MarkdownBody))
+          .widget<MarkdownBody>(find.bySubtype<MarkdownBody>())
           .styleSheet;
       final horizontal = find.byWidgetPredicate(
         (widget) =>

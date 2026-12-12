@@ -1,18 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:flutter/services.dart';
-import 'package:re_highlight/languages/all.dart';
-import 'package:re_highlight/re_highlight.dart';
 import 'package:re_highlight/styles/github-dark.dart';
 import 'package:re_highlight/styles/github.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'agent_markdown.dart';
+
 /// Keep Markdown's parsed code, decoration and one horizontal scroll surface.
 /// Lay out complete lines in reusable paragraphs as the parser's tail grows.
 class AgentCodeBlockBuilder extends MarkdownElementBuilder {
-  AgentCodeBlockBuilder(this.styleSheet);
+  AgentCodeBlockBuilder(this.styleSheet, this.paragraphs);
+
+  final Map<md.Element, List<AgentCodeParagraph>> paragraphs;
 
   final MarkdownStyleSheet styleSheet;
 
@@ -23,7 +25,7 @@ class AgentCodeBlockBuilder extends MarkdownElementBuilder {
     TextStyle? preferredStyle,
     TextStyle? parentStyle,
   ) {
-    final code = element.textContent;
+    final code = agentCodeText(element);
     final theme = Theme.of(context);
     final style = theme.textTheme.bodyMedium!.copyWith(
       color: theme.colorScheme.onSurface,
@@ -31,16 +33,10 @@ class AgentCodeBlockBuilder extends MarkdownElementBuilder {
       fontFamilyFallback: const ['Roboto Mono', 'Courier New'],
       fontSize: styleSheet.code!.fontSize,
     );
-    final codeElement = element.children?.firstOrNull;
-    final marker = codeElement is md.Element
-        ? codeElement.attributes['class']
-        : null;
-    final language = marker != null && marker.startsWith('language-')
-        ? marker.substring('language-'.length)
-        : null;
     return _CodeBlock(
-      text: code.endsWith('\n') ? code.substring(0, code.length - 1) : code,
-      language: language,
+      text: code,
+      paragraphs: paragraphs[element]!,
+      language: agentCodeLanguage(element),
       brightness: theme.brightness,
       padding: styleSheet.codeblockPadding!,
       style: style,
@@ -59,6 +55,7 @@ class AgentCodeBlockBuilder extends MarkdownElementBuilder {
 class _CodeBlock extends StatefulWidget {
   const _CodeBlock({
     required this.text,
+    required this.paragraphs,
     required this.language,
     required this.brightness,
     required this.padding,
@@ -68,6 +65,7 @@ class _CodeBlock extends StatefulWidget {
   });
 
   final String text;
+  final List<AgentCodeParagraph> paragraphs;
   final String? language;
   final Brightness brightness;
   final EdgeInsets padding;
@@ -82,11 +80,11 @@ class _CodeBlock extends StatefulWidget {
 class _CodeBlockState extends State<_CodeBlock> {
   final _scroll = ScrollController();
   final _selection = _CodeSelection();
-  static final _highlighter = Highlight()
-    ..registerLanguages(builtinAllLanguages);
-
-  final _paragraphs = <({int start, Text view})>[];
-  String _previous = '';
+  final _paragraphs = <(String, Text)>[];
+  // Don't collapse an already visible fence midway through a stream.
+  late bool _expanded = widget.paragraphs.length <= 12;
+  static const _previewCount = 4;
+  bool get _collapsed => !_expanded && widget.paragraphs.length > 12;
   Widget? _content;
 
   @override
@@ -98,61 +96,53 @@ class _CodeBlockState extends State<_CodeBlock> {
         oldWidget.language != widget.language ||
         oldWidget.brightness != widget.brightness) {
       _paragraphs.clear();
-      _previous = '';
       _content = null;
     }
     if (oldWidget.text != widget.text) _content = null;
   }
 
-  TextSpan _format(String text) {
-    final language = switch (widget.language?.toLowerCase()) {
-      'shell' => 'bash',
-      'c++' => 'cpp',
-      final language => language,
-    };
-    // Keep unusually long unbroken lines from monopolizing the UI isolate.
-    if (language == null ||
-        text.length > 8192 ||
-        _highlighter.getLanguage(language) == null) {
-      return TextSpan(text: text);
-    }
-    final renderer = TextSpanRenderer(
-      null,
-      widget.brightness == Brightness.dark ? githubDarkTheme : githubTheme,
+  TextSpan _format(AgentCodeParagraph paragraph) {
+    if (paragraph.tokens.isEmpty) return TextSpan(text: paragraph.text);
+    final theme = widget.brightness == Brightness.dark
+        ? githubDarkTheme
+        : githubTheme;
+    return TextSpan(
+      children: [
+        for (final (scope, text) in paragraph.tokens)
+          TextSpan(text: text, style: theme[scope]),
+      ],
     );
-    _highlighter.highlight(code: text, language: language).render(renderer);
-    return renderer.span ?? TextSpan(text: text);
   }
 
   Widget _buildParagraphs() {
-    final text = widget.text;
-    if (!text.startsWith(_previous)) _paragraphs.clear();
-    // Only the last paragraph can extend or acquire a new line boundary.
-    var start = _paragraphs.isEmpty ? 0 : _paragraphs.removeLast().start;
-    while (true) {
-      // A line can be longer than the target size. Never wrap or split one.
-      final newline = text.indexOf('\n', (start + 768).clamp(0, text.length));
-      final end = newline < 0 ? text.length : newline;
-      final slice = text.substring(start, end);
+    final parts = widget.paragraphs;
+    final start = _collapsed ? parts.length - _previewCount : 0;
+    // Keep laid-out complete paragraphs across stream updates. A very large
+    // fence initially exposes its newest lines and still copies the full code.
+    var retained = 0;
+    while (retained < _paragraphs.length &&
+        retained + start < parts.length &&
+        _paragraphs[retained].$1 == parts[retained + start].text) {
+      retained++;
+    }
+    _paragraphs.length = retained;
+    for (final part in parts.skip(start + retained)) {
       _paragraphs.add((
-        start: start,
-        view: Text.rich(
-          _format(slice),
+        part.text,
+        Text.rich(
+          _format(part),
           style: widget.style,
           strutStyle: widget.strut,
           textScaler: widget.scaler,
         ),
       ));
-      if (newline < 0) break;
-      start = end + 1;
     }
-    _previous = text;
     return SelectionContainer(
       delegate: _selection,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [for (final paragraph in _paragraphs) paragraph.view],
+        children: [for (final paragraph in _paragraphs) paragraph.$2],
       ),
     );
   }
@@ -189,6 +179,16 @@ class _CodeBlockState extends State<_CodeBlock> {
           ),
         ),
         Divider(height: 1, color: scheme.outlineVariant),
+        if (_collapsed)
+          SelectionContainer.disabled(
+            child: TextButton(
+              onPressed: () => setState(() {
+                _expanded = true;
+                _content = null;
+              }),
+              child: const Text('展开完整代码'),
+            ),
+          ),
         ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: SingleChildScrollView(

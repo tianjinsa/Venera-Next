@@ -6,7 +6,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent, ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:prism_ui/common_button.dart'
     as prism
@@ -27,6 +27,7 @@ import 'agent_action_button.dart';
 import 'agent_floating_composer.dart';
 import 'agent_history_view.dart';
 import 'agent_images.dart';
+import 'agent_markdown.dart';
 import 'agent_message_view.dart';
 import 'agent_mobile_sheet.dart';
 import 'agent_model_header.dart';
@@ -74,7 +75,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   String? _draftConversation;
   bool _pickingAttachments = false;
   final _historySearch = TextEditingController();
-  final _scroll = _ConversationScrollController();
+  late final _scroll = _ConversationScrollController(
+    () => _canFollow && _controller?.busy == false,
+  );
   static const _batch = 16;
   static const _tail = ValueKey('agent-tail');
   int? _center;
@@ -105,6 +108,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     super.deactivate();
   }
 
+  AgentMarkdownQueue? _markdown;
   final _streamKeys = Expando<GlobalKey>();
   bool _smoothFollow = false;
 
@@ -166,6 +170,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     if (_draftConversation != conversationId && conversationId != null) {
       _rememberPosition();
       _draftConversation = conversationId;
+      _markdown?.dispose();
+      _markdown = AgentMarkdownQueue.create(
+        AgentMarkdownCache.of(_controller!),
+      );
       _positions = PageStorage.maybeOf(context);
       final saved = _positions?.readState(
         context,
@@ -348,6 +356,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     _draft.dispose();
     _historySearch.dispose();
     _scroll.dispose();
+    _markdown?.dispose();
     _showcaseScroll.dispose();
     _belowBottom.dispose();
     super.dispose();
@@ -850,7 +859,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             onNotification: _onMessageMetrics,
             child: NotificationListener<ScrollNotification>(
               onNotification: _onMessageScroll,
-              child: _timeline(controller, bottomClearance),
+              child: AgentMarkdownScope(
+                queue: _markdown!,
+                child: _timeline(controller, bottomClearance),
+              ),
             ),
           ),
         );
@@ -862,6 +874,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       key: const ValueKey('agent-messages'),
       controller: _scroll,
       center: _tail,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(100),
       anchor: center == 0 ? 0 : 1,
       semanticChildCount: earlier + _turnStarts.length - center,
       slivers: [
@@ -1744,7 +1757,10 @@ class _FollowLatest extends ScrollActivity {
 /// PageStorage's automatic offset is shared with other scrollables on this
 /// route and cannot distinguish an old reading position from a pinned tail.
 class _ConversationScrollController extends ScrollController {
-  _ConversationScrollController() : super(keepScrollOffset: false);
+  _ConversationScrollController(this.pinHistory)
+    : super(keepScrollOffset: false);
+
+  final bool Function() pinHistory;
 
   double? restored;
 
@@ -1758,6 +1774,7 @@ class _ConversationScrollController extends ScrollController {
     context: context,
     oldPosition: oldPosition,
     restored: restored,
+    pinHistory: pinHistory,
   );
 }
 
@@ -1767,14 +1784,27 @@ class _ConversationPosition extends ScrollPositionWithSingleContext {
     required super.context,
     required super.oldPosition,
     required double? restored,
+    required this.pinHistory,
   }) : _startAtEnd = oldPosition == null && restored == null,
        super(initialPixels: restored ?? 0, keepScrollOffset: false);
 
   final bool _startAtEnd;
+  final bool Function() pinHistory;
   int _corrections = 0;
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // When a short history replaces a placeholder, stay pinned in the
+    // actual layout frame. Streaming, manual reading and drags keep control.
+    if (hasContentDimensions &&
+        pixels == this.maxScrollExtent &&
+        pixels != maxScrollExtent &&
+        maxScrollExtent.isFinite &&
+        !isScrollingNotifier.value &&
+        pinHistory()) {
+      correctPixels(maxScrollExtent);
+      return false;
+    }
     // Correct during layout, before paint. SliverList may refine its estimate
     // after laying out the last turns. Leave headroom for viewport corrections.
     if (!hasContentDimensions && maxScrollExtent.isFinite && _corrections < 7) {
