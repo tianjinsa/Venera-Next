@@ -27,6 +27,87 @@ Finder _toolbarButton(String label) => find.byWidgetPredicate(
 
 void main() {
   testWidgets(
+    'mobile selection overlays the row without shifting or narrowing its title',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 844);
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final search = TextEditingController();
+      addTearDown(search.dispose);
+      final items = [
+        for (final id in ['a', 'b'])
+          AgentConversation(
+            id: id,
+            title: '较长的历史会话标题 $id',
+            createdAt: 1,
+            updatedAt: 2,
+          ),
+      ];
+      final current = ValueNotifier('b');
+      addTearDown(current.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+          home: Scaffold(
+            body: ValueListenableBuilder<String>(
+              valueListenable: current,
+              builder: (_, id, _) => AgentHistoryPanel(
+                mobile: true,
+                conversations: items,
+                currentId: id,
+                search: search,
+                onSearch: (_) {},
+                onNew: () {},
+                onSelect: (c) => current.value = c.id,
+                onRename: (_) {},
+                onDelete: (_) async => false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final title = find.text(items.first.title);
+      final mark = find.byKey(const ValueKey('agent-history-current'));
+      final row = find.byKey(const ValueKey('history-a'));
+      final background = find
+          .ancestor(
+            of: title,
+            matching: find.byWidgetPredicate(
+              (w) => w is DecoratedBox && w.decoration is ShapeDecoration,
+            ),
+          )
+          .first;
+      Color? color() =>
+          (tester.widget<DecoratedBox>(background).decoration
+                  as ShapeDecoration)
+              .color;
+      final before = color();
+      final rect = tester.getRect(title);
+      double width() =>
+          tester.renderObject<RenderBox>(title).constraints.maxWidth;
+      final available = width();
+      expect(find.descendant(of: row, matching: mark), findsNothing);
+      await tester.tap(title);
+      await tester.pumpAndSettle();
+      expect(mark, findsOneWidget);
+      expect(tester.getTopLeft(mark), tester.getTopLeft(row));
+      expect(tester.getRect(mark).overlaps(tester.getRect(title)), isFalse);
+      expect(color(), isNot(before));
+      expect(tester.getRect(title), rect);
+      expect(width(), available);
+      await tester.longPress(title);
+      await tester.pumpAndSettle();
+      expect(mark, findsNothing);
+      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'history sheet opens every frame at tail including a revisited long conversation',
     (tester) async {
       final root = Directory.systemTemp.createTempSync('agent-history-sheet-');
@@ -81,6 +162,7 @@ void main() {
       Future<void> observe(AgentConversation target) async {
         final tail = find.text('tail ${target.title}', findRichText: true);
         var visible = 0;
+        Rect? first;
         for (var i = 0; i < 300; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 2)),
@@ -94,6 +176,8 @@ void main() {
           expect(position().isScrollingNotifier.value, isFalse);
           if (tail.evaluate().isEmpty) continue;
           expect(tester.getRect(list).overlaps(tester.getRect(tail)), isTrue);
+          first ??= tester.getRect(tail);
+          expect(tester.getRect(tail), first, reason: 'frame $i');
           if (++visible >= 25) return;
         }
         fail('target tail never became stable');

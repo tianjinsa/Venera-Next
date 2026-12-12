@@ -5,6 +5,7 @@ import 'package:prism_ui/common_button.dart'
     show ButtonStyle, TextButton;
 import 'package:prism_ui/list_row.dart' as prism show ListRow;
 import 'package:prism_ui/popup.dart' as prism show PopupMenuItem;
+import 'package:prism_ui/shape.dart' as prism show AppShape;
 import 'package:prism_ui/search_field.dart' as prism show SearchField;
 import 'package:venera_next/components/mobile_ui.dart';
 
@@ -217,6 +218,8 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     final selected = _selecting
         ? _selected.contains(conversation.id)
         : conversation.id == widget.currentId;
+    final current = selected && !_selecting;
+    final colors = Theme.of(context).colorScheme;
     final VoidCallback? onLongPress = _deleting
         ? null
         : () => _toggle(conversation);
@@ -229,50 +232,84 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
         child: GestureDetector(
           excludeFromSemantics: true,
           onLongPress: onLongPress,
-          child: prism.Card(
-            padding: EdgeInsets.zero,
-            isSelected: selected,
-            onPressed: _deleting
-                ? null
-                : () => _selecting
-                      ? _toggle(conversation)
-                      : widget.onSelect(conversation),
-            child: prism.ListRow(
-              minVerticalPadding: 8,
-              leading: !_selecting
-                  ? null
-                  : Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.radio_button_unchecked,
-                      size: 20,
+          child: Stack(
+            children: [
+              prism.Card(
+                padding: EdgeInsets.zero,
+                isSelected: selected,
+                onPressed: _deleting
+                    ? null
+                    : () => _selecting
+                          ? _toggle(conversation)
+                          : widget.onSelect(conversation),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: current
+                        ? colors.primary.withValues(alpha: .16)
+                        : Colors.transparent,
+                    shape: prism.AppShape.md,
+                  ),
+                  child: prism.ListRow(
+                    minVerticalPadding: 8,
+                    leading: !_selecting
+                        ? null
+                        : Icon(
+                            selected
+                                ? Icons.check_circle_rounded
+                                : Icons.radio_button_unchecked,
+                            size: 20,
+                          ),
+                    title: Text(conversation.title),
+                    subtitle: Text(
+                      '${date.month}/${date.day} · ${conversation.messageCount} 条消息'
+                      '\n约 ${agentFormatBytes(conversation.storageBytes)}',
+                      key: ValueKey('history-size-${conversation.id}'),
                     ),
-              title: Text(conversation.title),
-              subtitle: Text(
-                '${date.month}/${date.day} · ${conversation.messageCount} 条消息'
-                '\n约 ${agentFormatBytes(conversation.storageBytes)}',
-                key: ValueKey('history-size-${conversation.id}'),
+                    trailing: _selecting
+                        ? null
+                        : MobileMenuButton(
+                            label: '对话选项',
+                            items: [
+                              prism.PopupMenuItem(
+                                label: '重命名',
+                                onPressed: () => widget.onRename(conversation),
+                              ),
+                              prism.PopupMenuItem(
+                                label: '选择对话',
+                                onPressed: () => _toggle(conversation),
+                              ),
+                              prism.PopupMenuItem(
+                                label: '删除',
+                                onPressed: () =>
+                                    widget.onDelete([conversation]),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
               ),
-              trailing: _selecting
-                  ? null
-                  : MobileMenuButton(
-                      label: '对话选项',
-                      items: [
-                        prism.PopupMenuItem(
-                          label: '重命名',
-                          onPressed: () => widget.onRename(conversation),
+              if (current)
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  child: IgnorePointer(
+                    child: ExcludeSemantics(
+                      child: DecoratedBox(
+                        key: const ValueKey('agent-history-current'),
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          shape: BoxShape.circle,
                         ),
-                        prism.PopupMenuItem(
-                          label: '选择对话',
-                          onPressed: () => _toggle(conversation),
+                        child: Icon(
+                          Icons.check_rounded,
+                          color: colors.onPrimary,
+                          size: 16,
                         ),
-                        prism.PopupMenuItem(
-                          label: '删除',
-                          onPressed: () => widget.onDelete([conversation]),
-                        ),
-                      ],
+                      ),
                     ),
-            ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
