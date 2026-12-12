@@ -1,7 +1,7 @@
-import 'package:venera_next/foundation/app.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:venera_next/foundation/app.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:venera_next/components/image.dart';
@@ -350,7 +350,9 @@ void main() {
         final routes = review ? rootRoutes : mainRoutes;
         if (mobile && !review) {
           final temp = Directory.systemTemp.createTempSync('tag-rule-');
-          final previous = Directory.systemTemp.path;
+          final previous = App.isInitialized
+              ? App.dataPath
+              : Directory.systemTemp.path;
           final rules = appdata.settings['blockedWordRules'];
           App.dataPath = temp.path;
           addTearDown(() {

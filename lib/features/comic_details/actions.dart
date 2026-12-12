@@ -425,8 +425,9 @@ abstract mixin class ComicPageActions {
           ? null
           : () async {
               if (!isComicActive(target) ||
-                  !NavigationAdmission.allows(context))
+                  !NavigationAdmission.allows(context)) {
                 return;
+              }
               try {
                 final store = KeywordSettingsStore(
                   readSettings: () => appdata.settings,
@@ -444,8 +445,9 @@ abstract mixin class ComicPageActions {
                   );
                 }
               } catch (error) {
-                if (context.mounted && isComicActive(target))
+                if (context.mounted && isComicActive(target)) {
                   context.showMessage(message: error.toString());
+                }
               }
             },
       shortcut: shortcut,

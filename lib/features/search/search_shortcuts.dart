@@ -89,10 +89,11 @@ void showSearchShortcutMenu({
       ),
     );
   }
-  if (onBlock != null)
+  if (onBlock != null) {
     entries.add(
       MenuEntry(icon: Icons.block, text: 'Block'.tl, onClick: onBlock),
     );
+  }
   menus.show(context, location, entries, isValid: isValid);
 }
 
