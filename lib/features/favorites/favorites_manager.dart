@@ -509,7 +509,13 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
   @override
   void notifyListeners() => _publishChange();
 
+  // A view can reuse a folder read only until the next published mutation.
+  // The opaque token also distinguishes independent managers.
+  Object _viewRevision = Object();
+  Object get viewRevision => _viewRevision;
+
   void _publishChange([({String folder, FavoriteItem item})? metadata]) {
+    _viewRevision = Object();
     final previous = _publishedMetadata;
     _publishedMetadata = metadata;
     try {

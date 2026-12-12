@@ -86,7 +86,17 @@ class SliverGridComics extends StatefulWidget {
 class SliverGridComicsState extends State<SliverGridComics> {
   List<Comic> comics = [];
   List<int> heroIDs = [];
-  Map<(String, String), int> _indexes = const {};
+  Map<(String, String), int>? _indexes;
+
+  int? _indexOf((String, String) key) {
+    // The initial mount does not remap children. Avoid resolving every source
+    // in a large folder until a delegate actually needs to preserve a child.
+    final indexes = _indexes ??= {
+      for (var i = 0; i < comics.length; i++)
+        (comics[i].sourceKey, comics[i].id): i,
+    };
+    return indexes[key];
+  }
 
   static int _nextHeroID = 0;
   final _gridKey = GlobalKey();
@@ -135,6 +145,11 @@ class SliverGridComicsState extends State<SliverGridComics> {
             ))
           comic,
     ];
+    _indexes = null;
+    if (previousIDs.isEmpty) {
+      heroIDs = List.generate(comics.length, (_) => _nextHeroID++);
+      return;
+    }
     heroIDs = [
       for (final comic in comics)
         switch (previousIDs[(comic.sourceKey, comic.id)]) {
@@ -142,10 +157,6 @@ class SliverGridComicsState extends State<SliverGridComics> {
           _ => _nextHeroID++,
         },
     ];
-    _indexes = {
-      for (var i = 0; i < comics.length; i++)
-        (comics[i].sourceKey, comics[i].id): i,
-    };
   }
 
   @override
@@ -216,7 +227,7 @@ class SliverGridComicsState extends State<SliverGridComics> {
       gridKey: _gridKey,
       comics: comics,
       heroIDs: heroIDs,
-      indexes: _indexes,
+      indexOf: _indexOf,
       selection: widget.selections,
       mobileCollection: widget.mobileCollection && MobileUi.enabledOf(context),
       selectionMode: widget.selectionMode,
@@ -257,7 +268,7 @@ class _SliverGridComics extends StatelessWidget {
     required this.gridKey,
     required this.comics,
     required this.heroIDs,
-    required this.indexes,
+    required this.indexOf,
     this.onLastItemBuild,
     this.badgeBuilder,
     this.menuBuilder,
@@ -275,7 +286,7 @@ class _SliverGridComics extends StatelessWidget {
   final List<Comic> comics;
 
   final List<int> heroIDs;
-  final Map<(String, String), int> indexes;
+  final int? Function((String, String)) indexOf;
 
   final Map<Comic, bool>? selection;
   final bool mobileCollection;
@@ -383,7 +394,7 @@ class _SliverGridComics extends StatelessWidget {
         },
         childCount: comics.length,
         findChildIndexCallback: (key) {
-          return key is ValueKey<(String, String)> ? indexes[key.value] : null;
+          return key is ValueKey<(String, String)> ? indexOf(key.value) : null;
         },
       ),
       gridDelegate: SliverGridDelegateWithComics(

@@ -120,8 +120,9 @@ class _FavoriteList extends StatefulWidget {
 class _FavoriteListState extends State<_FavoriteList> {
   @override
   Widget build(BuildContext context) {
-    final localFavoritesFirst = GlobalPreferenceStore(appdata.settings)
-        .read(FavoritePreferences.localFavoritesFirst);
+    final localFavoritesFirst = GlobalPreferenceStore(
+      appdata.settings,
+    ).read(FavoritePreferences.localFavoritesFirst);
 
     final networkSection = widget.hasNetwork
         ? NetworkFavoriteSection(
@@ -275,8 +276,9 @@ class _NetworkSectionState extends State<NetworkFavoriteSection> {
     context.showMessage(
       message: multi ? "Success".tl : (wasAdded ? "Removed".tl : "Added".tl),
     );
-    if (GlobalPreferenceStore(appdata.settings)
-        .read(FavoritePreferences.autoCloseFavoritePanel)) {
+    if (GlobalPreferenceStore(
+      appdata.settings,
+    ).read(FavoritePreferences.autoCloseFavoritePanel)) {
       context.pop();
     }
   }
@@ -544,8 +546,9 @@ class _LocalSectionState extends State<_LocalSection> {
       target.onFavorite(localAdded.isNotEmpty);
       if (owner.mounted &&
           route?.isCurrent != false &&
-          (GlobalPreferenceStore(appdata.settings)
-              .read(FavoritePreferences.autoCloseFavoritePanel))) {
+          (GlobalPreferenceStore(
+            appdata.settings,
+          ).read(FavoritePreferences.autoCloseFavoritePanel))) {
         owner.pop();
       }
     } catch (error, stack) {
@@ -588,8 +591,11 @@ class _LocalSectionState extends State<_LocalSection> {
               },
             );
           };
+    final surface = context.colorScheme.surface;
     return Scaffold(
+      backgroundColor: surface,
       appBar: Appbar(
+        backgroundColor: surface,
         title: Text('Favorite'.tl),
         actions: [
           if (MobileUi.enabledOf(context))

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:venera_next/components/button.dart';
+import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/pop_up_widget.dart';
 import 'package:venera_next/components/window_frame.dart';
 import 'package:venera_next/components/window_selection_task.dart';
@@ -912,6 +913,12 @@ void main() {
             false;
         await pumpSidebar(tester);
         final browser = find.byType(FavoriteFolderBrowser);
+        final surface = Theme.of(tester.element(browser)).colorScheme.surface;
+        final panel = tester.widget<Scaffold>(
+          find.ancestor(of: browser, matching: find.byType(Scaffold)).first,
+        );
+        expect(panel.backgroundColor, surface);
+        expect((panel.appBar as Appbar).backgroundColor, surface);
         expect(
           tester.getBottomLeft(browser).dy,
           closeTo(scenario.size.height, 0.01),

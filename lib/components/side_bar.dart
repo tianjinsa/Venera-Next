@@ -267,6 +267,7 @@ Future<T?> showSideBar<T>(
   BuildContext context,
   Widget widget, {
   bool showBarrier = true,
+  bool allowGlass = true,
   bool useSurfaceTintColor = false,
   bool dismissible = true,
   double width = 500,
@@ -296,6 +297,7 @@ Future<T?> showSideBar<T>(
         final sidebar = route = SideBarRoute<T>(
           widget,
           showBarrier: showBarrier,
+          allowGlass: allowGlass,
           useSurfaceTintColor: useSurfaceTintColor,
           dismissible: dismissible,
           width: width,

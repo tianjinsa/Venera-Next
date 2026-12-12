@@ -6,6 +6,7 @@ import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/features/favorites/favorite_models.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
+import 'package:venera_next/features/favorites/favorites_page.dart';
 import 'package:venera_next/features/favorites/favorites_scope.dart';
 import 'package:venera_next/features/favorites/local_favorites_page.dart';
 import 'package:venera_next/features/history/history.dart';
@@ -185,6 +186,54 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   App.dataPath = Directory.systemTemp.path;
   App.cachePath = Directory.systemTemp.path;
+
+  testWidgets('mobile favorites tab return with unchanged folder', (
+    tester,
+  ) async {
+    const count = 5000;
+    final fixture = await _prepare(tester, count);
+    tester.view.physicalSize = const Size(390, 844);
+    appdata.implicitData['favoriteFolder'] = {
+      'name': _folder,
+      'isNetwork': false,
+    };
+    final visible = ValueNotifier(false);
+    addTearDown(visible.dispose);
+    await tester.pumpWidget(
+      fixture.host(
+        MobileUiTheme(
+          glass: 'off',
+          child: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (_, active, _) => active
+                ? const FavoritesPage(key: PageStorageKey('favorites'))
+                : const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    final opens = <int>[];
+    final switches = <int>[];
+    for (var run = 0; run < 6; run++) {
+      final timer = Stopwatch()..start();
+      visible.value = true;
+      await tester.pump();
+      final firstFrame = timer.elapsedMicroseconds;
+      await _waitGrid(tester, (grid) => grid.comics.length == count);
+      final duration = timer.elapsedMicroseconds;
+      if (run == 0) {
+        print('favorites initial first_us=$firstFrame grid_us=$duration');
+      } else {
+        switches.add(firstFrame);
+        opens.add(duration);
+      }
+      visible.value = false;
+      await tester.pump();
+    }
+    print(
+      'favorites return first_ms=${_median(switches)} grid_ms=${_median(opens)}',
+    );
+  });
 
   testWidgets(
     'large real collections open and accept a single title or progress change',

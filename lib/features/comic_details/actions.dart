@@ -134,6 +134,7 @@ abstract mixin class ComicPageActions {
         favoriteItem: _toFavoriteItem(),
         updateTime: comic.findUpdateTime(),
       ),
+      allowGlass: false,
     );
   }
 

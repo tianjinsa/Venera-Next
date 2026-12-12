@@ -109,41 +109,47 @@ class _FavoritesPageState extends SettingsSaveState<FavoritesPage> {
               data: IconThemeData(
                 color: Theme.of(context).colorScheme.secondary,
               ),
-              child: Stack(
-                children: [
-                  if (!mobile)
-                    AnimatedPositioned(
-                      left: context.width <= favoritesTwoPanelChangeWidth
-                          ? -_kLeftBarWidth
-                          : 0,
+              // DiscoveryToolbar already consumes the top system inset.
+              // Leave horizontal, keyboard and floating dock insets intact.
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: Stack(
+                  children: [
+                    if (!mobile)
+                      AnimatedPositioned(
+                        left: context.width <= favoritesTwoPanelChangeWidth
+                            ? -_kLeftBarWidth
+                            : 0,
+                        top: 0,
+                        bottom: 0,
+                        duration: const Duration(milliseconds: 200),
+                        child: FavoritesFolderSidebar(
+                          selectedFolder: folder,
+                          isNetworkSelected: isNetwork,
+                          onFolderSelected: setFolder,
+                          onFolderListReady: (list) {
+                            folderList = list;
+                          },
+                        ).fixWidth(_kLeftBarWidth),
+                      ),
+                    Positioned(
                       top: 0,
+                      left: context.width <= favoritesTwoPanelChangeWidth
+                          ? 0
+                          : _kLeftBarWidth,
+                      right: 0,
                       bottom: 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: FavoritesFolderSidebar(
-                        selectedFolder: folder,
-                        isNetworkSelected: isNetwork,
-                        onFolderSelected: setFolder,
-                        onFolderListReady: (list) {
-                          folderList = list;
-                        },
-                      ).fixWidth(_kLeftBarWidth),
+                      child: mobile
+                          ? MobileSideSheetSwipe(
+                              enabled: _canOpenFolderSelector,
+                              onOpen: showFolderSelector,
+                              child: body,
+                            )
+                          : body,
                     ),
-                  Positioned(
-                    top: 0,
-                    left: context.width <= favoritesTwoPanelChangeWidth
-                        ? 0
-                        : _kLeftBarWidth,
-                    right: 0,
-                    bottom: 0,
-                    child: mobile
-                        ? MobileSideSheetSwipe(
-                            enabled: _canOpenFolderSelector,
-                            onOpen: showFolderSelector,
-                            child: body,
-                          )
-                        : body,
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

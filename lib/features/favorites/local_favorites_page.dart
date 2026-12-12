@@ -61,6 +61,17 @@ import 'package:venera_next/foundation/widget_utils.dart';
 /// fetched asynchronously.
 const _asyncDataFetchLimit = 500;
 
+// The tab switcher unmounts outgoing pages. Retain only the last raw folder,
+// never the selection, filter result, manager, or a running database read.
+final _lastFolder = Object();
+typedef _FolderSnapshot = ({
+  Object revision,
+  int generation,
+  String path,
+  String folder,
+  List<FavoriteItem> items,
+});
+
 class LocalFavoritesPage extends StatefulWidget {
   const LocalFavoritesPage({
     required this.folder,
@@ -199,8 +210,17 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
     searchResults = comics.where(matches).toList();
   }
 
+  PageStorageBucket? _storage;
+
   void _replaceComics(List<FavoriteItem> value) {
     comics = value;
+    _storage?.writeState(context, (
+      revision: _observedManager.viewRevision,
+      generation: _observedGeneration,
+      path: _observedDataPath,
+      folder: widget.folder,
+      items: value,
+    ), identifier: _lastFolder);
     if (searchMode) _refreshSearchResults();
     _reconcileSelection();
   }
@@ -371,7 +391,18 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
     super.didChangeDependencies();
     if (_queryOwner != null) return;
     _queryOwner = WindowSelectionTask(context);
-    updateComics();
+    _storage = PageStorage.maybeOf(context);
+    final saved = _storage?.readState(context, identifier: _lastFolder);
+    if (_canReadObservedFolder &&
+        saved is _FolderSnapshot &&
+        identical(saved.revision, _observedManager.viewRevision) &&
+        saved.generation == _observedGeneration &&
+        saved.path == _observedDataPath &&
+        saved.folder == widget.folder) {
+      comics = saved.items;
+    } else {
+      updateComics();
+    }
   }
 
   void _retireUpdateFlyout() {
@@ -995,66 +1026,63 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                 : null,
             actions: [
               if (networkSource != null && !isAllFolder)
-                Tooltip(
-                  message: "Sync".tl,
-                  child: Flyout(
-                    flyoutBuilder: (context) {
-                      final source = networkSource;
-                      final remoteFolder = networkFolder;
-                      if (source == null || remoteFolder == null) {
-                        return const SizedBox.shrink();
-                      }
-                      final folder = widget.folder;
-                      final importFolder = widget.importFolder;
-                      final generation = _observedManager.connectionGeneration;
-                      final route = ModalRoute.of(context);
-                      if (!identical(_updateFlyoutRoute, route)) {
-                        _updateFlyoutRoute = route;
-                        route?.completed.then((_) {
-                          if (identical(_updateFlyoutRoute, route)) {
-                            _updateFlyoutRoute = null;
+                Flyout(
+                  flyoutBuilder: (context) {
+                    final source = networkSource;
+                    final remoteFolder = networkFolder;
+                    if (source == null || remoteFolder == null) {
+                      return const SizedBox.shrink();
+                    }
+                    final folder = widget.folder;
+                    final importFolder = widget.importFolder;
+                    final generation = _observedManager.connectionGeneration;
+                    final route = ModalRoute.of(context);
+                    if (!identical(_updateFlyoutRoute, route)) {
+                      _updateFlyoutRoute = route;
+                      route?.completed.then((_) {
+                        if (identical(_updateFlyoutRoute, route)) {
+                          _updateFlyoutRoute = null;
+                        }
+                      });
+                    }
+                    bool isCurrent() =>
+                        _canReadObservedFolder &&
+                        widget.folder == folder &&
+                        widget.importFolder == importFolder &&
+                        _observedManager.connectionGeneration == generation &&
+                        _observedManager.findLinked(folder) ==
+                            (source, remoteFolder) &&
+                        NavigationAdmission.allows(this.context);
+                    return _FavoriteFolderSyncPanel(
+                      networkSource: source,
+                      networkFolder: remoteFolder,
+                      onUpdate: (pages) async {
+                        if (!isCurrent()) return;
+                        await importFolder(
+                          this.context,
+                          source,
+                          pages,
+                          folder,
+                          remoteFolder,
+                        );
+                        if (isCurrent()) updateComics();
+                      },
+                    );
+                  },
+                  child: Builder(
+                    builder: (context) {
+                      return collectionShortcut(
+                        context,
+                        label: "Sync".tl,
+                        icon: const Icon(Icons.sync),
+                        onPressed: () {
+                          if (_updateFlyoutRoute == null &&
+                              NavigationAdmission.allows(context)) {
+                            Flyout.of(context).show();
                           }
-                        });
-                      }
-                      bool isCurrent() =>
-                          _canReadObservedFolder &&
-                          widget.folder == folder &&
-                          widget.importFolder == importFolder &&
-                          _observedManager.connectionGeneration == generation &&
-                          _observedManager.findLinked(folder) ==
-                              (source, remoteFolder) &&
-                          NavigationAdmission.allows(this.context);
-                      return _FavoriteFolderSyncPanel(
-                        networkSource: source,
-                        networkFolder: remoteFolder,
-                        onUpdate: (pages) async {
-                          if (!isCurrent()) return;
-                          await importFolder(
-                            this.context,
-                            source,
-                            pages,
-                            folder,
-                            remoteFolder,
-                          );
-                          if (isCurrent()) updateComics();
                         },
                       );
                     },
-                    child: Builder(
-                      builder: (context) {
-                        return collectionShortcut(
-                          context,
-                          label: "Sync".tl,
-                          icon: const Icon(Icons.sync),
-                          onPressed: () {
-                            if (_updateFlyoutRoute == null &&
-                                NavigationAdmission.allows(context)) {
-                              Flyout.of(context).show();
-                            }
-                          },
-                        );
-                      },
-                    ),
                   ),
                 ),
               if (!mobile) const FavoriteDisplayButton(),

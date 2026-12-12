@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/appbar.dart';
+import 'package:venera_next/components/mobile_dock_inset.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/components/mobile_collection_ui.dart';
@@ -251,6 +253,82 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   App.dataPath = Directory.systemTemp.path;
   App.cachePath = Directory.systemTemp.path;
+
+  for (final gallery in [false, true]) {
+    testWidgets(
+      'favorites tab consumes top inset once and reuses only current rows gallery=$gallery',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844)
+          ..padding = const FakeViewPadding(top: 32, bottom: 22);
+        addTearDown(tester.view.reset);
+        final fixture = await _prepare(tester, 540)
+          ..dark = true;
+        appdata.implicitData['favoriteFolder'] = {
+          'name': 'B',
+          'isNetwork': false,
+        };
+        configureComicWidgets(
+          favoriteDisplayStateResolver: () =>
+              ComicFavoriteDisplayState(isGallery: gallery, galleryColumns: 3),
+        );
+        final tab = ValueNotifier(true);
+        addTearDown(tab.dispose);
+        await tester.pumpWidget(
+          fixture.host(
+            phone: true,
+            page: MobileDockInset(
+              clearance: 88,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: tab,
+                builder: (_, visible, _) => visible
+                    ? const FavoritesPage(key: PageStorageKey('favorites'))
+                    : const SizedBox(),
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+        final grid = find.byType(SliverGridComics);
+        final rows = tester.widget<SliverGridComics>(grid).comics;
+        void checkLayout() {
+          final context = tester.element(find.byType(SliverAppbar));
+          expect(MediaQuery.paddingOf(context).top, 0);
+          expect(MediaQuery.paddingOf(context).bottom, 22);
+          expect(MobileDockInset.of(context), 88);
+          expect(
+            tester.getTopLeft(find.byType(LocalFavoritesPage)).dy,
+            32 + 56,
+          );
+          expect(
+            tester.widget<ComicTile>(find.byType(ComicTile).first).displayMode,
+            gallery
+                ? ComicTileDisplayMode.gallery
+                : ComicTileDisplayMode.detailed,
+          );
+        }
+
+        checkLayout();
+        tab.value = false;
+        await tester.pump();
+        tab.value = true;
+        await tester.pump();
+        expect(tester.widget<SliverGridComics>(grid).comics, same(rows));
+        checkLayout();
+        tab.value = false;
+        await tester.pump();
+        await tester.runAsync(
+          () => fixture.manager.addComic('B', _comic('new', 'New')),
+        );
+        tab.value = true;
+        await tester.pump();
+        await _settle(tester);
+        expect(tester.widget<SliverGridComics>(grid).comics, hasLength(541));
+        expect(_tile('new'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'favorite title opens left modal with independent subfolder dropdown and direct search',
