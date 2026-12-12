@@ -29,6 +29,7 @@ class _Sample {
   int get now => clock.elapsedMicroseconds;
   int? entered, requested, cacheStart, cacheEnd, downloaded, loaded, decoded;
   int? painted, halfOpacity;
+  bool faded = false;
   Size? decodedSize;
 }
 
@@ -127,7 +128,9 @@ class _Paint extends RenderProxyBox {
   final _Sample sample;
 
   double _coverOpacity(RenderObject node, [double opacity = 1]) {
-    if (node is RenderImage && node.image != null) return opacity;
+    if (node is RenderImage && node.image != null) {
+      return opacity * (node.opacity?.value ?? 1);
+    }
     if (node is RenderAnimatedOpacity) opacity *= node.opacity.value;
     if (node is RenderOpacity) opacity *= node.opacity;
     var result = 0.0;
@@ -151,6 +154,7 @@ class _Paint extends RenderProxyBox {
     sample.entered ??= sample.now;
     if (sample.halfOpacity != null) return;
     final opacity = _coverOpacity(this);
+    if (opacity > 0 && opacity < 1) sample.faded = true;
     if (opacity > 0) sample.painted ??= sample.now;
     if (opacity >= .5) sample.halfOpacity = sample.now;
   }
@@ -307,6 +311,8 @@ Future<void> _replay(
       (s) => s.painted != null && s.decoded != null,
     );
     final shown = painted.where((s) => s.halfOpacity != null);
+    final faded = painted.where((s) => s.faded).length;
+    if (!_baseline) expect(faded, disk ? 0 : greaterThan(0));
     print(
       'stages: visible=${visible.length}, painted=${painted.length}, half=${shown.length} '
       'requested=${visible.where((s) => s.requested != null).length} '
@@ -328,7 +334,7 @@ Future<void> _replay(
     print(
       'thumbnail mode=${mode.name} disk=$disk round=$round '
       'requests=${fixture.requests()} visible=${visible.length} '
-      'painted=${painted.length} half=${shown.length} '
+      'painted=${painted.length} half=${shown.length} faded=$faded '
       'queue=${_stats(painted.map((s) => s.cacheStart! - s.requested!))} '
       'disk=${_stats(painted.map((s) => s.cacheEnd! - s.cacheStart!))} '
       '${disk ? '' : 'download=${_stats(painted.map((s) => s.downloaded! - s.cacheEnd!))} '

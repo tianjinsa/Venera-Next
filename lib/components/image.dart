@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:venera_next/foundation/image_provider/base_image_provider.dart';
 
 class AnimatedImage extends StatefulWidget {
   /// show animation when loading is complete.
@@ -26,13 +27,19 @@ class AnimatedImage extends StatefulWidget {
     this.filterQuality = FilterQuality.medium,
     this.isAntiAlias = false,
     this.part,
-    this.transitionDuration = const Duration(milliseconds: 200),
+    this.thumbnail = false,
+    Duration? transitionDuration,
     this.onError,
     this.onFirstFrame,
     Map<String, String>? headers,
     int? cacheWidth,
     int? cacheHeight,
-  }) : image = ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, image),
+  }) : transitionDuration =
+           transitionDuration ??
+           (thumbnail
+               ? const Duration(milliseconds: 96)
+               : const Duration(milliseconds: 200)),
+       image = ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, image),
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
 
@@ -70,6 +77,9 @@ class AnimatedImage extends StatefulWidget {
 
   final ImagePart? part;
 
+  /// Reserve the cover slot and fade only a cold first frame. Cache hits and
+  /// refreshed versions over an existing image are presented immediately.
+  final bool thumbnail;
   final Duration transitionDuration;
 
   final Function? onError;
@@ -82,7 +92,9 @@ class AnimatedImage extends StatefulWidget {
 }
 
 class _AnimatedImageState extends State<AnimatedImage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  AnimationController? _fade;
+  bool _disableFade = false;
   ImageStream? _imageStream;
   ImageInfo? _imageInfo;
   ImageChunkEvent? _loadingProgress;
@@ -114,6 +126,7 @@ class _AnimatedImageState extends State<AnimatedImage>
     _stopListeningToStream();
     _completerHandle?.dispose();
     _scrollAwareContext.dispose();
+    _fade?.dispose();
     _replaceImage(info: null);
     super.dispose();
   }
@@ -121,9 +134,15 @@ class _AnimatedImageState extends State<AnimatedImage>
   @override
   void didChangeDependencies() {
     _updateInvertColors();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    _disableFade =
+        !enabled ||
+        (widget.thumbnail &&
+            (MediaQuery.maybeDisableAnimationsOf(context) ?? false));
+    if (_disableFade) _finishFade();
     _resolveImage();
 
-    if (TickerMode.valuesOf(context).enabled) {
+    if (enabled) {
       _listenToStream();
     } else {
       _stopListeningToStream(keepStreamAlive: true);
@@ -202,8 +221,30 @@ class _AnimatedImageState extends State<AnimatedImage>
     return _imageStreamListener!;
   }
 
+  void _finishFade() {
+    final fade = _fade;
+    if (fade != null && !fade.isCompleted) fade.value = 1;
+  }
+
   void _handleImageFrame(ImageInfo imageInfo, bool synchronousCall) {
-    if (_frameNumber == null) widget.onFirstFrame?.call();
+    if (_frameNumber == null) {
+      widget.onFirstFrame?.call();
+      if (widget.thumbnail &&
+          _imageInfo == null &&
+          !synchronousCall &&
+          !_disableFade &&
+          widget.transitionDuration > Duration.zero &&
+          !BaseImageProvider.isDiskHit(_imageStream!)) {
+        final fade = _fade ??= AnimationController(vsync: this);
+        // Keep the first decoded frame visible even before the next tick.
+        fade.value = .12;
+        fade.animateTo(
+          1,
+          duration: widget.transitionDuration,
+          curve: Curves.easeOut,
+        );
+      }
+    }
     setState(() {
       _replaceImage(info: imageInfo);
       _loadingProgress = null;
@@ -221,9 +262,11 @@ class _AnimatedImageState extends State<AnimatedImage>
 
   void _replaceImage({required ImageInfo? info}) {
     final ImageInfo? oldImageInfo = _imageInfo;
-    SchedulerBinding.instance.addPostFrameCallback(
-      (_) => oldImageInfo?.dispose(),
-    );
+    if (oldImageInfo != null) {
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => oldImageInfo.dispose(),
+      );
+    }
     _imageInfo = info;
   }
 
@@ -239,13 +282,10 @@ class _AnimatedImageState extends State<AnimatedImage>
       _imageStream!.removeListener(_getListener());
     }
 
-    if (!widget.gaplessPlayback) {
-      setState(() {
-        _replaceImage(info: null);
-      });
-    }
-
+    _finishFade();
     setState(() {
+      if (!widget.gaplessPlayback) _replaceImage(info: null);
+      _lastException = null;
       _loadingProgress = null;
       _frameNumber = null;
       _wasSynchronouslyLoaded = false;
@@ -295,7 +335,8 @@ class _AnimatedImageState extends State<AnimatedImage>
   Widget build(BuildContext context) {
     Widget result;
 
-    if (_imageInfo != null) {
+    if (_imageInfo != null ||
+        (widget.thumbnail && widget.part == null && _lastException == null)) {
       if (widget.part != null) {
         result = CustomPaint(
           isComplex: true,
@@ -314,9 +355,9 @@ class _AnimatedImageState extends State<AnimatedImage>
           debugImageLabel: _imageInfo?.debugLabel,
           scale: _imageInfo?.scale ?? 1.0,
           color: widget.color,
-          opacity: widget.opacity,
+          opacity: widget.opacity ?? (widget.thumbnail ? _fade : null),
           colorBlendMode: widget.colorBlendMode,
-          fit: BoxFit.cover,
+          fit: widget.thumbnail ? widget.fit ?? BoxFit.cover : BoxFit.cover,
           alignment: widget.alignment,
           repeat: widget.repeat,
           centerSlice: widget.centerSlice,
@@ -341,6 +382,25 @@ class _AnimatedImageState extends State<AnimatedImage>
       result = const Center();
     }
 
+    if (widget.thumbnail) {
+      // Keep RenderImage mounted from placeholder to decoded frame. Its
+      // opacity listener only repaints this cover, without relaying out a row.
+      if (result is RawImage && widget.opacity == null) {
+        return RepaintBoundary(child: result);
+      }
+      final fade = _fade;
+      if (_imageInfo == null &&
+          (widget.part != null || _lastException != null)) {
+        return SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: result,
+        );
+      }
+      return fade == null
+          ? result
+          : FadeTransition(opacity: fade, child: result);
+    }
     if (widget.transitionDuration == Duration.zero) return result;
     return AnimatedSwitcher(
       duration: widget.transitionDuration,

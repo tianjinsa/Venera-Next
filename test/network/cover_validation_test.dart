@@ -93,6 +93,9 @@ void main() {
         response.headers.set('Last-Modified', modified);
         if (request.uri.path == '/flaky' && requests.length == 1) {
           response.statusCode = 503;
+        } else if (request.uri.path == '/busy') {
+          response.headers.set('Retry-After', '120');
+          response.statusCode = 503;
         } else if (request.uri.path == '/gone') {
           response.statusCode = 410;
         } else if (request.uri.path == '/bad') {
@@ -172,6 +175,23 @@ void main() {
       expect(requests, hasLength(1));
     },
   );
+
+  test('a corrupt validated alias removes only its unusable version', () async {
+    final address = url();
+    await manager.refresh(id, address);
+    final version = manager.snapshotFor(id)!.cacheKey!;
+    await cache.writeCache(version, Uint8List.fromList([1, 2, 3]));
+    await paintCover(address);
+    expect(await cache.findCache(version), isNull);
+    expect(await cache.readCoverRecord(id.storageKey), isNull);
+    expect(await cache.readCache('$address@source@comic'), png);
+    expect(requests, hasLength(2));
+  });
+
+  test('a server Retry-After suppresses the short transport retry', () async {
+    await expectLater(display(url('busy')), throwsA(anything));
+    expect(requests, hasLength(1));
+  });
 
   test(
     'a transient 503 gets one shared retry before the failure cooldown',

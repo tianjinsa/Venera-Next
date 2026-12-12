@@ -185,6 +185,7 @@ class _ComicThumbnailsState extends State<ComicThumbnails> {
                         height: double.infinity,
                         clipBehavior: Clip.antiAlias,
                         child: AnimatedImage(
+                          thumbnail: true,
                           image: CachedImageProvider(
                             url,
                             sourceKey: widget.sourceKey,
