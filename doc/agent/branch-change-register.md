@@ -6,6 +6,11 @@
 
 ## 维护基线与状态
 
+- 2026-12-12 [收藏、阅读器、缩略图与对话位置](migration.md#收藏阅读器缩略图与对话位置2026-12-12)。收藏入口关闭侧栏玻璃，标题与列表统一为表面色。收藏工具栏消费顶部安全区，移动端保留底栏避让。仅复用同一数据库、路径、目录及修订的最近原始列表。回归见 `folder_creation_presentation_test.dart`、`local_favorites_refresh_test.dart`。
+- O08 的章节加载使用 `ReaderScaffold` 自身的标题栏，页面等待与失败在视口内处理。保留续读定位、重试与退出守卫，见 `reader_exit_integration_test.dart` 和 `shell_presentation_test.dart`。
+- O02/O03 的封面损坏按实际磁盘键和字节清理，临时失效的展示 GET 在共享队列内最多补试一次。打开已存收藏遇到失效地址可共用后台校验。回归见 `cover_validation_test.dart`、`comic_cover_test.dart`、`thumbnail_fade_test.dart` 和 `benchmark/lists/thumbnail_paint_bench.dart`。
+- A14 的对话按会话记录当前位置或贴底状态，首次布局完成定位。围栏代码不显示水平滚动条，保留横向滑动与复制。回归见 `agent_chat_interaction_test.dart`、`agent_markdown_scroll_test.dart`、`agent_stream_tail_test.dart`。
+
 - 2026-12-11 CBZ 在后台检查应用缓存内的解包目录，继续共用原有的页序和封面规则。代理查询只读取代理项，历史保留和应用锁控件按各自的值和语言更新。实现见 `cbz.dart`、`file_system_layout.dart`、`proxy.dart` 和 `app_controls.dart`。[测量与复跑](performance-audit-20261211-settings-io.md)。
 
 - 2026-12-11 [目录、Agent 接收与 Cookie 查询对照](performance-audit-20261211.md)。漫画图片页序与首个命名封面的规则由 `comic_file_rules.dart` 和 `file_system_layout.dart` 保留；A03/A06 的工具片段、思考签名、完成项和活动等待归属由协议与控制器回归覆盖。Cookie 仍按原域及路径取值、清理过期行，数据库更换时继续执行原准入检查。
@@ -84,7 +89,7 @@ Agent 数据边界也属于功能契约：配置、密钥、会话、附件和�
 | 编号 | 必须保留的行为 | 实现与回归入口 |
 | --- | --- | --- |
 | O01 | 历史首批 60 条后台分页，稳定时间/ID/类型游标，整库搜索、跨页选择/删除，过期查询结果丢弃 | `lib/features/history/history_paging.dart`、`history_pager.dart`、`history_page.dart`；`test/prime_migration/history_pagination_test.dart`、`history_pager_test.dart`、`history_page_test.dart` |
-| O02 | 封面按卡片尺寸解码；有效封面不补查详情；无效封面去重、限并发及失败冷却；过滤/更新保持图片状态；无关键盘/标签变化复用配置；共享列表有首帧后直接呈现 | `lib/features/history/history_image_provider.dart`、`lib/components/image.dart`；`test/prime_migration/history_page_test.dart`、`test/network/image_config_ownership_test.dart` |
+| O02 | 封面按卡片尺寸解码；有效封面不补查详情；无效封面去重、限并发及失败冷却；过滤/更新保持图片状态；无关键盘/标签变化复用配置；共享列表保持占位与成图的尺寸，异步冷加载首帧短渐显，内存与磁盘命中直接呈现 | `lib/features/history/history_image_provider.dart`、`lib/components/image.dart`；`test/prime_migration/history_page_test.dart`、`test/network/image_config_ownership_test.dart` |
 | O03 | 缩略图最多 6 并发，同 key 合并、失败冷却 30 秒；消费者全部取消时撤销排队；保留流式进度和原生清理；连续磁盘读取有限并行，普通落盘从交付路径移出并设置积压上限 | `lib/network/thumbnail_request_queue.dart`、`lib/network/images.dart`、`lib/foundation/cache_manager.dart`；`test/prime_migration/thumbnail_request_queue_test.dart`、`test/network/shared_image_requests_test.dart`、`test/foundation/cache_manager_test.dart`；[首绘回放](performance-audit-20261211-thumbnail-paint.md) |
 | O04 | 作者名称与 author/artist 标签精确匹配。列表用不可变快照检测任意命中，规则原地修改后更新快照。关键词统一按字段、边界和大小写编译，精确标签用索引，文字用 AC 自动机，可按运行时 Unicode 数据折叠大小写 | `lib/features/comic_widgets/comic_blocking.dart`、`lib/foundation/keyword_filter.dart`，`test/prime_migration/comic_blocking_test.dart`、`test/foundation/keyword_rules_test.dart` |
 | O05 | 收藏、历史、本地漫画、稍后再看、追更和 Agent 展示不按关键词/作者隐藏；发现/搜索继续过滤；独立扫描收藏用于调规则 | R00、R08、R09；`test/features/comic_widgets/keyword_filter_consumers_test.dart`、`test/agent/agent_showcase_filtering_test.dart` |
