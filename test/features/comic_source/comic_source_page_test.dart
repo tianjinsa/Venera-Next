@@ -348,6 +348,49 @@ void main() {
     },
   );
 
+  sourceScenario('large catalogs animate and accept searches while loading', (
+    tester,
+  ) async {
+    await pumpPage(
+      tester,
+      child: SourceRepositoryCatalogPage(
+        repository: repository,
+        createClient: () => Dio()..httpClientAdapter = requests,
+      ),
+    );
+    await _pumpUntil(tester, () => requests.items.isNotEmpty);
+    final progress = find.byType(LinearProgressIndicator).hitTestable();
+    CustomPainter painter() => tester
+        .widget<CustomPaint>(
+          find.descendant(of: progress, matching: find.byType(CustomPaint)),
+        )
+        .painter!;
+    final first = painter();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(painter().shouldRepaint(first), isTrue);
+    await tester.enterText(find.byType(TextField), 'Entry 2999');
+    await tester.pump();
+    expect(progress, findsOneWidget);
+    requests.items.single.reply(
+      jsonEncode([
+        for (var i = 0; i < 3000; i++)
+          {
+            'key': 'entry_$i',
+            'name': 'Entry $i',
+            'version': '1.0.0',
+            'fileName': '$i.js',
+          },
+      ]),
+    );
+    await _pumpUntil(tester, () => progress.evaluate().isEmpty);
+    expect(find.text('Entry 2999'), findsNWidgets(2));
+    expect(find.text('Entry 0'), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    expect(find.text('Entry 0'), findsOneWidget);
+    expect(find.text('Entry 2999'), findsNothing);
+  });
+
   sourceScenario('catalog HTTP failure clears loading and refresh can retry', (
     tester,
   ) async {

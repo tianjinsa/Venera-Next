@@ -2,6 +2,7 @@ import 'source_failure.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_data_operations.dart';
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
@@ -244,7 +245,23 @@ class SourceRepositories extends ChangeNotifier {
     if (response.statusCode != 200) {
       throw const SourceFailure(SourceFailureCode.unavailableRepository);
     }
-    return parseCatalog(response.data!, baseUrl: response.realUri.toString());
+    final catalog = await _parseDownloadedCatalog(
+      response.data!,
+      response.realUri.toString(),
+    );
+    final error = cancelToken?.cancelError;
+    if (error != null) throw error;
+    return catalog;
+  }
+
+  // Capture only immutable strings in the worker, never the client, response
+  // or window task. Avoid isolate startup for typical small source lists.
+  static Future<SourceCatalog> _parseDownloadedCatalog(
+    String text,
+    String baseUrl,
+  ) async {
+    if (text.length < 32 * 1024) return parseCatalog(text, baseUrl: baseUrl);
+    return Isolate.run(() => parseCatalog(text, baseUrl: baseUrl));
   }
 
   static SourceCatalog parseCatalog(String contents, {String? baseUrl}) {
@@ -596,9 +613,9 @@ class SourceRepositorySave {
         if (_catalogContents == null) {
           await _store.load(repository, createClient: _createClient);
         } else {
-          SourceRepositories.parseCatalog(
+          await SourceRepositories._parseDownloadedCatalog(
             _catalogContents,
-            baseUrl: repository.url,
+            repository.url,
           );
         }
       }).catchError((Object error, StackTrace stack) {
