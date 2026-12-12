@@ -955,6 +955,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
 
     Widget body = SmoothCustomScrollView(
       controller: scrollController,
+      deferPrefetch: mobile,
       slivers: [
         if (!multiSelectMode && (mobile || !searchMode))
           SliverAppbar(

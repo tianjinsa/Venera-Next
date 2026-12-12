@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/context.dart';
@@ -15,34 +16,62 @@ class SmoothCustomScrollView extends StatelessWidget {
     super.key,
     required this.slivers,
     this.controller,
+    this.deferPrefetch = false,
   });
 
   final ScrollController? controller;
 
   final List<Widget> slivers;
 
+  /// Mount visible rows first on a tab switch. Restore Flutter's normal
+  /// lookahead on the next frame without rebuilding the sliver delegates.
+  final bool deferPrefetch;
+
   @override
   Widget build(BuildContext context) {
     return SmoothScrollProvider(
       controller: controller,
       builder: (context, controller, physics) {
-        return CustomScrollView(
+        final dock = MobileDockInset.of(context);
+        final bottom = dock > 0 ? dock : context.padding.bottom;
+        Widget viewport(ScrollCacheExtent? cache) => CustomScrollView(
+          scrollCacheExtent: cache,
           controller: controller,
           physics: physics,
           slivers: [
             ...slivers,
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: MobileDockInset.of(context) > 0
-                    ? MobileDockInset.of(context)
-                    : context.padding.bottom,
-              ),
-            ),
+            SliverPadding(padding: EdgeInsets.only(bottom: bottom)),
           ],
         );
+        return deferPrefetch
+            ? _VisibleRowsFirst(builder: viewport)
+            : viewport(null);
       },
     );
   }
+}
+
+class _VisibleRowsFirst extends StatefulWidget {
+  const _VisibleRowsFirst({required this.builder});
+  final Widget Function(ScrollCacheExtent?) builder;
+
+  @override
+  State<_VisibleRowsFirst> createState() => _VisibleRowsFirstState();
+}
+
+class _VisibleRowsFirstState extends State<_VisibleRowsFirst> {
+  bool _first = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _first = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_first ? const ScrollCacheExtent.pixels(0) : null);
 }
 
 class SmoothScrollProvider extends StatefulWidget {
@@ -499,9 +528,9 @@ class _AppScrollBarState extends State<AppScrollBar> {
                         child: Text(
                           label,
                           style: TextStyle(
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onInverseSurface,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onInverseSurface,
                           ),
                         ),
                       ),

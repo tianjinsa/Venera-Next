@@ -316,6 +316,12 @@ void main() {
         await tester.pump();
         expect(tester.widget<SliverGridComics>(grid).comics, same(rows));
         checkLayout();
+        final mounted = find.byType(ComicTile, skipOffstage: false);
+        final visible = mounted.evaluate().length;
+        final top = tester.getRect(find.byType(ComicTile).first);
+        await tester.pump();
+        expect(mounted.evaluate().length, greaterThan(visible));
+        expect(tester.getRect(find.byType(ComicTile).first), top);
         tab.value = false;
         await tester.pump();
         await tester.runAsync(
