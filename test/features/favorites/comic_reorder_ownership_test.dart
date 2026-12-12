@@ -53,6 +53,9 @@ class _OtherPopGuard extends PopEntry<Object?> {
 
 class _Manager extends Fake implements LocalFavoritesManager {
   @override
+  Object viewRevision = Object();
+
+  @override
   ({String folder, FavoriteItem item})? get publishedMetadata => null;
 
   @override
@@ -90,6 +93,7 @@ class _Manager extends Fake implements LocalFavoritesManager {
       writes.add((folder, snapshot.map((item) => item.id).toList()));
       await saving?.call();
       contents[folder] = snapshot;
+      viewRevision = Object();
       for (final listener in listeners.toList()) {
         listener();
       }

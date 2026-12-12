@@ -56,6 +56,9 @@ class _History extends Fake with ChangeNotifier implements HistoryManager {
 
 class _Manager extends Fake implements LocalFavoritesManager {
   @override
+  Object viewRevision = Object();
+
+  @override
   ({String folder, FavoriteItem item})? get publishedMetadata => null;
 
   @override
@@ -107,6 +110,7 @@ class _Manager extends Fake implements LocalFavoritesManager {
     deletions.add(name);
     await saving?.call();
     contents.remove(name);
+    viewRevision = Object();
     for (final listener in listeners.toList()) {
       listener();
     }

@@ -871,7 +871,19 @@ class _ReaderHarness extends Reader {
           'two': 'Two',
           'three': 'Three',
         }),
-        history: _History(),
+        history: History(
+          type: ComicType.local,
+          time: DateTime(2026),
+          title: 'Comic',
+          subtitle: '',
+          cover: '',
+          ep: 2,
+          page: 5,
+          id: 'comic',
+          readEpisode: {},
+          maxPage: 12,
+          readDurationMs: 0,
+        ),
         initialChapter: 2,
         initialPage: 5,
       );
@@ -1002,8 +1014,6 @@ class _Controller extends Fake implements ReaderImageViewController {
   @override
   bool toChapter(int chapter, {bool toLastPage = false}) => false;
 }
-
-class _History extends Fake implements History {}
 
 class _Favorites extends ChangeNotifier implements LocalFavoritesManager {
   @override

@@ -36,6 +36,9 @@ import '../../components/sidebar_presentation_test.dart'
 
 class _Manager extends Fake implements LocalFavoritesManager {
   @override
+  Object viewRevision = Object();
+
+  @override
   ({String folder, FavoriteItem item})? get publishedMetadata => null;
 
   @override
@@ -73,6 +76,7 @@ class _Manager extends Fake implements LocalFavoritesManager {
   @override
   void removeListener(VoidCallback listener) => listeners.remove(listener);
   void notify() {
+    viewRevision = Object();
     for (final listener in listeners.toList()) {
       listener();
     }
