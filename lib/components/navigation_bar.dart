@@ -21,6 +21,25 @@ import 'mobile_search_route.dart';
 import 'mobile_ui.dart';
 import 'tv_navigation.dart';
 
+/// Lets deferred destinations paint a lightweight shell during the dock fade.
+/// Only the transition boundary notifies dependents, not every opacity tick.
+class MobileTabTransition extends InheritedWidget {
+  const MobileTabTransition({
+    super.key,
+    required this.entering,
+    required super.child,
+  });
+  final bool entering;
+  static bool enteringOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<MobileTabTransition>()
+          ?.entering ??
+      false;
+  @override
+  bool updateShouldNotify(MobileTabTransition oldWidget) =>
+      entering != oldWidget.entering;
+}
+
 class PaneItemEntry {
   String label;
 
@@ -1122,7 +1141,12 @@ class _MobileTabSwitcherState extends State<_MobileTabSwitcher> {
       },
       builder: (_, opacity, child) => scene.deferLayout && opacity == 0
           ? const SizedBox.expand()
-          : Opacity(opacity: opacity, child: child),
+          : Opacity(
+              opacity: opacity,
+              child: scene.deferLayout
+                  ? MobileTabTransition(entering: opacity < 1, child: child!)
+                  : child,
+            ),
       child: IgnorePointer(
         ignoring: !selected,
         child: ExcludeSemantics(

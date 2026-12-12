@@ -47,6 +47,38 @@ Widget _body(AgentMessage message) => MaterialApp(
 );
 
 void main() {
+  testWidgets('cached history results apply in bounded cancellable frames', (
+    tester,
+  ) async {
+    final cache = AgentMarkdownCache();
+    final queue = AgentMarkdownQueue(cache, frameBatched: true);
+    final applied = <int>[];
+    final owners = List.generate(7, (_) => Object());
+    for (var i = 0; i < owners.length; i++) {
+      final key = ('a', '$i', 0);
+      cache.store(key, 'text', const []);
+      expect(
+        queue.request(
+          owners[i],
+          key,
+          'text',
+          (_) => applied.add(i),
+          live: false,
+        ),
+        isNull,
+      );
+    }
+    queue.cancel(owners[2]);
+    expect(applied, isEmpty);
+    await tester.pump();
+    expect(applied, [0, 1]);
+    await tester.pump();
+    expect(applied, [0, 1, 3, 4]);
+    queue.dispose();
+    await tester.pump();
+    expect(applied, [0, 1, 3, 4]);
+  });
+
   test(
     'worker coalesces pending and in-flight revisions, isolates cache keys',
     () async {
@@ -94,6 +126,35 @@ void main() {
       expect(cache.lookup(('a', '99', 0), 'item'), same(tree));
     },
   );
+
+  testWidgets('a long history reply mounts its final chunks first', (
+    tester,
+  ) async {
+    final text = List.generate(
+      8,
+      (i) => 'part-$i ${'word ' * 310}',
+    ).join('\n\n');
+    final message = AgentMessage(
+      id: 'history',
+      conversationId: 'c',
+      role: 'assistant',
+      createdAt: 1,
+      parts: [
+        {'type': 'text', 'text': text},
+      ],
+    );
+    await tester.pumpWidget(_body(message));
+    final bodies = find.bySubtype<MarkdownBody>();
+    await _until(tester, () => bodies.evaluate().isNotEmpty);
+    expect(bodies, findsNWidgets(2));
+    expect(tester.widget<MarkdownBody>(bodies.last).data, contains('part-7'));
+    for (final count in [4, 6, 8]) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(bodies, findsNWidgets(count));
+    }
+    expect(tester.widget<MarkdownBody>(bodies.first).data, contains('part-0'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'large code is highlighted, scrollable and copied in full before expansion',
@@ -320,14 +381,40 @@ void main() {
       expect(find.byType(AgentPage), findsNothing);
       await tester.pump(const Duration(milliseconds: 32));
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      final loading = find
+          .byKey(const ValueKey('agent-entry-progress'))
+          .hitTestable();
+      CustomPainter painter() => tester
+          .widget<CustomPaint>(
+            find.descendant(of: loading, matching: find.byType(CustomPaint)),
+          )
+          .painter!;
+      var prior = painter();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(loading, findsOneWidget);
+        final current = painter();
+        expect(current.shouldRepaint(prior), isTrue);
+        prior = current;
+      }
       await switchTo(0);
       await switchTo(1);
       expect(find.byType(AgentPage), findsOneWidget);
-      await controller.selectConversation(next);
+      await tester.runAsync(() => controller.selectConversation(next));
       await tester.pump();
-      await controller.selectConversation(original);
+      var discarded = false;
+      final selections = <String>[];
+      void record() => selections.add(controller.conversation.id);
+      controller.addListener(record);
+      unawaited(
+        controller.selectConversation(original).then((_) => discarded = true),
+      );
       await tester.pump();
       await controller.selectConversation(next);
+      await _until(tester, () => discarded);
+      controller.removeListener(record);
+      expect(selections, isNot(contains(original.id)));
+      expect(controller.conversation.id, next.id);
       await tester.pump();
       final latest = find.text('end of reply', findRichText: true);
       await _until(tester, () => latest.evaluate().isNotEmpty);
@@ -341,6 +428,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AgentPage), findsNothing);
       await switchTo(1);
+      expect(
+        find.byKey(const ValueKey('agent-entry-progress')),
+        findsOneWidget,
+      );
+      await _until(tester, () => latest.evaluate().isNotEmpty);
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(latest, findsOneWidget);
       expect(position().extentAfter, lessThan(1));

@@ -9,6 +9,34 @@ import 'agent_files.dart';
 import 'agent_models.dart';
 import 'agent_context.dart';
 
+/// An opening read transfers a single owned graph. Appending live records
+/// extends the index, so remounting a tab never scans the full transcript.
+class AgentTurnIndex {
+  final starts = <int>[];
+  int _indexed = 0;
+
+  void update(List<AgentMessage> messages) {
+    if (messages.length < _indexed) {
+      _indexed = 0;
+      starts.clear();
+    }
+    bool user(int i) => messages[i].role == 'user' && !messages[i].isFollowUp;
+    for (var i = _indexed; i < messages.length; i++) {
+      if (i == 0 || user(i) || user(i - 1)) starts.add(i);
+    }
+    _indexed = messages.length;
+  }
+}
+
+typedef AgentHistory = ({
+  List<AgentConversation> conversations,
+  List<AgentMessage> messages,
+  List<AgentMessage> pending,
+  List<AgentShowcase> showcases,
+  AgentConversationContext context,
+  AgentTurnIndex turns,
+});
+
 /// Entirely local storage, outside the app's existing backup manifest.
 class AgentStore {
   final Directory directory;
@@ -26,7 +54,7 @@ class AgentStore {
 
   AgentStore._(this.directory, this._db, this.settings, this.secrets);
 
-  static Future<AgentStore> open(String path) async {
+  static Future<AgentStore> open(String path, {bool background = false}) async {
     final directory = Directory(path);
     await directory.create(recursive: true);
     Future<AgentJson> read(String name) async {
@@ -48,10 +76,15 @@ class AgentStore {
       throw const FormatException('无效的 Agent 确认策略');
     }
     final secrets = Map<String, String>.from(await read('secrets.json'));
+    if (background) await _prepareDatabase(path);
     final db = sqlite3.open('$path/agent.db');
     try {
       final store = AgentStore._(directory, db, settings, secrets);
-      store._initialize();
+      if (background) {
+        store._configureConnection();
+      } else {
+        store._initialize();
+      }
       return store;
     } catch (_) {
       db.dispose();
@@ -59,9 +92,30 @@ class AgentStore {
     }
   }
 
-  void _initialize() {
+  // Migration and interrupted-tool recovery can decode all prior messages.
+  // Only the path crosses the isolate boundary, never credentials or handles.
+  static Future<void> _prepareDatabase(String path) => Isolate.run(() {
+    final db = sqlite3.open('$path/agent.db');
+    try {
+      AgentStore._(
+        Directory(path),
+        db,
+        const AgentSettings(),
+        {},
+      )._initialize();
+    } finally {
+      db.dispose();
+    }
+  }, debugName: 'Agent database');
+
+  void _configureConnection() {
     _db.execute('PRAGMA foreign_keys = ON;');
     _db.execute('PRAGMA busy_timeout = 3000;');
+    _db.execute('PRAGMA secure_delete = ON;');
+  }
+
+  void _initialize() {
+    _configureConnection();
     final version =
         _db.select('PRAGMA user_version;').first.values.first as int;
     if (version > 4) {
@@ -73,7 +127,6 @@ class AgentStore {
       _db.execute('PRAGMA auto_vacuum = INCREMENTAL;');
       _db.execute('VACUUM;');
     }
-    _db.execute('PRAGMA secure_delete = ON;');
     _db.execute('''
       CREATE TABLE IF NOT EXISTS conversations (
         id TEXT PRIMARY KEY, title TEXT NOT NULL,
@@ -667,20 +720,36 @@ class AgentStore {
       .map(_readMessage)
       .toList();
 
-  /// The app session needs all messages for tools and context. For large
-  /// histories, read and decode a single SELECT on a separate read-only
-  /// connection. Never capture the live database, settings or secrets.
-  Future<List<AgentMessage>> openingMessages(AgentConversation conversation) {
-    if (conversation.messageCount < 64 && conversation.storageBytes < 65536) {
-      return Future.value(messages(conversation.id));
-    }
-    final path = '${directory.path}/agent.db';
-    final id = conversation.id;
+  /// Read through a fresh read-only connection, even for a short history.
+  /// Conversation counters supplied by the UI may be stale or zero.
+  Future<AgentHistory> openingHistory([String? conversationId]) {
+    final path = directory.path;
     return Isolate.run(() {
-      final db = sqlite3.open(path, mode: OpenMode.readOnly);
+      final db = sqlite3.open('$path/agent.db', mode: OpenMode.readOnly);
       try {
         db.execute('PRAGMA busy_timeout = 3000;');
-        return _messages(db, id);
+        final reader = AgentStore._(
+          Directory(path),
+          db,
+          const AgentSettings(),
+          {},
+        );
+        final conversations = conversationId == null
+            ? reader.conversations()
+            : <AgentConversation>[];
+        final id = conversationId ?? conversations.firstOrNull?.id;
+        db.execute('BEGIN');
+        final messages = id == null ? <AgentMessage>[] : reader.messages(id);
+        return (
+          conversations: conversations,
+          messages: messages,
+          turns: AgentTurnIndex()..update(messages),
+          pending: id == null ? <AgentMessage>[] : reader.pendingMessages(id),
+          showcases: id == null ? <AgentShowcase>[] : reader.showcases(id),
+          context: id == null
+              ? const AgentConversationContext()
+              : reader.conversationContext(id),
+        );
       } finally {
         db.dispose();
       }

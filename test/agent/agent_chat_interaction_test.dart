@@ -267,7 +267,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(row(i)), top);
       if (i == 80 || i == 16) {
-        await controller.selectConversation(other);
+        await tester.runAsync(() => controller.selectConversation(other));
         await tester.pump();
         expect(messages, findsNothing);
         var builtUsers = 0;
@@ -276,7 +276,7 @@ void main() {
           if (element.widget is AgentUserMessageView) builtUsers++;
         };
         try {
-          await controller.selectConversation(original);
+          await tester.runAsync(() => controller.selectConversation(original));
           await tester.pumpAndSettle();
           position = getPosition();
           expect(tester.getTopLeft(row(i)), top);

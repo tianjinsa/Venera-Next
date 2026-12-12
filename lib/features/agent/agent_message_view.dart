@@ -615,9 +615,33 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
   void _ready(AgentDocument chunks) {
     if (!mounted) return;
     setState(() => _prepared = chunks);
+    // One long answer may itself contain many Markdown blocks. Mount the
+    // bottom first, preserving both selection and keys as the column grows.
+    if (_queue!.frameBatched &&
+        !_queue!.restoring &&
+        widget.livePart == null &&
+        !_finishing &&
+        chunks.length > 2) {
+      _firstChunk = chunks.length - 2;
+      void extend(Duration _) {
+        if (!mounted || !identical(_prepared, chunks) || _firstChunk == 0) {
+          return;
+        }
+        setState(() {
+          _firstChunk = math.max(0, _firstChunk - 2);
+          _presentation = null;
+        });
+        if (_firstChunk > 0) {
+          WidgetsBinding.instance.addPostFrameCallback(extend);
+        }
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback(extend);
+    }
   }
 
-  final _chunkKeys = <GlobalKey>[];
+  int _firstChunk = 0;
+  final _chunkKeys = <int, GlobalKey>{};
 
   static final _seen = Expando<bool>();
   // Keep one target string (owned by the message) and one visible prefix.
@@ -814,6 +838,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     }
     if (_requested != _visible) {
       _requested = _visible;
+      _firstChunk = 0;
       _prepared = _queue!.request(
         this,
         widget.versionKey,
@@ -848,9 +873,8 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     // Long responses are parsed in stable chunks: while streaming, only the
     // last chunk changes and is parsed again.
     Widget chunk(int index) {
-      if (index == _chunkKeys.length) _chunkKeys.add(GlobalKey());
       final body = _MarkdownChunk(
-        key: _chunkKeys[index],
+        key: _chunkKeys.putIfAbsent(index, () => GlobalKey()),
         storageId: (widget.versionKey, index),
         chunk: chunks[index],
         onLink: widget.onLink,
@@ -880,7 +904,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < chunks.length; i++)
+          for (var i = _firstChunk; i < chunks.length; i++)
             Padding(
               key: ValueKey(i),
               padding: EdgeInsets.only(top: i == 0 ? 0 : 14),

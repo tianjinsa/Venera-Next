@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:markdown/markdown.dart' as md;
 import 'package:re_highlight/languages/all.dart';
 import 'package:re_highlight/languages/bash.dart';
@@ -214,7 +215,8 @@ class AgentMarkdownCache {
 }
 
 class _Request {
-  _Request(this.owner, this.key, this.text, this.ready);
+  _Request(this.owner, this.key, this.text, this.ready, this.live);
+  final bool live;
   final Object owner;
   final AgentPartKey key;
   final String text;
@@ -225,10 +227,13 @@ class _Request {
 /// post every streaming delta to an isolate mailbox. Only the current request
 /// is sent. Queued versions for a mounted part replace one another in place.
 class AgentMarkdownQueue {
-  AgentMarkdownQueue(this.cache);
+  AgentMarkdownQueue(this.cache, {this.frameBatched = false});
+  final bool frameBatched;
+  bool restoring = false;
 
   factory AgentMarkdownQueue.create(AgentMarkdownCache cache) =>
-      factoryForTesting?.call(cache) ?? AgentMarkdownQueue(cache);
+      factoryForTesting?.call(cache) ??
+      AgentMarkdownQueue(cache, frameBatched: true);
 
   /// Virtual-time animation tests can inject a deterministic renderer.
   @visibleForTesting
@@ -243,7 +248,28 @@ class AgentMarkdownQueue {
   Isolate? _isolate;
   bool _disposed = false;
 
+  final _deliveries =
+      LinkedHashMap<Object, (_Request, AgentDocument)>.identity();
+  bool _framePending = false;
+
+  // Layout of cached Markdown is still UI work. Bound both cold deliveries
+  // and warm cache hits, keeping the bottom-up request order of the sliver.
+  void _flushNextFrame() {
+    if (_framePending || _deliveries.isEmpty) return;
+    _framePending = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _framePending = false;
+      if (_disposed) return;
+      for (var i = 0; i < 2 && _deliveries.isNotEmpty; i++) {
+        final (job, document) = _deliveries.remove(_deliveries.keys.first)!;
+        job.ready(document);
+      }
+      _flushNextFrame();
+    });
+  }
+
   void cancel(Object owner) {
+    _deliveries.remove(owner);
     _waiting.remove(owner);
     if (identical(_priority, owner)) _priority = null;
     if (identical(_running?.owner, owner)) _running = null;
@@ -258,8 +284,22 @@ class AgentMarkdownQueue {
   }) {
     cancel(owner);
     final hit = cache.lookup(key, text);
-    if (hit != null || _disposed) return hit;
-    final job = _Request(owner, key, text, ready);
+    if (_disposed) return null;
+    final job = _Request(owner, key, text, ready, live);
+    if (hit != null) {
+      if (!frameBatched || live || restoring) return hit;
+      _deliveries[owner] = (job, hit);
+      _flushNextFrame();
+      return null;
+    }
+    if (_running?.key == key && _running?.text == text) {
+      _running = job;
+      if (live) _priority = owner;
+      return null;
+    }
+    _waiting.removeWhere(
+      (_, pending) => pending.key == key && pending.text == text,
+    );
     _waiting[owner] = job;
     if (live) _priority = owner;
     if (_output == null) {
@@ -285,7 +325,12 @@ class AgentMarkdownQueue {
         _running = null;
         if (request != null) {
           cache.store(request.key, request.text, event);
-          request.ready(event);
+          if (frameBatched && !request.live) {
+            _deliveries[request.owner] = (request, event);
+            _flushNextFrame();
+          } else {
+            request.ready(event);
+          }
         }
       } else {
         _failed();
@@ -344,6 +389,7 @@ class AgentMarkdownQueue {
 
   void dispose() {
     _disposed = true;
+    _deliveries.clear();
     _stop();
   }
 }

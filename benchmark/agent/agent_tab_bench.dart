@@ -62,7 +62,7 @@ void main() {
       await AgentSession.closeAndWait();
       await root.delete(recursive: true);
     });
-    for (final pairs in [0, 80]) {
+    for (final pairs in [0, 8, 80]) {
       final store = controller.store;
       final id = controller.conversation.id;
       final code = 'int sum(int a, int b) { return a + b; }\n' * 256;
@@ -71,8 +71,10 @@ void main() {
       for (var i = 0; i < pairs * 2; i++) {
         final text = i.isEven
             ? 'Question $i'
-            : i == pairs * 2 - 1
+            : i == pairs * 2 - 1 && pairs == 80
             ? '```cpp\n$code```\n\nLatest reply'
+            : i == pairs * 2 - 1
+            ? 'Latest reply'
             : reply;
         store.saveMessage(
           AgentMessage(
@@ -119,8 +121,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (var pass = 0; pass < 4; pass++) {
+        final dock = find.byType(prism.NavigationDock);
+        final touch = await tester.startGesture(
+          tester.getCenter(
+            find.descendant(of: dock, matching: find.text('Agent')),
+          ),
+        );
         final clock = Stopwatch()..start();
-        key.currentState!.updatePage(1);
+        await touch.up();
         await tester.pump();
         final feedback = clock.elapsedMicroseconds;
         expect(
@@ -134,13 +142,31 @@ void main() {
           findRichText: true,
         );
         var visible = false;
+        var progress = 0;
+        var worst = 0;
+        var applied = 0;
+        var streak = 0;
+        var consecutive = 0;
         for (var frame = 0; frame < 200; frame++) {
           if (frame > 0) {
             await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 2)),
             );
           }
+          final timer = Stopwatch()..start();
           await tester.pump(const Duration(milliseconds: 16));
+          final cost = timer.elapsedMicroseconds;
+          if (cost > worst) worst = cost;
+          if (find
+              .byKey(const ValueKey('agent-entry-progress'))
+              .hitTestable()
+              .evaluate()
+              .isNotEmpty) {
+            progress++;
+            if (++streak > consecutive) consecutive = streak;
+          } else {
+            streak = 0;
+          }
           if (marker.evaluate().isEmpty) continue;
           final rect = tester.getRect(marker);
           final viewport = pairs == 0
@@ -148,17 +174,19 @@ void main() {
               : tester.getRect(find.byKey(const ValueKey('agent-messages')));
           if (rect.overlaps(viewport) && rect.top < 658) {
             visible = true;
+            applied = cost;
             break;
           }
         }
         expect(visible, isTrue);
         final elapsed = clock.elapsedMicroseconds;
+        if (pairs > 0) expect(consecutive, greaterThanOrEqualTo(5));
         final first = tester
             .renderObject<_Probe>(find.byType(_LayoutProbe))
             .first!;
         print(
           'entry pairs=$pairs pass=$pass feedback_ms=${_ms(feedback)} '
-          'layout_ms=${_ms(first)} visible_ms=${_ms(elapsed)}',
+          'layout_ms=${_ms(first)} visible_ms=${_ms(elapsed)} apply_frame_ms=${_ms(applied)} max_ms=${_ms(worst)} progress=$progress streak=$consecutive',
         );
         // Other rows in the cache region may still be awaiting real ports.
         for (
@@ -174,7 +202,21 @@ void main() {
         key.currentState!.updatePage(0);
         await tester.pumpAndSettle();
       }
-      if (pairs > 0) _components(store, id, code);
+      if (pairs > 0) {
+        _components(store, id, code);
+        final watch = Stopwatch()..start();
+        await tester.runAsync(() => store.openingHistory(id));
+        print(
+          'history pairs=$pairs worker_ms=${_ms(watch.elapsedMicroseconds)}',
+        );
+      }
+      final rapid = Stopwatch()..start();
+      for (final i in [1, 0, 1, 0]) {
+        key.currentState!.updatePage(i);
+        await tester.pump(const Duration(milliseconds: 22));
+      }
+      await tester.pumpAndSettle();
+      print('rapid pairs=$pairs elapsed_ms=${_ms(rapid.elapsedMicroseconds)}');
       await tester.pumpWidget(const SizedBox.shrink());
     }
   });

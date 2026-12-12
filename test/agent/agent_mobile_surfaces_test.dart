@@ -26,6 +26,93 @@ Finder _toolbarButton(String label) => find.byWidgetPredicate(
 );
 
 void main() {
+  testWidgets(
+    'history sheet opens every frame at tail including a revisited long conversation',
+    (tester) async {
+      final root = Directory.systemTemp.createTempSync('agent-history-sheet-');
+      configureAgentTestPaths(root.path);
+      addTearDown(() => root.deleteSync(recursive: true));
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final store = (await tester.runAsync(
+        () => AgentStore.open('${root.path}/agent'),
+      ))!;
+      final a = store.createConversation();
+      final b = store.createConversation();
+      for (final c in [a, b]) {
+        final title = c == a ? 'earlier' : 'latest';
+        for (var i = 0; i < 120; i++) {
+          store.saveMessage(
+            AgentMessage(
+              id: '${c.id}-$i',
+              conversationId: c.id,
+              role: i.isEven ? 'user' : 'assistant',
+              createdAt: i,
+              parts: [
+                {
+                  'type': 'text',
+                  'text': i == 119
+                      ? '${'paragraph\n\n' * 35}**tail $title**'
+                      : 'row $i $title',
+                },
+              ],
+            ),
+          );
+        }
+        store.saveConversation(
+          c
+            ..title = title
+            ..updatedAt = c == a ? 1 : 2,
+        );
+      }
+      final controller = AgentController(store);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
+          home: AgentPage(controller: controller),
+        ),
+      );
+      final list = find.byKey(const ValueKey('agent-messages'));
+      ScrollPosition position() =>
+          tester.widget<ScrollView>(list).controller!.position;
+      Future<void> observe(AgentConversation target) async {
+        final tail = find.text('tail ${target.title}', findRichText: true);
+        var visible = 0;
+        for (var i = 0; i < 300; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 2)),
+          );
+          await tester.pump(const Duration(milliseconds: 16));
+          if (controller.conversation.id != target.id ||
+              list.evaluate().isEmpty) {
+            continue;
+          }
+          expect(position().extentAfter, lessThan(1), reason: 'frame $i');
+          expect(position().isScrollingNotifier.value, isFalse);
+          if (tail.evaluate().isEmpty) continue;
+          expect(tester.getRect(list).overlaps(tester.getRect(tail)), isTrue);
+          if (++visible >= 25) return;
+        }
+        fail('target tail never became stable');
+      }
+
+      await observe(b);
+      for (final target in [a, b]) {
+        await tester.drag(list, const Offset(0, 380));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(position().extentAfter, greaterThan(100));
+        await tester.tap(_toolbarButton('历史对话'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('history-${target.id}')));
+        await observe(target);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('phone draft previews and removal have separate tap targets', (
     tester,
   ) async {
@@ -244,6 +331,17 @@ void main() {
               .constraints
               .maxWidth;
           await tester.tap(title);
+          await tester.pump();
+          for (
+            var i = 0;
+            i < 100 && controller.conversation.id != earlier.id;
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+            await tester.pump(const Duration(milliseconds: 16));
+          }
           await tester.pumpAndSettle();
           expect(history, findsNothing);
           await tester.tap(_toolbarButton('历史对话'));

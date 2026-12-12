@@ -1,4 +1,6 @@
 import 'agent_file_picker.dart';
+import 'package:venera_next/components/navigation_bar.dart'
+    show MobileTabTransition;
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -41,6 +43,32 @@ import 'agent_turn_view.dart';
 
 enum _AgentAttachmentType { images, files }
 
+class _AgentEntry extends StatelessWidget {
+  const _AgentEntry();
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    child: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('Agent', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: 88,
+            height: 4,
+            child: LinearProgressIndicator(
+              key: const ValueKey('agent-entry-progress'),
+              semanticsLabel: '正在加载对话',
+              value: MediaQuery.disableAnimationsOf(context) ? .5 : null,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class AgentPage extends StatefulWidget {
   /// A controller owned by this page and disposed with it. Without one the
   /// page shows the app-wide [AgentSession], which keeps running after the
@@ -69,6 +97,40 @@ typedef _ReadingPosition = ({int center, int earlier, double pixels});
 
 class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   AgentController? _controller;
+  bool _presented = false;
+  bool _deferred = false;
+  bool _loadingRows = false;
+  bool _selectedTail = false;
+  final _preloadOwner = Object();
+  String? _preloaded;
+
+  // Start the bottom reply while the tab fades. The eventual mounted part
+  // adopts the request (or its cache hit), never a second copy of the work.
+  void _preloadTail(AgentController controller) {
+    if (controller.busy ||
+        _scroll.restored != null ||
+        _preloaded == controller.conversation.id) {
+      return;
+    }
+    _preloaded = controller.conversation.id;
+    final last = controller.messages.lastOrNull;
+    if (last == null || last.role != 'assistant') return;
+    for (var i = last.parts.length - 1; i >= 0; i--) {
+      final part = last.parts[i];
+      if (part['type'] != 'text') continue;
+      final text = part['display_text'] ?? part['text'];
+      if (text is! String || text.isEmpty || text.length > 256 * 1024) continue;
+      _markdown!.request(
+        _preloadOwner,
+        (last.conversationId, last.id, i),
+        text,
+        (_) {},
+        live: false,
+      );
+      break;
+    }
+  }
+
   String? _loadError;
   final _draft = TextEditingController();
   final _draftImages = <AgentImageDraft>[];
@@ -213,25 +275,32 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       _rememberPosition();
       _draftConversation = conversationId;
       _historyList = GlobalKey();
+      _initialRows.value = _batch;
       _recentList = GlobalKey();
       _markdown?.dispose();
       _markdown = AgentMarkdownQueue.create(
         AgentMarkdownCache.of(_controller!),
       );
       _positions = PageStorage.maybeOf(context);
-      final saved = _positions?.readState(
-        context,
-        identifier: _positionKey(conversationId),
-      );
+      final saved = _selectingHistory == conversationId
+          ? null
+          : _positions?.readState(
+              context,
+              identifier: _positionKey(conversationId),
+            );
       final reading =
           saved is _ReadingPosition &&
               saved.pixels.isFinite &&
               _controller!.messages.isNotEmpty
           ? saved
           : null;
+      _preloaded = null;
+      _selectedTail = _selectingHistory == conversationId;
       _center = reading?.center;
       _earlier = reading?.earlier ?? _batch;
       _scroll.restored = reading?.pixels;
+      _markdown!.restoring = reading != null;
+      if (_selectedTail) _preloadTail(_controller!);
       _draft.clear();
       _draftImages.clear();
       _draftFiles.clear();
@@ -399,6 +468,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     if (widget.controller != null) _controller?.dispose();
     _draft.dispose();
     _historySearch.dispose();
+    _initialRows.dispose();
     _scroll.dispose();
     _markdown?.dispose();
     _showcaseScroll.dispose();
@@ -564,6 +634,30 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     }
   }
 
+  String? _selectingHistory;
+  int _historyRequest = 0;
+
+  Future<void> _selectHistory(AgentConversation next) async {
+    final controller = _controller!;
+    _rememberPosition();
+    if (next.id != controller.conversation.id) {
+      _positions?.writeState(context, null, identifier: _positionKey(next.id));
+    }
+    final request = ++_historyRequest;
+    setState(
+      () => _selectingHistory = next.id == controller.conversation.id
+          ? null
+          : next.id,
+    );
+    try {
+      await _act(() => controller.selectConversation(next));
+    } finally {
+      if (mounted && request == _historyRequest) {
+        setState(() => _selectingHistory = null);
+      }
+    }
+  }
+
   Future<void> _history() async {
     if (MobileUi.enabledOf(context)) {
       final controller = _controller!;
@@ -580,7 +674,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         ),
       );
       if (selected != null && mounted) {
-        await _act(() => controller.selectConversation(selected));
+        await _selectHistory(selected);
       }
       return;
     }
@@ -650,29 +744,52 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
+    final entering = MobileTabTransition.enteringOf(context);
+    if (!_presented && entering && controller?.messages.isEmpty != true) {
+      _deferred = true;
+      if (controller != null && TickerMode.valuesOf(context).enabled) {
+        _preloadTail(controller);
+      }
+      return const _AgentEntry();
+    }
+    if (controller == null && _loadError == null ||
+        controller != null &&
+            _selectingHistory != null &&
+            _selectingHistory != controller.conversation.id) {
+      return const _AgentEntry();
+    }
+    if (!_presented && controller != null) {
+      _presented = true;
+      if (_deferred && controller.messages.isNotEmpty) {
+        // Let controls establish the real bottom clearance before attaching
+        // the transcript. Old deep anchors remain intact until then.
+        _loadingRows = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _loadingRows = false);
+        });
+      }
+    }
     if (controller == null) {
       return Material(
         child: Center(
-          child: _loadError == null
-              ? const CircularProgressIndicator()
-              : Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_loadError!),
-                      const SizedBox(height: 12),
-                      AgentActionButton(
-                        primary: true,
-                        onPressed: () {
-                          setState(() => _loadError = null);
-                          _load();
-                        },
-                        label: '重新打开',
-                      ),
-                    ],
-                  ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_loadError!),
+                const SizedBox(height: 12),
+                AgentActionButton(
+                  primary: true,
+                  onPressed: () {
+                    setState(() => _loadError = null);
+                    _load();
+                  },
+                  label: '重新打开',
                 ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -712,32 +829,13 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     );
   }
 
-  // Reload replaces the list. During a run the controller appends user and
-  // assistant records. Retrying a tool can replace its assistant at the same
-  // index, so visible rows always read from the current list.
-  List<AgentMessage>? _indexedMessages;
-  int _indexedCount = 0;
-  final _turnStarts = <int>[];
-
-  bool _startsTurn(AgentMessage message) =>
-      message.role == 'user' && !message.isFollowUp;
+  late List<int> _turnStarts;
 
   Widget _chat() {
     final controller = _controller!;
     final model = controller.model;
     final messages = controller.messages;
-    if (!identical(_indexedMessages, messages) ||
-        messages.length < _indexedCount) {
-      _indexedMessages = messages;
-      _indexedCount = 0;
-      _turnStarts.clear();
-    }
-    for (var i = _indexedCount; i < messages.length; i++) {
-      if (i == 0 || _startsTurn(messages[i]) || _startsTurn(messages[i - 1])) {
-        _turnStarts.add(i);
-      }
-    }
-    _indexedCount = messages.length;
+    _turnStarts = controller.turnStarts;
     // The initial tail is the origin. Older turns grow upwards without
     // changing the scroll offset of any visible row. Appends grow downwards
     // as before, so dragging, follow and jump-to-latest keep their direction.
@@ -747,7 +845,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       _scroll.restored = null;
     }
     if (messages.isNotEmpty) {
-      _center ??= _turnStarts.length > 8
+      _center ??= _selectedTail || _turnStarts.length > 8
           ? _turnStarts.length - (controller.busy ? 1 : 0)
           : 0;
     }
@@ -887,7 +985,9 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     AgentController controller,
     AgentModel? model,
     double bottomClearance,
-  ) => controller.messages.isEmpty
+  ) => _loadingRows
+      ? const _AgentEntry()
+      : controller.messages.isEmpty
       ? Padding(
           padding: EdgeInsets.only(bottom: bottomClearance),
           child: _empty(model == null),
@@ -911,10 +1011,42 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           ),
         );
 
+  // On entry only mount the newest turn first. Extend upward on subsequent
+  // frames, reusing already built turns. A saved deep anchor needs its full
+  // local window from the outset.
+  final _initialRows = ValueNotifier<int>(_batch);
+  void _stageRows() {
+    _initialRows.value = 1;
+    final list = _historyList;
+    void grow(Duration _) {
+      if (!mounted || list != _historyList || _initialRows.value >= _batch) {
+        return;
+      }
+      _initialRows.value = math.min(_batch, _initialRows.value * 2);
+      if (_initialRows.value < _batch) {
+        WidgetsBinding.instance.addPostFrameCallback(grow);
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(grow);
+  }
+
   Widget _timeline(AgentController controller, double bottomClearance) {
+    if (_timelineConversation != controller.conversation.id &&
+        (_deferred || _selectedTail) &&
+        _scroll.restored == null &&
+        (_center ?? 0) > 2) {
+      _stageRows();
+    }
+
     _timelineConversation = controller.conversation.id;
     final center = _center!;
     final earlier = math.min(center, _earlier);
+    final mountedTurns = <int, Widget>{};
+    Widget earlierTurn(int i) => IndexedSemantics(
+      index: earlier - i - 1,
+      child: _turn(controller, center - i - 1),
+    );
     return CustomScrollView(
       key: const ValueKey('agent-messages'),
       controller: _scroll,
@@ -935,13 +1067,15 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         if (earlier > 0)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            sliver: SliverList.builder(
-              key: _historyList,
-              itemCount: earlier,
-              addSemanticIndexes: false,
-              itemBuilder: (_, i) => IndexedSemantics(
-                index: earlier - i - 1,
-                child: _turn(controller, center - i - 1),
+            sliver: ValueListenableBuilder<int>(
+              valueListenable: _initialRows,
+              builder: (_, limit, _) => SliverList.builder(
+                key: _historyList,
+                itemCount: limit < _batch ? math.min(limit, earlier) : earlier,
+                addSemanticIndexes: false,
+                itemBuilder: (_, i) => i < _batch
+                    ? mountedTurns.putIfAbsent(i, () => earlierTurn(i))
+                    : earlierTurn(i),
               ),
             ),
           ),
@@ -1700,7 +1834,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           select ??
           (conversation) {
             close?.call();
-            _act(() => controller.selectConversation(conversation));
+            _selectHistory(conversation);
           },
       onRename: (conversation) async {
         final text = await _editText('重命名对话', conversation.title);

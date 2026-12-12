@@ -58,7 +58,10 @@ class AgentSession with WidgetsBindingObserver {
   }
 
   static Future<AgentSession> _open() async {
-    final store = await AgentStore.open('${App.dataPath}/agent');
+    final store = await AgentStore.open(
+      '${App.dataPath}/agent',
+      background: true,
+    );
     final AgentSession session;
     try {
       session = AgentSession._(await createController(store));

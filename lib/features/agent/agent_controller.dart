@@ -49,27 +49,25 @@ class AgentController extends ChangeNotifier {
     : this._(store, client: client, tools: tools);
 
   static Future<AgentController> open(AgentStore store) async {
-    final latest = store.conversations().firstOrNull;
-    if (latest == null) return AgentController(store);
-    final history = await store.openingMessages(latest);
-    return AgentController._(store, initial: (latest.id, history));
+    final history = await store.openingHistory();
+    return AgentController._(store, initial: history);
   }
 
   AgentController._(
     this.store, {
     AgentClient? client,
     AgentTools? tools,
-    (String, List<AgentMessage>)? initial,
+    AgentHistory? initial,
   }) : client = client ?? AgentClient(),
        tools = tools ?? AgentTools(store) {
-    conversations = store.conversations();
+    conversations = initial?.conversations ?? store.conversations();
     conversation = conversations.isEmpty
         ? store.createConversation(
             modelId: store.settings.defaultModel?.id,
             thinkingId: store.settings.defaultModel?.defaultThinking,
           )
         : conversations.first;
-    _reload(initial?.$1 == conversation.id ? initial?.$2 : null);
+    _reload(initial);
   }
 
   AgentModel? get model =>
@@ -118,13 +116,26 @@ class AgentController extends ChangeNotifier {
 
   void reload() => _reload(null);
 
-  void _reload(List<AgentMessage>? history) {
+  AgentTurnIndex _turns = AgentTurnIndex();
+  List<int> get turnStarts {
+    _turns.update(messages);
+    return _turns.starts;
+  }
+
+  void _reload(AgentHistory? history) {
     if (_disposed) return;
-    messages = history ?? store.messages(conversation.id);
-    _pendingMessages = store.pendingMessages(conversation.id);
-    showcases = store.showcases(conversation.id);
-    contextState = store.conversationContext(conversation.id);
-    conversations = store.conversations(historyQuery);
+    messages = history?.messages ?? store.messages(conversation.id);
+    _turns = history?.turns ?? AgentTurnIndex();
+    _pendingMessages =
+        history?.pending ?? store.pendingMessages(conversation.id);
+    showcases = history?.showcases ?? store.showcases(conversation.id);
+    contextState =
+        history?.context ?? store.conversationContext(conversation.id);
+    // Selection keeps the current (possibly filtered) list. It may have
+    // changed during the read, for example while typing in history search.
+    if (history == null || conversations.isEmpty && historyQuery.isEmpty) {
+      conversations = store.conversations(historyQuery);
+    }
     if (!busy && error == null && hasUnfinishedTask) {
       final last = messages.last;
       error = last.error ?? '上次任务未完成，已保存生成内容和操作结果。发送消息或点击继续即可接着处理。';
@@ -139,7 +150,7 @@ class AgentController extends ChangeNotifier {
   }
 
   int _selection = 0;
-  Future<List<AgentMessage>>? _reading;
+  Future<AgentHistory>? _reading;
 
   Future<void> newConversation() async {
     final selection = ++_selection;
@@ -168,7 +179,7 @@ class AgentController extends ChangeNotifier {
       }
     }
     if (_disposed || selection != _selection || busy) return;
-    final read = _reading = store.openingMessages(value);
+    final read = _reading = store.openingHistory(value.id);
     try {
       final history = await read;
       if (_disposed || selection != _selection || busy) return;
