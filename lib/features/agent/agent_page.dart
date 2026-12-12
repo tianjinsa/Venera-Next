@@ -63,6 +63,8 @@ class AgentPage extends StatefulWidget {
   State<AgentPage> createState() => _AgentPageState();
 }
 
+typedef _ReadingPosition = ({int center, int earlier, double pixels});
+
 class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   AgentController? _controller;
   String? _loadError;
@@ -73,6 +75,11 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
   bool _pickingAttachments = false;
   final _historySearch = TextEditingController();
   final _scroll = _ConversationScrollController();
+  static const _batch = 16;
+  static const _tail = ValueKey('agent-tail');
+  int? _center;
+  int _earlier = _batch;
+
   PageStorageBucket? _positions;
   Object _positionKey(String id) => (AgentPage, widget.standalone, id);
 
@@ -87,7 +94,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       context,
       _followOutput || position.extentAfter <= 0
           ? null
-          : math.max(0.0, position.pixels),
+          : (center: _center ?? 0, earlier: _earlier, pixels: position.pixels),
       identifier: _positionKey(id),
     );
   }
@@ -164,13 +171,15 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         context,
         identifier: _positionKey(conversationId),
       );
-      _scroll.restored =
-          saved is double &&
-              saved.isFinite &&
-              saved >= 0 &&
+      final reading =
+          saved is _ReadingPosition &&
+              saved.pixels.isFinite &&
               _controller!.messages.isNotEmpty
           ? saved
           : null;
+      _center = reading?.center;
+      _earlier = reading?.earlier ?? _batch;
+      _scroll.restored = reading?.pixels;
       _draft.clear();
       _draftImages.clear();
       _draftFiles.clear();
@@ -676,6 +685,19 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       }
     }
     _indexedCount = messages.length;
+    // The initial tail is the origin. Older turns grow upwards without
+    // changing the scroll offset of any visible row. Appends grow downwards
+    // as before, so dragging, follow and jump-to-latest keep their direction.
+    if (messages.isEmpty || (_center ?? 0) > _turnStarts.length) {
+      _center = null;
+      _earlier = _batch;
+      _scroll.restored = null;
+    }
+    if (messages.isNotEmpty) {
+      _center ??= _turnStarts.length > 8
+          ? _turnStarts.length - (controller.busy ? 1 : 0)
+          : 0;
+    }
     return Column(
       children: [
         if (MobileUi.enabledOf(context))
@@ -828,109 +850,145 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             onNotification: _onMessageMetrics,
             child: NotificationListener<ScrollNotification>(
               onNotification: _onMessageScroll,
-              child: ListView.builder(
-                key: const ValueKey('agent-messages'),
-                controller: _scroll,
-                padding: EdgeInsets.fromLTRB(20, 12, 20, bottomClearance + 4),
-                itemCount: _turnStarts.length,
-                itemBuilder: (_, index) {
-                  final start = _turnStarts[index];
-                  final end = index + 1 < _turnStarts.length
-                      ? _turnStarts[index + 1]
-                      : controller.messages.length;
-                  final messages = controller.messages.sublist(start, end);
-                  final message = messages.first;
-                  if (message.role == 'user' && !message.isFollowUp) {
-                    return Align(
-                      key: ValueKey(message.id),
-                      alignment: Alignment.topCenter,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 860),
-                        child: AgentUserMessageView(
-                          message: message,
-                          busy: controller.busy,
-                          imageLoader: (message, image) => controller.store
-                              .imageBytes(message.conversationId, image.id),
-                          fileLoader: (message, file) => controller.store
-                              .textFileBytes(message.conversationId, file.id),
-                          onEdit: () async {
-                            final text = await _editText(
-                              '编辑后重发（替换后续回复）',
-                              message.text,
-                              multiline: true,
-                            );
-                            if (text != null) {
-                              await _act(
-                                () => controller.editAndResend(message, text),
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                    );
-                  }
-                  final current = index == _turnStarts.length - 1;
-                  Widget turn(BuildContext context) => AgentTurnView(
-                    streamKeys: _streamKeys,
-                    messages: messages,
-                    imageLoader: (message, image) => controller.store
-                        .imageBytes(message.conversationId, image.id),
-                    fileLoader: (message, file) => controller.store
-                        .textFileBytes(message.conversationId, file.id),
-                    running: current && controller.busy,
-                    interrupted:
-                        current &&
-                        controller.error != null &&
-                        controller.hasUnfinishedTask,
-                    modelName:
-                        controller.store.settings
-                            .findModel(message.modelId)
-                            ?.name ??
-                        '未配置模型',
-                    busy: controller.busy,
-                    onRegenerate: current
-                        ? () => _act(controller.regenerate)
-                        : null,
-                    canRetry: controller.canRetry,
-                    onRetry: (message, call) =>
-                        _act(() => controller.retryTool(message, call)),
-                    onShowcase: (id) => _showcase(id),
-                    hasUndo: (id) => controller.store.hasUndo(
-                      id,
-                      controller.conversation.id,
-                    ),
-                    onUndo: (id) => _act(() async {
-                      final result = await controller.undo(id);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              '恢复 ${result['restored']} 本，跳过 ${result['skipped']} 本，失败 ${result['failed']} 本',
-                            ),
-                          ),
-                        );
-                      }
-                    }),
-                  );
-                  return Align(
-                    key: ValueKey(message.id),
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 860),
-                      // Only the running turn follows streamed text.
-                      child: current && controller.busy
-                          ? ValueListenableBuilder<int>(
-                              valueListenable: controller.streamRevision,
-                              builder: (context, _, _) => turn(context),
-                            )
-                          : turn(context),
-                    ),
-                  );
-                },
-              ),
+              child: _timeline(controller, bottomClearance),
             ),
           ),
         );
+
+  Widget _timeline(AgentController controller, double bottomClearance) {
+    final center = _center!;
+    final earlier = math.min(center, _earlier);
+    return CustomScrollView(
+      key: const ValueKey('agent-messages'),
+      controller: _scroll,
+      center: _tail,
+      anchor: center == 0 ? 0 : 1,
+      semanticChildCount: earlier + _turnStarts.length - center,
+      slivers: [
+        if (center > earlier)
+          SliverToBoxAdapter(
+            child: Center(
+              child: TextButton(
+                onPressed: () => setState(() => _earlier += _batch),
+                child: const Text('加载更早的消息'),
+              ),
+            ),
+          ),
+        if (earlier > 0)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            sliver: SliverList.builder(
+              itemCount: earlier,
+              addSemanticIndexes: false,
+              itemBuilder: (_, i) => IndexedSemantics(
+                index: earlier - i - 1,
+                child: _turn(controller, center - i - 1),
+              ),
+            ),
+          ),
+        SliverPadding(
+          key: _tail,
+          padding: EdgeInsets.fromLTRB(
+            20,
+            center == 0 ? 12 : 0,
+            20,
+            bottomClearance + 4,
+          ),
+          sliver: SliverList.builder(
+            itemCount: _turnStarts.length - center,
+            addSemanticIndexes: false,
+            itemBuilder: (_, i) => IndexedSemantics(
+              index: earlier + i,
+              child: _turn(controller, center + i),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _turn(AgentController controller, int index) {
+    final start = _turnStarts[index];
+    final end = index + 1 < _turnStarts.length
+        ? _turnStarts[index + 1]
+        : controller.messages.length;
+    final messages = controller.messages.sublist(start, end);
+    final message = messages.first;
+    if (message.role == 'user' && !message.isFollowUp) {
+      return Align(
+        key: ValueKey(message.id),
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: AgentUserMessageView(
+            message: message,
+            busy: controller.busy,
+            imageLoader: (message, image) =>
+                controller.store.imageBytes(message.conversationId, image.id),
+            fileLoader: (message, file) =>
+                controller.store.textFileBytes(message.conversationId, file.id),
+            onEdit: () async {
+              final text = await _editText(
+                '编辑后重发（替换后续回复）',
+                message.text,
+                multiline: true,
+              );
+              if (text != null) {
+                await _act(() => controller.editAndResend(message, text));
+              }
+            },
+          ),
+        ),
+      );
+    }
+    final current = index == _turnStarts.length - 1;
+    Widget turn(BuildContext context) => AgentTurnView(
+      streamKeys: _streamKeys,
+      messages: messages,
+      imageLoader: (message, image) =>
+          controller.store.imageBytes(message.conversationId, image.id),
+      fileLoader: (message, file) =>
+          controller.store.textFileBytes(message.conversationId, file.id),
+      running: current && controller.busy,
+      interrupted:
+          current && controller.error != null && controller.hasUnfinishedTask,
+      modelName:
+          controller.store.settings.findModel(message.modelId)?.name ?? '未配置模型',
+      busy: controller.busy,
+      onRegenerate: current ? () => _act(controller.regenerate) : null,
+      canRetry: controller.canRetry,
+      onRetry: (message, call) =>
+          _act(() => controller.retryTool(message, call)),
+      onShowcase: (id) => _showcase(id),
+      hasUndo: (id) => controller.store.hasUndo(id, controller.conversation.id),
+      onUndo: (id) => _act(() async {
+        final result = await controller.undo(id);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '恢复 ${result['restored']} 本，跳过 ${result['skipped']} 本，失败 ${result['failed']} 本',
+              ),
+            ),
+          );
+        }
+      }),
+    );
+    return Align(
+      key: ValueKey(message.id),
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 860),
+        // Only the running turn follows streamed text.
+        child: current && controller.busy
+            ? ValueListenableBuilder<int>(
+                valueListenable: controller.streamRevision,
+                builder: (context, _, _) => turn(context),
+              )
+            : turn(context),
+      ),
+    );
+  }
 
   List<Widget> _actions(AgentController controller) => [
     if (controller.confirmation != null)

@@ -176,7 +176,7 @@ void main() {
       Future<ScrollPosition> enter() async {
         active.value = true;
         await tester.pump();
-        return tester.widget<ListView>(messages).controller!.position;
+        return tester.widget<CustomScrollView>(messages).controller!.position;
       }
 
       Future<void> leave() async {
@@ -215,6 +215,75 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('prepending batches retains the visible row and full search', (
+    tester,
+  ) async {
+    final id = controller.conversation.id;
+    for (var i = 0; i < 96; i++) {
+      store.saveMessage(
+        AgentMessage(
+          id: 'history-$i',
+          conversationId: id,
+          role: i.isEven ? 'user' : 'assistant',
+          createdAt: i,
+          parts: [
+            {'type': 'text', 'text': 'query-$i ${'内容。' * (i % 5 + 1)}'},
+          ],
+        ),
+      );
+    }
+    controller.reload();
+    final other = store.createConversation();
+    await pumpAgent(tester, glass: 'off');
+    final list = tester.widget<CustomScrollView>(messages);
+    ScrollPosition getPosition() =>
+        tester.widget<CustomScrollView>(messages).controller!.position;
+    var position = getPosition();
+    Finder row(int i) => find.byKey(ValueKey('history-$i'));
+    expect(row(95).hitTestable(), findsOneWidget);
+    expect(position.extentAfter, lessThan(1));
+    expect(row(0), findsNothing);
+    expect(list.semanticChildCount, 16);
+    controller.searchHistory('query-0 ');
+    expect(controller.conversations.single.id, id);
+    final original = controller.conversation;
+    await tester.dragFrom(tester.getCenter(messages), const Offset(0, 320));
+    await tester.pumpAndSettle();
+    for (var i = 80; i >= 16; i -= 16) {
+      for (var tries = 0; tries < 4; tries++) {
+        position.jumpTo(position.minScrollExtent);
+        await tester.pumpAndSettle();
+        if (find.text('加载更早的消息').hitTestable().evaluate().isNotEmpty) break;
+      }
+      final top = tester.getTopLeft(row(i));
+      final offset = position.pixels;
+      await tester.tap(find.text('加载更早的消息'));
+      await tester.pump();
+      expect(tester.getTopLeft(row(i)), top);
+      expect(position.pixels, closeTo(offset, .1));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(row(i)), top);
+      if (i == 80) {
+        await controller.selectConversation(other);
+        await tester.pump();
+        expect(messages, findsNothing);
+        await controller.selectConversation(original);
+        await tester.pumpAndSettle();
+        position = getPosition();
+        expect(tester.getTopLeft(row(i)), top);
+      }
+    }
+    expect(find.text('加载更早的消息'), findsNothing);
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
+    expect(row(0).hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('agent-jump-bottom')));
+    await tester.pumpAndSettle();
+    expect(row(95).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   for (final finishDelay in [300, 35]) {
     testWidgets(
@@ -364,7 +433,10 @@ void main() {
       tester,
       List.generate(60, (i) => '第 $i 行 **漫画介绍**。').join('\n\n'),
     );
-    final position = tester.widget<ListView>(messages).controller!.position;
+    final position = tester
+        .widget<CustomScrollView>(messages)
+        .controller!
+        .position;
     expect(position.maxScrollExtent, greaterThan(1000));
     expect(position.extentAfter, lessThan(1));
     return position;
@@ -411,7 +483,10 @@ void main() {
 
         // Allow a paced first packet and the following scroll to settle.
         await frames(100);
-        final position = tester.widget<ListView>(messages).controller!.position;
+        final position = tester
+            .widget<CustomScrollView>(messages)
+            .controller!
+            .position;
         expect(position.extentAfter, lessThan(1));
         final viewport = tester.getRect(messages);
         final contextAction = find.byKey(const ValueKey('agent-jump-bottom'));
@@ -419,8 +494,10 @@ void main() {
         expect(viewport.bottom, greaterThan(tester.getBottomLeft(input).dy));
         expect(tester.getSize(contextAction).height, greaterThanOrEqualTo(44));
         expect(tester.getSize(compress).shortestSide, greaterThanOrEqualTo(44));
-        final list = tester.widget<ListView>(messages);
-        final clearance = list.padding!.resolve(TextDirection.ltr).bottom;
+        final list = tester.widget<CustomScrollView>(messages);
+        final clearance = (list.slivers.last as SliverPadding).padding
+            .resolve(TextDirection.ltr)
+            .bottom;
         expect(
           viewport.bottom - clearance,
           lessThanOrEqualTo(tester.getTopLeft(contextAction).dy),
@@ -495,7 +572,10 @@ void main() {
       await tester.tap(send);
       await tester.pump();
       await emit(tester, '追加一行。\n\n' * 50);
-      final position = tester.widget<ListView>(messages).controller!.position;
+      final position = tester
+          .widget<CustomScrollView>(messages)
+          .controller!
+          .position;
       expect(position.maxScrollExtent, greaterThan(1000));
       expect(position.extentAfter, lessThan(1));
       expect(position.isScrollingNotifier.value, isFalse);
@@ -519,7 +599,10 @@ void main() {
       await emit(tester, List.generate(60, (i) => '消息第 $i 行').join('\n\n'));
       await tester.pumpAndSettle();
       final messageRect = tester.getRect(messages);
-      final position = tester.widget<ListView>(messages).controller!.position;
+      final position = tester
+          .widget<CustomScrollView>(messages)
+          .controller!
+          .position;
       final scrollOffset = position.pixels;
       final tabs = find.byKey(const ValueKey('navi-bottom-bar'));
       final tabRect = tester.getRect(tabs);
@@ -697,7 +780,10 @@ void main() {
       tester,
       List.generate(60, (i) => '第 $i 行 **漫画介绍**。').join('\n\n'),
     );
-    final position = tester.widget<ListView>(messages).controller!.position;
+    final position = tester
+        .widget<CustomScrollView>(messages)
+        .controller!
+        .position;
     position.jumpTo(0);
     await tester.pump();
     // Accept either renderer so the gesture always starts on a glyph.

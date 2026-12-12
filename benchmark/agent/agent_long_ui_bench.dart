@@ -494,7 +494,7 @@ void main() {
           }
           expect(packets._receive, isNotNull);
           final list = find.byKey(const ValueKey('agent-messages'));
-          final scroll = tester.widget<ListView>(list).controller!;
+          final scroll = tester.widget<ScrollView>(list).controller!;
           final builds = <String, int>{};
           final parsed = <String>[];
           var oldTurnBuilds = 0;
