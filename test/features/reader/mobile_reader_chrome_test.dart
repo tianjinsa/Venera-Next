@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/button.dart' as prism;
 import 'package:prism_ui/common_button.dart' as prism;
+import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:prism_ui/popup.dart' as prism;
 import 'package:prism_ui/press_surface.dart' as prism;
 import 'package:prism_ui/switch.dart' as prism;
 import 'package:prism_ui/slider.dart' as prism;
@@ -279,6 +281,84 @@ void main() {
         'page 5',
         'chapters',
       ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'More opens an opaque, scrollable action list and dismisses safely',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(568, 320);
+      addTearDown(tester.view.reset);
+      final calls = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(2),
+              disableAnimations: true,
+            ),
+            child: MobileUiTheme(glass: 'ultra', child: child!),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Align(
+                alignment: Alignment.bottomCenter,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: buildReaderBottomActions(
+                    context,
+                    usePrism: true,
+                    orientation: ReaderOrientation.system,
+                    onRotate: () => calls.add('rotate'),
+                    brightnessEnabled: false,
+                    onBrightness: () => calls.add('picture'),
+                    automaticReading: ReaderAutomaticReadingAction(
+                      tooltip: 'Auto',
+                      active: true,
+                      playing: true,
+                      onPressed: () => calls.add('auto'),
+                    ),
+                    onChapters: () => calls.add('chapters'),
+                    onSave: () => calls.add('save'),
+                    onSaveAs: () => calls.add('save as'),
+                    onShare: () => calls.add('share'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final more = find.byKey(const ValueKey('reader-bottom-more'));
+      final before = prism.LiquidGlassDebug.atlasRecorders;
+      Future<void> open() async {
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(find.byType(prism.PopupAnchor), findsNothing);
+        expect(find.byType(prism.PopupMenu), findsNothing);
+        expect(find.byType(prism.LiquidGlass), findsNothing);
+        expect(find.byType(BackdropFilter), findsNothing);
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(prism.LiquidGlassDebug.atlasRecorders, before);
+      }
+
+      await open();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Auto'), findsNothing);
+      expect(calls, isEmpty);
+      await open();
+      final last = find.text('Share');
+      await Scrollable.ensureVisible(tester.element(last));
+      await tester.pumpAndSettle();
+      await tester.tap(last);
+      await tester.pumpAndSettle();
+      expect(calls, ['share']);
+      expect(more.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

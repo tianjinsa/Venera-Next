@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:prism_ui/popup.dart' as prism;
-import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/foundation/navigation_admission.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -135,7 +134,7 @@ List<Widget> buildReaderBottomActions(
 }) {
   // The same command owns both its direct button and its overflow entry.
   // Do not infer command identity from a translated label or widget order.
-  final overflow = <prism.PopupMenuItem>[];
+  final overflow = <_ReaderOption>[];
   List<Widget> secondary({
     required String label,
     required Icon icon,
@@ -154,13 +153,12 @@ List<Widget> buildReaderBottomActions(
         ),
       ];
     }
-    overflow.add(
-      prism.PopupMenuItem(
-        label: label,
-        onPressed: onPressed,
-        checked: selected ? true : null,
-      ),
-    );
+    overflow.add((
+      label: label,
+      icon: icon,
+      action: onPressed,
+      selected: selected,
+    ));
     return const [];
   }
 
@@ -245,15 +243,76 @@ List<Widget> buildReaderBottomActions(
   if (!usePrism) return buttons;
   return [
     ...buttons,
-    MobilePopupAnchor(
+    Builder(
       key: const ValueKey('reader-bottom-more'),
-      targetBuilder: (open) => ReaderChromeAction(
+      builder: (owner) => ReaderChromeAction(
         overArtwork: true,
         label: 'More'.tl,
         icon: const Icon(Icons.more_horiz),
-        onPressed: open,
+        onPressed: () => _showOptions(owner, overflow),
       ),
-      items: overflow,
     ),
   ];
+}
+
+typedef _ReaderOption = ({
+  String label,
+  Icon icon,
+  VoidCallback? action,
+  bool selected,
+});
+
+/// The popup over live artwork must not capture its trigger or blur the page.
+Future<void> _showOptions(
+  BuildContext owner,
+  List<_ReaderOption> options,
+) async {
+  if (!NavigationAdmission.allows(owner)) return;
+  final route = ModalRoute.of(owner);
+  if (route?.isCurrent == false) return;
+  final anchor = owner.findRenderObject()! as RenderBox;
+  final overlay =
+      Navigator.of(owner).overlay!.context.findRenderObject()! as RenderBox;
+  final rect =
+      anchor.localToGlobal(Offset.zero, ancestor: overlay) & anchor.size;
+  final menuHeight = options.length * kMinInteractiveDimension + 16;
+  final position = Rect.fromLTWH(
+    rect.left,
+    rect.top - menuHeight - 8,
+    rect.width,
+    menuHeight,
+  );
+  final action = await showMenu<VoidCallback>(
+    context: owner,
+    position: RelativeRect.fromRect(position, Offset.zero & overlay.size),
+    popUpAnimationStyle: AnimationStyle.noAnimation,
+    color: Theme.of(owner).colorScheme.surfaceContainerHigh,
+    surfaceTintColor: Colors.transparent,
+    elevation: 3,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    items: [
+      for (final option in options)
+        PopupMenuItem<VoidCallback>(
+          value: option.action,
+          enabled: option.action != null,
+          child: Semantics(
+            selected: option.selected,
+            child: Row(
+              spacing: 12,
+              children: [
+                option.icon,
+                Expanded(child: Text(option.label)),
+                if (option.selected) const Icon(Icons.check),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+  // The reading route must be current again before a command opens a panel.
+  if (owner.mounted &&
+      route?.isCurrent != false &&
+      NavigationAdmission.allows(owner)) {
+    action?.call();
+  }
 }
