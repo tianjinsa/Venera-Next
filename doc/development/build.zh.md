@@ -27,6 +27,7 @@ flutter --version
 git clone https://github.com/CyrilPeng/venera-next.git
 cd venera-next
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 ```
 
 不要在不了解依赖影响的情况下删除或重新生成 `pubspec.lock`。
@@ -104,6 +105,7 @@ storeFile=../keystore.jks
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 flutter build apk --release --flavor mobile
 flutter build apk --release --flavor tv
 ```
@@ -118,6 +120,7 @@ flutter build apk --release --flavor tv
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 flutter build windows
 flutter build linux
 flutter build macos
@@ -127,6 +130,7 @@ iOS 可先执行无签名构建验证：
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 flutter build ios --release --no-codesign
 ```
 
@@ -210,6 +214,7 @@ Issue 分类与格式检查默认运行，不需要 AI API：`.github/scripts/is
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 ```
 
 ### 提示 `Unable to satisfy pubspec.yaml using pubspec.lock`

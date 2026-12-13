@@ -179,10 +179,13 @@ class MobileFloatingSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = prism.Theme.of(context).colorScheme;
-    final glass = allowGlass && prism.LiquidGlassScope.of(context);
     final shape =
         this.shape ??
         prism.AppShape.all(menu ? prism.AppCorner.xxl : prism.AppCorner.alert);
+    final glass =
+        allowGlass &&
+        shape is RoundedSuperellipseBorder &&
+        prism.LiquidGlassScope.of(context);
     final content = prism.Surface(
       shape: shape,
       clipBehavior: Clip.antiAlias,
@@ -197,10 +200,7 @@ class MobileFloatingSurface extends StatelessWidget {
       style: menu
           ? prism.LiquidGlassStyle.menu(colors)
           : prism.LiquidGlassStyle.alert(colors),
-      clipper: ShapeBorderClipper(
-        shape: shape,
-        textDirection: Directionality.of(context),
-      ),
+      borderRadius: shape.borderRadius.resolve(Directionality.of(context)),
       steadyFrost: true,
       child: content,
     );

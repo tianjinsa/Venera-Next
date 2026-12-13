@@ -6,7 +6,7 @@
 
 | 编号 | 必须保留的行为 | 实现与回归入口 |
 | --- | --- | --- |
-| A01 | 手机/宽屏独立 Agent 入口，旧启动索引 0/1/2/3 映射为 0/1/3/4，Agent 惰性初始化。Android/iOS 窄屏浮动底栏松手提交选页，取消保留当前页，Agent 状态仍显示在中央标签。手机顶栏、正文与安全区整体过渡，快速折返复用离场页。切入已有消息的 Agent 页时加载动画位置固定，首屏历史定位完成再显示。空会话直接显示。 | `lib/app_shell/main_page.dart`、`lib/components/navigation_bar.dart`、`lib/features/agent/agent_integration.dart`，`test/agent/agent_page_test.dart`、`test/components/mobile_ui_test.dart`、`test/app_shell/mobile_tab_scene_test.dart`、`benchmark/agent/agent_tab_bench.dart` |
+| A01 | 手机/宽屏独立 Agent 入口，旧启动索引 0/1/2/3 映射为 0/1/3/4，Agent 惰性初始化。Android/iOS 窄屏浮动底栏松手提交选页，取消保留当前页，Agent 角标跟随按标题分配宽度后的实际图标，点击角标仍由底栏选页。手机顶栏、正文与安全区整体过渡，快速折返复用离场页。切入已有消息的 Agent 页时加载动画位置固定，首屏历史定位完成再显示。空会话直接显示。 | `lib/app_shell/main_page.dart`、`lib/components/navigation_bar.dart`、`lib/features/agent/agent_integration.dart`，`test/agent/agent_page_test.dart`、`test/components/mobile_ui_test.dart`、`test/app_shell/mobile_tab_scene_test.dart`、`benchmark/agent/agent_tab_bench.dart` |
 | A02 | 切换页面后继续运行；运行、待确认、未读提示；应用最终退出先停止任务并等待持久化 | `lib/features/agent/agent_session.dart`、`lib/main.dart`；`test/agent/agent_session_test.dart`、`test/app_runtime/application_host_test.dart` |
 | A03 | Chat Completions、Responses、Messages；流式/非流式、思考、工具续接、取消。复用连接时保留逐请求取消、代理设置和认证边界。 | `lib/features/agent/agent_protocol.dart`、`agent_http_adapter.dart`；`test/agent/agent_protocol_test.dart`、`agent_protocols_test.dart`、`agent_http_adapter_test.dart`、`agent_tls_pool_test.dart` |
 | A04 | 模型编辑/复制、服务商模型发现、分页搜索、图片能力、请求补丁。手机模型 ID 框可直接选择上游模型，密钥框可切换显示或粘贴 | `lib/features/agent/agent_model_settings.dart`、`agent_model_discovery.dart`；`test/agent/agent_model_editor_test.dart`、`agent_model_discovery_test.dart`、`agent_model_picker_test.dart` |

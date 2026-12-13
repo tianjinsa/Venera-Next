@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:prism_ui/page_transition.dart' as prism show CardRouteMixin;
+import 'package:prism_ui/route_scope.dart' as prism show scopePageRoute;
 import 'package:prism_ui/view_scope.dart' as prism show ViewScope;
 import 'package:venera_next/foundation/edge_back_gesture.dart';
 import 'package:venera_next/foundation/app.dart';
@@ -151,6 +152,10 @@ class _MobilePageRoute<T> extends AppPageRoute<T> with prism.CardRouteMixin<T> {
   }) : super._();
 
   @override
+  Widget buildCardPage(BuildContext context) =>
+      prism.scopePageRoute(this, _buildAppPage(context));
+
+  @override
   Color settledFillOf(Color surface) => Colors.transparent;
 
   @override
@@ -195,7 +200,10 @@ mixin _AppRouteTransitionMixin<T> on PageRoute<T> {
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
-  ) {
+  ) => _buildAppPage(context);
+
+  // Prism wraps this content with its own touch and snapshot tracking.
+  Widget _buildAppPage(BuildContext context) {
     Widget result;
 
     if (preventRebuild) {

@@ -182,6 +182,7 @@ jobs:
       - name: 检查 rust-toolchain.toml
         run: rustup show
       - run: flutter pub get --enforce-lockfile
+      - run: dart tool/prepare_prism.dart
       - name: 顺序构建并校验 Android 安装包
         run: python3 .github/scripts/ci_resources.py run --label 'Android 手机与 TV 构建' -- python3 .github/scripts/build_android.py build
       - name: 验证 Android 分享文件与回调归属
@@ -251,6 +252,7 @@ jobs:
       - name: 构建 Windows 安装包
         run: |
           flutter pub get --enforce-lockfile
+          dart tool/prepare_prism.dart
           python .github/scripts/ci_resources.py run --label 'Windows 安装包构建' -- python windows/build.py
       - name: 验证 Windows 分享请求与 COM 归属
         if: ${{ !inputs.skip_tests }}
@@ -383,6 +385,7 @@ jobs:
           echo "RUSTUP_LOCK_FILE=$RUNNER_TEMP/venera-rustup.lock" >> "$GITHUB_ENV"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: flutter pub get --enforce-lockfile
+      - run: dart tool/prepare_prism.dart
       - name: 构建 Flutter macOS 应用
         run: python3 .github/scripts/ci_resources.py run --label 'macOS 应用构建' -- flutter build macos --release --no-pub
         if: ${{ inputs.build_macos }}
@@ -517,6 +520,7 @@ jobs:
       - name: 准备 Rust 工具链
         run: python3 .github/scripts/prepare_rust_toolchain.py
       - run: flutter pub get --enforce-lockfile
+      - run: dart tool/prepare_prism.dart
       - name: 安装缺失的 Linux 构建依赖
         run: python3 .github/scripts/prepare_linux_build.py
       - name: 恢复 AppImage 打包工具

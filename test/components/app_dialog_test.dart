@@ -96,6 +96,35 @@ void main() {
     );
   }
 
+  testWidgets('glass preserves the asymmetric corners of a side panel', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 750);
+    addTearDown(tester.view.reset);
+    const radius = BorderRadiusDirectional.horizontal(
+      start: Radius.circular(24),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => MobileUiTheme(glass: 'standard', child: child!),
+        home: const Directionality(
+          textDirection: TextDirection.rtl,
+          child: MobileFloatingSurface(
+            shape: RoundedSuperellipseBorder(borderRadius: radius),
+            child: SizedBox.square(dimension: 120),
+          ),
+        ),
+      ),
+    );
+    final glass = tester.widget<prism.LiquidGlass>(
+      find.byType(prism.LiquidGlass),
+    );
+    expect(glass.borderRadius, radius.resolve(TextDirection.rtl));
+    expect(glass.steadyFrost, isTrue);
+  });
+
   testWidgets('reduced-motion owned dialog can retire underneath a new page', (
     tester,
   ) async {

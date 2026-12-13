@@ -26,6 +26,7 @@ English version: [CONTRIBUTING.en.md](CONTRIBUTING.en.md)
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 ```
 
 提交前至少运行：

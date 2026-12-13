@@ -2835,7 +2835,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 245));
         expect(route.animation!.isCompleted, isFalse);
         expect(settingsGlass(), isFalse);
-        final movingCapture = prism.LiquidGlassHost.debugLastCapture!;
+        final movingCapture = prism.LiquidGlassDebug.lastCapture!;
         expect(movingCapture.snapshots, 0);
         expect(movingCapture.panes, isEmpty);
 

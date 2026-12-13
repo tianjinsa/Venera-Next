@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 
 import '../../tool/check_git_dependencies.dart';
+import '../../tool/prepare_prism.dart' show preparePrism, prismRevision;
 
 void main() {
   late Directory directory;
@@ -69,6 +71,45 @@ void main() {
         },
         configFile: File(path.join(directory.path, 'package_config.json')),
       );
+
+  test('only the exact local Prism import is allowed on the pinned SHA', () {
+    final config = File(path.join(directory.path, 'package_config.json'));
+    final current = File('.dart_tool/package_config.json').absolute;
+    final packages = jsonDecode(current.readAsStringSync())['packages'] as List;
+    final prism = packages.singleWhere((entry) => entry['name'] == 'prism_ui');
+    final installed = Directory.fromUri(current.uri.resolve(prism['rootUri']));
+    git(['clone', '--quiet', '--no-hardlinks', installed.path, 'source']);
+    prism['rootUri'] = 'source/';
+    config.writeAsStringSync(
+      jsonEncode({
+        'packages': [prism],
+      }),
+    );
+    preparePrism(config);
+    preparePrism(config);
+    final prepared = jsonDecode(config.readAsStringSync()) as Map;
+    List<String> verify() => checkResolvedGitDependencies(
+      {
+        'packages': {
+          'prism_ui': {
+            'source': 'git',
+            'description': {'resolved-ref': prismRevision, 'path': '.'},
+          },
+        },
+      },
+      prepared,
+      configFile: config,
+    );
+    expect(verify(), isEmpty);
+    final clone = Uri.parse(prepared['packages'].single['rootUri']);
+    final file = File.fromUri(clone.resolve('lib/route_motion_hold.dart'));
+    file.writeAsStringSync('// unexpected change\n', mode: FileMode.append);
+    expect(
+      verify(),
+      contains('prism_ui: resolved Git package has tracked source changes'),
+    );
+    expect(() => preparePrism(config), throwsStateError);
+  });
 
   test('accepts the actual locked checkout and package path', () {
     expect(check(newHead), isEmpty);

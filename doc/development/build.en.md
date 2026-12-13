@@ -27,6 +27,7 @@ Clone the repository and resolve dependencies from its lock file:
 git clone https://github.com/CyrilPeng/venera-next.git
 cd venera-next
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 ```
 
 Do not delete or regenerate `pubspec.lock` without understanding the dependency changes.
@@ -104,6 +105,7 @@ Build the APK:
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 flutter build apk --release --flavor mobile
 flutter build apk --release --flavor tv
 ```
@@ -118,6 +120,7 @@ With the native toolchain installed on the corresponding operating system, run:
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 flutter build windows
 flutter build linux
 flutter build macos
@@ -127,6 +130,7 @@ Use a no-codesign build to validate iOS first:
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 flutter build ios --release --no-codesign
 ```
 
@@ -210,6 +214,7 @@ This usually means dependency versions have drifted. Restore the repository `pub
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 ```
 
 ### `Unable to satisfy pubspec.yaml using pubspec.lock`

@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:yaml/yaml.dart';
 
+import 'prepare_prism.dart' show isPreparedPrism;
+
 /// Compare all direct and transitive Git packages with the reviewed inventory.
 List<String> checkGitDependencies(Map spec, Map lock, Map inventory) {
   final errors = <String>[];
@@ -268,7 +270,8 @@ List<String> checkResolvedGitDependencies(
         '--',
         '.',
       ]);
-      if (clean.exitCode != 0) {
+      if (clean.exitCode != 0 &&
+          !(name == 'prism_ui' && isPreparedPrism(configFile, root))) {
         errors.add('$name: resolved Git package has tracked source changes');
       }
     } on FileSystemException {

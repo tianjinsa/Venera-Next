@@ -27,7 +27,7 @@ git remote get-url origin
 
 ## 工具与恢复
 
-优先用已配置的 SDK、锁文件、原生库和缓存。缺少能力时按具体错误修复，可参考 `/workspace/venera-setup-notes.txt`。依赖变化时用 `flutter pub get --enforce-lockfile`，保留项目配置，不改 SDK。路径按本次环境核实，以下是常用值。
+优先用已配置的 SDK、锁文件、原生库和缓存。缺少能力时按具体错误修复，可参考 `/workspace/venera-setup-notes.txt`。依赖变化时用 `flutter pub get --enforce-lockfile`，再运行 `dart tool/prepare_prism.dart` 为当前项目补齐 Prism 的 Flutter 3.47 导入，保留项目配置，不改 SDK。路径按本次环境核实，以下是常用值。
 
 ```sh
 export PUB_CACHE=/workspace/.pub-cache XDG_CONFIG_HOME=/workspace/.config

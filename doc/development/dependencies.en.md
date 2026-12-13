@@ -22,9 +22,9 @@ See the [dependency audit](dependency_audit.en.md) for ownership and replacement
 
 ## Mobile UI
 
-Prism UI is licensed under GPL-3.0 and pinned to the upstream main branch commit checked on November 23, 2026. It includes accessibility and back-transition fixes made after the 0.1.3 release. Upstream maintains the dock, glass press effects, anchored menus, and draggable sheets. The app provides navigation, theme, and persisted settings. [Official Git commit `8f5fc22`](https://github.com/chen08209/prism_ui/commit/8f5fc22ca1a6bccb064589494ca69cedb38edb50)
+Prism UI is licensed under GPL-3.0 and pinned to [upstream commit `54d965d`](https://github.com/chen08209/prism_ui/commit/54d965df44e240c26b9d41460cd0b37fb86d2126). The package still reports 0.1.3. This revision sizes dock hit targets by title width and updates edit menus and sheet transitions. Next retains its page caching, back gestures and persisted settings.
 
-The app imports the selected public modules directly on Flutter 3.47.9. The aggregate entry point also loads list components that use Flutter 3.50's `ScrollCacheExtent`. SDK-pinned versions were resolved for Flutter 3.47.9, and PDF engine 0.4.6 fixes a nullability compilation error. Roll back the integration, declaration, lockfile, dependency inventory, and SDK pin together. [PDF engine changelog](https://pub.dev/packages/pdfrx_engine/changelog#046)
+Buttons and cards indirectly import `route_motion_hold.dart`. Flutter 3.47.9 exports `ScrollCacheExtent` from `rendering.dart`. The upstream import through `widgets.dart` requires Flutter 3.50. Run `dart tool/prepare_prism.dart` after resolving dependencies. It clones the pinned revision into the project’s `.dart_tool`, adds just that import and updates the local package configuration. The dependency check verifies the commit and exact patch. The shared Pub cache stays clean. Remove this step once the SDK exports the type or upstream fixes the import. To roll back, revert the dependency declaration, lockfile, inventory, integration and build steps together.
 
 ## Current Git Dependencies
 

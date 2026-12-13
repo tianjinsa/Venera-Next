@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/button.dart' as prism show TonalButtonGroup;
+import 'package:prism_ui/icons/icons.dart' as prism show GlyphIcon;
 import 'package:prism_ui/liquid_glass.dart' as prism show LiquidGlassScope;
 import 'package:prism_ui/navigation_dock.dart' as prism;
 import 'package:prism_ui/page_transition.dart' as prism show CardRouteMixin;
@@ -86,6 +87,64 @@ void main() {
     expect(selected, [2]);
     expect(committed.value, 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the badge follows the Agent cell when dock titles differ', (
+    tester,
+  ) async {
+    _phone(tester);
+    const badge = ValueKey('dock-badge');
+    const items = [
+      ('Home', MobileNavGlyphs.home),
+      ('My favorite collections', MobileNavGlyphs.favorites),
+      ('Agent', MobileNavGlyphs.agent),
+      ('Explore', MobileNavGlyphs.explore),
+      ('Tags', MobileNavGlyphs.categories),
+    ];
+    final selected = <int>[];
+    await tester.pumpWidget(
+      _app(
+        NaviPane(
+          navigatorKey: GlobalKey<NavigatorState>(),
+          observer: NaviObserver(),
+          paneItems: [
+            for (final (label, glyph) in items)
+              PaneItemEntry(
+                label: label,
+                icon: Icons.home_outlined,
+                activeIcon: Icons.home,
+                mobileGlyph: glyph,
+              ),
+          ],
+          mobileDockBadge: const Badge(
+            key: badge,
+            smallSize: 8,
+            child: SizedBox.square(dimension: 22),
+          ),
+          paneActions: const [],
+          onPageChanged: selected.add,
+          pageBuilder: (i) => Text('page $i'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final agent = find.descendant(
+      of: find.byType(prism.NavigationDock),
+      matching: find.byWidgetPredicate(
+        (w) => w is prism.GlyphIcon && w.glyph == MobileNavGlyphs.agent,
+      ),
+    );
+    for (final width in [390.0, 320.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpAndSettle();
+      final x = tester.getCenter(agent).dx;
+      expect(x, isNot(closeTo(width / 2, 1)));
+      expect(tester.getCenter(find.byKey(badge)).dx, closeTo(x, .5));
+    }
+    await tester.tapAt(tester.getCenter(find.byKey(badge)));
+    await tester.pumpAndSettle();
+    expect(selected, [2]);
+    expect(find.text('page 2'), findsOneWidget);
   });
 
   for (final count in [3, 4, 5]) {

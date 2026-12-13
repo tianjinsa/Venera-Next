@@ -26,6 +26,7 @@ Use the repository's Flutter version and resolve dependencies from the lock file
 
 ```bash
 flutter pub get --enforce-lockfile
+dart tool/prepare_prism.dart
 ```
 
 Run at least these checks before submitting:

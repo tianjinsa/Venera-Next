@@ -143,7 +143,7 @@ void main() {
         expect(prism.LiquidGlassScope.of(tester.element(adjust)), enabled);
         if (ImageFilter.isShaderFilterSupported) {
           expect(
-            prism.LiquidGlassHost.debugLastCapture?.panes,
+            prism.LiquidGlassDebug.lastCapture?.panes,
             enabled ? isNotEmpty : isEmpty,
           );
         }

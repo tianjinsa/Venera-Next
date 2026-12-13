@@ -876,8 +876,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "8f5fc22ca1a6bccb064589494ca69cedb38edb50"
-      resolved-ref: "8f5fc22ca1a6bccb064589494ca69cedb38edb50"
+      ref: "54d965df44e240c26b9d41460cd0b37fb86d2126"
+      resolved-ref: "54d965df44e240c26b9d41460cd0b37fb86d2126"
       url: "https://github.com/chen08209/prism_ui.git"
     source: git
     version: "0.1.3"

@@ -28,9 +28,9 @@ English version: [dependencies.en.md](dependencies.en.md)
 
 ## 手机界面
 
-Prism UI 使用 GPL-3.0，固定在 2026-11-23 核对的 Git 主分支提交。该提交在 0.1.3 发布后改进了按压可访问性和页面返回动效。上游维护浮动导航、玻璃按压、锚定菜单和拖动面板，应用负责路由、主题及持久化设置。[官方 Git 提交 `8f5fc22`](https://github.com/chen08209/prism_ui/commit/8f5fc22ca1a6bccb064589494ca69cedb38edb50)
+Prism UI 使用 GPL-3.0，固定到[上游提交 `54d965d`](https://github.com/chen08209/prism_ui/commit/54d965df44e240c26b9d41460cd0b37fb86d2126)。包版本仍为 0.1.3。此提交按标题宽度分配浮动导航的点击区域，调整编辑菜单和面板转场。Next 保留自己的页面缓存、返回手势和设置持久化。
 
-应用在 Flutter 3.47.9 下直接导入所用组件的公开模块。Prism 的汇总入口还会载入依赖 Flutter 3.50 `ScrollCacheExtent` 的列表组件。Flutter 3.47.9 同期更新了 SDK 锁定项，PDF 引擎跟进 pub.dev 的 0.4.6 修复空安全编译错误。回退时将界面接入、依赖声明、锁文件、依赖清单和 SDK 版本作为一组回退。[PDF 引擎变更记录](https://pub.dev/packages/pdfrx_engine/changelog#046)
+常用按钮和卡片间接引入 `route_motion_hold.dart`。Flutter 3.47.9 通过 `rendering.dart` 导出 `ScrollCacheExtent`，上游使用的 `widgets.dart` 到 3.50 才导出它。每次重新解析依赖后运行 `dart tool/prepare_prism.dart`。它从锁定提交生成项目内的 `.dart_tool` 副本，只补这一条导入，并更新当前项目的包配置。依赖检查核对提交和补丁全文，公共 Pub 缓存保持原样。升级到包含该导出的 SDK 或上游修正导入后，可移除此准备步骤。回退时一并恢复依赖声明、锁文件、依赖清单、适配代码和构建入口。
 
 ## Agent 代码块语法高亮（2026-12-11）
 

@@ -14,6 +14,8 @@ import 'package:prism_ui/dialog.dart'
 import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/l10n.dart' as prism;
 import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:prism_ui/measure.dart' as prism;
+import 'package:prism_ui/typography.dart' as prism;
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:prism_ui/scaffold.dart'
     as prism
@@ -123,7 +125,17 @@ class MobileUiTheme extends StatelessWidget {
               : prism.LiquidGlassQuality.standard,
           child: prism.LiquidGlassHost(
             enabled: enabled,
-            child: Overlay.wrap(child: child),
+            child: Builder(
+              builder: (context) {
+                final body = prism.AppTextStyle.body.size;
+                final scale =
+                    MediaQuery.textScalerOf(context).scale(body) / body;
+                return prism.MeasureScope(
+                  measure: prism.Measure.of(context, scale),
+                  child: Overlay.wrap(child: child),
+                );
+              },
+            ),
           ),
         ),
       ),

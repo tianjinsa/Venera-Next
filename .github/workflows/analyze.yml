@@ -154,6 +154,7 @@ jobs:
           architecture: x64
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: dart tool/prepare_prism.dart
       - name: 准备并验证独立代码审查工具
         working-directory: tool/code_audit
         run: |
@@ -199,6 +200,7 @@ jobs:
           architecture: x64
           cache: true
       - run: flutter pub get --enforce-lockfile
+      - run: dart tool/prepare_prism.dart
       - uses: actions/download-artifact@v8
         with:
           name: linux-rhttp-test-library

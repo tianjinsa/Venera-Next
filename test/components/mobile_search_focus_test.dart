@@ -41,8 +41,9 @@ class _Host {
         theme: ThemeData(platform: platform),
         localizationsDelegates: const [MobileUiLocalizations.delegate],
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(disableAnimations: reduceMotion),
+          data: MediaQuery.of(
+            context,
+          ).copyWith(disableAnimations: reduceMotion),
           child: MobileUiTheme(glass: 'off', child: child!),
         ),
         home: useNested
@@ -124,6 +125,44 @@ void main() {
       );
     }
   }
+
+  testWidgets('select all reopens the edit menu without leaving search', (
+    tester,
+  ) async {
+    final host = _Host();
+    await host.mount(tester);
+    await host.open(tester);
+    await tester.pumpAndSettle();
+    const query = 'alpha beta';
+    final field = find.byType(EditableText);
+    await tester.enterText(field, query);
+    await tester.pump();
+    final word = tester.getRect(field).centerLeft + const Offset(24, 0);
+    await tester.tapAt(word);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(word);
+    await tester.pumpAndSettle();
+    expect(host.input.selection.textInside(query), 'alpha');
+    final more = find.bySemanticsLabel('More');
+    if (more.evaluate().isNotEmpty) {
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+    }
+    final selectAll = find.text('Select All').hitTestable();
+    expect(selectAll, findsOneWidget);
+    final first = ModalRoute.of(tester.element(selectAll));
+    await tester.tap(selectAll);
+    await tester.pumpAndSettle();
+    expect(host.input.selection.textInside(query), query);
+    expect(selectAll, findsNothing);
+    final copy = find.text('Copy').hitTestable();
+    expect(ModalRoute.of(tester.element(copy)), isNot(same(first)));
+    await tester.tapAt(const Offset(10, 500));
+    await tester.pumpAndSettle();
+    expect(copy, findsNothing);
+    expect(field, findsOneWidget);
+    expect(host.input.text, query);
+  });
 
   testWidgets('root cover invalidates a pending nested search focus', (
     tester,

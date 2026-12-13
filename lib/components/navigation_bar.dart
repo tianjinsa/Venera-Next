@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/navigation_dock.dart' as prism;
@@ -38,6 +39,45 @@ class MobileTabTransition extends InheritedWidget {
   @override
   bool updateShouldNotify(MobileTabTransition oldWidget) =>
       entering != oldWidget.entering;
+}
+
+// Prism sizes destinations by title, but accepts only a glyph and a label.
+// Locate the resting glyph during layout, ignoring transient lens transforms.
+class _MobileDockStack extends Stack {
+  const _MobileDockStack({required super.children})
+    : super(alignment: Alignment.center);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderMobileDock();
+}
+
+class _RenderMobileDock extends RenderStack {
+  _RenderMobileDock() : super(alignment: Alignment.center);
+
+  double? _agentCenter(RenderObject node) {
+    final data = node.parentData;
+    final left = data is BoxParentData ? data.offset.dx : 0.0;
+    if (node is RenderCustomPaint && node.painter is prism.GlyphPainter) {
+      final painter = node.painter! as prism.GlyphPainter;
+      if (painter.glyph == MobileNavGlyphs.agent) {
+        return left + node.preferredSize.width / 2;
+      }
+    }
+    double? center;
+    node.visitChildren((child) => center ??= _agentCenter(child));
+    return center == null ? null : left + center!;
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (childCount < 2) return;
+    final badge = lastChild!;
+    final x = _agentCenter(firstChild!);
+    if (x == null) return;
+    final data = badge.parentData! as StackParentData;
+    data.offset = Offset(x - badge.size.width / 2, data.offset.dy);
+  }
 }
 
 class PaneItemEntry {
@@ -464,7 +504,7 @@ class NaviPaneState extends State<NaviPane>
 
   Widget buildMobileDock(BuildContext context) {
     final badge = widget.mobileDockBadge;
-    return Stack(
+    return _MobileDockStack(
       children: [
         prism.NavigationDock(
           destinations: [
@@ -477,15 +517,10 @@ class NaviPaneState extends State<NaviPane>
           selectedIndex: currentPage,
           onSelected: updatePage,
         ),
-        // The Agent destination is the middle of the five equal-width slots.
-        // The public dock API takes only glyphs. Let the badge paint over its
-        // slot while the dock itself still owns the entire touch sequence.
         if (badge != null)
-          PositionedDirectional(
-            start: 0,
-            end: 0,
+          Positioned(
             bottom: prism.NavigationDock.insetOf(context) - 26,
-            child: IgnorePointer(child: Center(child: badge)),
+            child: IgnorePointer(child: badge),
           ),
       ],
     );
