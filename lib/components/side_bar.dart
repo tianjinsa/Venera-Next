@@ -29,6 +29,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
     this.onDispose,
     this.isOwnerActive,
     this.mobileScrim,
+    this.mobileBackgroundColor,
     this.allowGlass = true,
   });
 
@@ -51,6 +52,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
   final bool Function()? isOwnerActive;
 
   final Color? mobileScrim;
+  final Color? mobileBackgroundColor;
   final bool allowGlass;
 
   bool _barrierSawPointerDown = false;
@@ -148,6 +150,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
         height: media.size.height,
         child: MobileFloatingSurface(
           allowGlass: allowGlass,
+          opaqueColor: mobileBackgroundColor,
           shape: RoundedSuperellipseBorder(
             borderRadius: showSideBar
                 ? const BorderRadius.horizontal(left: Radius.circular(24))

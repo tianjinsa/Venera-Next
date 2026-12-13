@@ -125,7 +125,28 @@ class ReaderScaffold extends StatefulWidget {
   State<ReaderScaffold> createState() => ReaderScaffoldState();
 }
 
-class ReaderScaffoldState extends State<ReaderScaffold> {
+class ReaderScaffoldState extends State<ReaderScaffold>
+    with SingleTickerProviderStateMixin {
+  static const _menuDuration = Duration(milliseconds: 180);
+  late final AnimationController _menuMotion;
+  late final _topSlide = _menuMotion.drive(
+    Tween(begin: const Offset(0, -1), end: Offset.zero),
+  );
+  late final _bottomSlide = _menuMotion.drive(
+    Tween(begin: const Offset(0, 1), end: Offset.zero),
+  );
+
+  void _moveMenu() {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _menuMotion.value = _isOpen ? 1 : 0;
+    } else if (_isOpen) {
+      _menuMotion.forward();
+    } else {
+      _menuMotion.reverse();
+    }
+    _scheduleChromeGlassUpdate();
+  }
+
   var _brightnessPreview = ReaderBrightnessPreview();
   var _colorPreview = ReaderColorPreview();
   final _reduceChromeGlass = ValueNotifier(false);
@@ -203,6 +224,8 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
   @override
   void initState() {
     super.initState();
+    _menuMotion = AnimationController(vsync: this, duration: _menuDuration)
+      ..addStatusListener((_) => _scheduleChromeGlassUpdate());
     widget.favoriteChanges.addListener(_imageFavoritesChanged);
   }
 
@@ -211,6 +234,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
     _brightnessPreview.dispose();
     _colorPreview.dispose();
     _restoreChromeGlass?.cancel();
+    _menuMotion.dispose();
     _reduceChromeGlass.dispose();
     _bottomChanges.dispose();
     widget.favoriteChanges.removeListener(_imageFavoritesChanged);
@@ -284,7 +308,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
         _brightnessPanelOpen = false;
       }
     });
-    _scheduleChromeGlassUpdate();
+    _moveMenu();
     _applySystemUiMode();
   }
 
@@ -295,7 +319,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       _isOpen = false;
       _brightnessPanelOpen = false;
     });
-    _scheduleChromeGlassUpdate();
+    _moveMenu();
     _gesturePort?.cancelMenuRequests();
     _sidebarBinding.close();
     _applySystemUiMode();
@@ -350,7 +374,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
     final brightnessPanelVisible = _isOpen && _brightnessPanelOpen;
     final menuDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
-        : const Duration(milliseconds: 180);
+        : _menuDuration;
     final scaler = MediaQuery.textScalerOf(context);
     final titleScale = [12.0, 16.0, 18.0]
         .map((size) => scaler.scale(size) / size)
@@ -420,37 +444,42 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
                 action: widget.chapterNavigation,
                 usePrism: usePrism,
               ),
-              trackPointer: false,
+              menuBar: false,
             ),
-            AnimatedPositioned(
-              duration: menuDuration,
-              top: _isOpen ? 0 : -(topBarHeight + context.padding.top),
+            // Move the already laid out bars as layers. Repositioning them in
+            // the Stack would lay out the reader on every animation tick.
+            Positioned(
+              top: 0,
               left: 0,
               right: 0,
-              // Insets change immediately when the native/custom frame changes.
-              // Keep content height in sync; animate only its entrance position.
-              child: SizedBox(
-                height: topBarHeight + context.padding.top,
-                child: _menuRegion(
-                  visible: _isOpen,
-                  child: _coveredChrome(
-                    usePrism,
-                    _buildTop(topBarHeight, usePrism),
+              child: RepaintBoundary(
+                child: SlideTransition(
+                  position: _topSlide,
+                  child: SizedBox(
+                    height: topBarHeight + context.padding.top,
+                    child: _menuRegion(
+                      visible: _isOpen,
+                      child: _coveredChrome(
+                        usePrism,
+                        _buildTop(topBarHeight, usePrism),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-            AnimatedPositioned(
-              duration: menuDuration,
-              bottom: _isOpen
-                  ? 0
-                  : -(ReaderBottomBar.height +
-                        MediaQuery.of(context).padding.bottom),
+            Positioned(
+              bottom: 0,
               left: 0,
               right: 0,
-              child: _menuRegion(
-                visible: _isOpen,
-                child: _coveredChrome(usePrism, _bindBottom(usePrism)),
+              child: RepaintBoundary(
+                child: SlideTransition(
+                  position: _bottomSlide,
+                  child: _menuRegion(
+                    visible: _isOpen,
+                    child: _coveredChrome(usePrism, _bindBottom(usePrism)),
+                  ),
+                ),
               ),
             ),
             if (!usePrism)
@@ -535,7 +564,9 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
   }
 
   bool get _wantsReducedChromeGlass =>
-      _chromeCover != null || (_isOpen && _scrollingArtwork);
+      _chromeCover != null ||
+      _menuMotion.isAnimating ||
+      (_isOpen && _scrollingArtwork);
 
   void _scheduleChromeGlassUpdate() {
     if (_glassUpdateScheduled ||
@@ -561,11 +592,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
     if (_chromePointers.isEmpty) _scheduleChromeGlassUpdate();
   }
 
-  Widget _coveredChrome(
-    bool usePrism,
-    Widget child, {
-    bool trackPointer = true,
-  }) {
+  Widget _coveredChrome(bool usePrism, Widget child, {bool menuBar = true}) {
     if (!usePrism) return child;
     final scoped = ValueListenableBuilder(
       valueListenable: _reduceChromeGlass,
@@ -573,19 +600,22 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       builder: (context, reduce, child) => prism.LiquidGlassScope(
         // The same controls keep their tonal fill while the artwork moves or
         // a modal covers them. A settled page resumes live refraction.
-        enabled: !reduce && prism.LiquidGlassScope.of(context),
+        enabled:
+            !reduce &&
+            (!menuBar || _isOpen) &&
+            prism.LiquidGlassScope.of(context),
         quality: prism.LiquidGlassScope.qualityOf(context),
         child: child!,
       ),
     );
-    if (!trackPointer) return scoped;
+    if (!menuBar) return scoped;
     return Listener(
       // Changing Prism's material can replace its internal press recognizer.
       // Let any toolbar interaction finish before changing the material.
       onPointerDown: (event) => _chromePointers.add(event.pointer),
       onPointerUp: _endChromePointer,
       onPointerCancel: _endChromePointer,
-      child: scoped,
+      child: RepaintBoundary(child: scoped),
     );
   }
 
@@ -995,6 +1025,7 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
       ),
       width: 400,
       styleMobilePanel: _usesMobileChrome,
+      mobileBackgroundColor: ReaderSettingsPanel.background,
       presentBeforeNextFrame: true,
       coverChrome: _usesMobileChrome,
       isRequestCurrent: isCurrent,

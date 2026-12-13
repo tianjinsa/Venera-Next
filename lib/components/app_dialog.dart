@@ -168,12 +168,14 @@ class MobileFloatingSurface extends StatelessWidget {
     required this.child,
     this.menu = false,
     this.allowGlass = true,
+    this.opaqueColor,
     this.shape,
   });
 
   final Widget child;
   final bool menu;
   final bool allowGlass;
+  final Color? opaqueColor;
   final ShapeBorder? shape;
 
   @override
@@ -191,7 +193,8 @@ class MobileFloatingSurface extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       color: glass
           ? Colors.transparent
-          : prism.SurfaceLevel.floatingOf(colors).colorOf(colors),
+          : opaqueColor ??
+                prism.SurfaceLevel.floatingOf(colors).colorOf(colors),
       elevation: glass ? 0 : 3,
       child: Material(type: MaterialType.transparency, child: child),
     );

@@ -14,6 +14,8 @@ import 'package:image/image.dart' as img;
 import 'package:photo_view/photo_view.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:prism_ui/switch.dart' as prism;
+import 'package:prism_ui/slider.dart' as prism;
+import 'package:venera_next/features/settings/reader_appearance.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -2741,6 +2743,135 @@ void main() {
       await fixture.dispose(tester);
     }
   });
+
+  for (final glass in ['off', 'ultra']) {
+    testWidgets(
+      'phone bars and dark reading settings stay responsive ($glass)',
+      (tester) async {
+        tester.view.devicePixelRatio = 2;
+        tester.view.physicalSize = const Size(780, 1600);
+        addTearDown(tester.view.reset);
+        final fixture = await _ReaderFixture.create(tester, imageCount: 8);
+        try {
+          appdata.settings['readerBrightnessEnabled'] = false;
+          appdata.settings['readerLineEnhancement'] = true;
+          await fixture.mount(
+            tester,
+            pushed: false,
+            withWindow: false,
+            mobile: true,
+            glass: glass,
+          );
+          await tester.pumpAndSettle();
+          final shell =
+              fixture.readerKey.currentState!.scaffoldKey.currentState!;
+          final top = find.byType(ReaderTopBar);
+          final bottom = find.byType(ReaderBottomBar);
+          final gear = find.byIcon(Icons.settings);
+          final active = glass != 'off';
+          void noSnapshot(int previous) {
+            if (prism.LiquidGlassDebug.captures != previous) {
+              expect(prism.LiquidGlassDebug.lastCapture!.snapshots, 0);
+            }
+          }
+
+          final start = tester.getTopLeft(top).dy;
+          shell.openOrClose();
+          await tester.pump();
+          for (var i = 0; i < 5; i++) {
+            final previous = prism.LiquidGlassDebug.captures;
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(_hasGlass(tester.element(gear)), isFalse);
+            noSnapshot(previous);
+          }
+          final middle = tester.getTopLeft(top).dy;
+          expect(middle, greaterThan(start));
+          expect(middle, lessThan(0));
+          expect(tester.getBottomLeft(bottom).dy, greaterThan(800));
+          shell.openOrClose();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 32));
+          expect(tester.getTopLeft(top).dy, lessThan(middle));
+          shell.openOrClose();
+          await tester.pumpAndSettle();
+          expect(tester.getTopLeft(top).dy, 0);
+          expect(tester.getBottomLeft(bottom).dy, 800);
+          expect(_hasGlass(tester.element(gear)), active);
+          await tester.tap(gear);
+          await tester.pumpAndSettle();
+
+          final form = find.byType(ReaderSettings);
+          final owner = tester.element(form);
+          final theme = Theme.of(owner);
+          expect(theme.brightness, Brightness.dark);
+          expect(theme.scaffoldBackgroundColor, ReaderSettingsPanel.background);
+          expect(theme.colorScheme.surface, theme.scaffoldBackgroundColor);
+          expect(_hasGlass(owner), active);
+          expect(find.text('Show Chapter Comments'), findsNothing);
+          final back = find.descendant(
+            of: find.byType(ReaderSettingsPanel),
+            matching: find.byTooltip('Back'),
+          );
+          final backRect = tester.getRect(back);
+          final dimmer = find.byType(ReaderBrightnessControl);
+          final colors = find.byType(ReaderAppearanceSettings);
+          expect(
+            tester.getTopLeft(colors).dy - tester.getBottomLeft(dimmer).dy,
+            greaterThanOrEqualTo(12),
+          );
+          final beforeScroll = tester.getTopLeft(colors).dy;
+          final drag = await tester.startGesture(const Offset(165, 680));
+          for (var i = 0; i < 10; i++) {
+            final previous = prism.LiquidGlassDebug.captures;
+            await drag.moveBy(const Offset(0, -20));
+            await tester.pump(const Duration(milliseconds: 16));
+            noSnapshot(previous);
+          }
+          await drag.up();
+          await tester.pumpAndSettle();
+          expect(tester.getRect(back), backRect);
+          expect(tester.getTopLeft(colors).dy, lessThan(beforeScroll));
+          final slider = find
+              .descendant(of: colors, matching: find.byType(prism.Slider))
+              .first;
+          await Scrollable.ensureVisible(tester.element(slider), alignment: .5);
+          await tester.pumpAndSettle();
+          final track = await tester.startGesture(
+            tester.getCenter(slider) - const Offset(80, 0),
+          );
+          await tester.pump();
+          final value = tester.widget<prism.Slider>(slider).value;
+          for (var i = 0; i < 8; i++) {
+            final previous = prism.LiquidGlassDebug.captures;
+            await track.moveBy(const Offset(16, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+            noSnapshot(previous);
+          }
+          expect(tester.widget<prism.Slider>(slider).value, greaterThan(value));
+          await track.cancel();
+          await tester.pumpAndSettle();
+          final scrollable = find
+              .descendant(of: form, matching: find.byType(Scrollable))
+              .first;
+          await tester.scrollUntilVisible(
+            find.text('Show Chapter Comments'),
+            400,
+            maxScrolls: 40,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(tester.element(form), same(owner));
+          expect(tester.getRect(back), backRect);
+          await tester.tap(back);
+          await tester.pumpAndSettle();
+          expect(form, findsNothing);
+          expect(_hasGlass(tester.element(gear)), active);
+        } finally {
+          await fixture.dispose(tester);
+        }
+      },
+    );
+  }
 
   testWidgets(
     'phone chrome and gear settings sample glass only while stationary',
