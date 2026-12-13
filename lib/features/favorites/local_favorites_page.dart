@@ -780,6 +780,7 @@ class _LocalFavoritesPageState extends State<LocalFavoritesPage> {
                   btnColor: context.colorScheme.error,
                   isCurrent: () =>
                       _canReadObservedFolder && widget.folder == target.folder,
+                  barrierDismissible: true,
                   mutate: () => _observedManager.deleteFolder(target.folder),
                   onCommitted: () {
                     target.updateFolderList();

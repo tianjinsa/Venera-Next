@@ -40,6 +40,7 @@ void main() {
     tester,
   ) async {
     final done = Completer<void>();
+    var confirmations = 0;
     await phone(
       tester,
       Scaffold(
@@ -49,13 +50,23 @@ void main() {
               context: context,
               title: '删除',
               content: "删除文件夹 '稍后阅读' ?",
-              onConfirm: () => done.future,
+              barrierDismissible: true,
+              onConfirm: () {
+                confirmations++;
+                return done.future;
+              },
             ),
             child: const Text('open'),
           ),
         ),
       ),
     );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(ContentDialog), findsNothing);
+    expect(confirmations, 0);
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     final cancel = find.text('Cancel');
@@ -70,6 +81,10 @@ void main() {
       tester.getCenter(cancel).dy,
       closeTo(tester.getCenter(find.byType(CircularProgressIndicator)).dy, .5),
     );
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ContentDialog), findsOneWidget);
+    expect(confirmations, 1);
     done.complete();
     await tester.pumpAndSettle();
   });

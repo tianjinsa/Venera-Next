@@ -19,6 +19,7 @@ Future<void> showAsyncConfirmDialog({
   required String title,
   required String content,
   required Future<void> Function() onConfirm,
+  bool barrierDismissible = false,
   Color? btnColor,
   Widget Function(BuildContext context, bool enabled)? contentBuilder,
 }) {
@@ -27,6 +28,7 @@ Future<void> showAsyncConfirmDialog({
     title: title,
     content: content,
     onConfirm: onConfirm,
+    barrierDismissible: barrierDismissible,
     btnColor: btnColor,
     contentBuilder: contentBuilder,
   );
@@ -46,6 +48,7 @@ Future<void> _showAsyncConfirmDialog({
   required String title,
   required String content,
   required Future<void> Function() onConfirm,
+  required bool barrierDismissible,
   Color? btnColor,
   Widget Function(BuildContext context, bool enabled)? contentBuilder,
 }) async {
@@ -81,7 +84,7 @@ Future<void> _showAsyncConfirmDialog({
         context: context,
         themes: InheritedTheme.capture(from: context, to: navigator.context),
         barrierColor: DialogTheme.of(context).barrierColor ?? Colors.black54,
-        barrierDismissible: false,
+        barrierDismissible: barrierDismissible,
         onDispose: finish,
         builder: (_) => StatefulBuilder(
           builder: (context, setState) {

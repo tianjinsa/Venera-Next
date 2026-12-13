@@ -24,6 +24,7 @@ Future<void> confirmFavoriteMutation({
   required bool Function() isCurrent,
   required Future<void> Function() mutate,
   required VoidCallback onCommitted,
+  bool barrierDismissible = false,
   Color? btnColor,
 }) {
   final result = _confirmFavoriteMutation(
@@ -35,6 +36,7 @@ Future<void> confirmFavoriteMutation({
     isCurrent: isCurrent,
     mutate: mutate,
     onCommitted: onCommitted,
+    barrierDismissible: barrierDismissible,
     btnColor: btnColor,
   );
   unawaited(
@@ -57,6 +59,7 @@ Future<void> _confirmFavoriteMutation({
   required bool Function() isCurrent,
   required Future<void> Function() mutate,
   required VoidCallback onCommitted,
+  required bool barrierDismissible,
   Color? btnColor,
 }) async {
   if (!context.mounted || !isCurrent()) return;
@@ -78,6 +81,7 @@ Future<void> _confirmFavoriteMutation({
     context: context,
     title: title,
     content: content,
+    barrierDismissible: barrierDismissible,
     btnColor: btnColor,
     onConfirm: () async {
       if (!owner.active ||

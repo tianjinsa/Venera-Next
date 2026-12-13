@@ -616,6 +616,27 @@ void main() {
     }
   }
 
+  testWidgets('tap outside folder deletion keeps folder and selection', (
+    tester,
+  ) async {
+    final host = _Host(_Action.folder, real: true, parent: true);
+    await host.mount(tester);
+    final page = tester.state(find.byType(LocalFavoritesPage));
+    await host.open();
+    await tester.tapAt(const Offset(4, 4));
+    await pumpSidebar(tester);
+    expect(find.byType(ContentDialog), findsNothing);
+    expect(tester.state(find.byType(LocalFavoritesPage)), same(page));
+    expect(host.actual!.existsFolder('Original'), isTrue);
+    expect(host.actual!.count('Original'), 2);
+    expect(appdata.settings['followUpdatesFolder'], 'Original');
+    expect(appdata.implicitData['favoriteFolder'], {
+      'name': 'Original',
+      'isNetwork': false,
+    });
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'folder deletion publishes selection after confirmation is gone',
     (tester) async {
