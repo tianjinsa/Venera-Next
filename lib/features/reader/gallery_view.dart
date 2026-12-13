@@ -599,27 +599,34 @@ class GalleryModeState extends State<ReaderGalleryView>
         }
       },
       builder: (context, controller) {
+        // Only change image sampling when the page viewport starts or stops.
+        // Pan/zoom, stationary reading and cancelled turns keep their original
+        // decoded image, controller and settled sampling quality.
+        final scrolling = Scrollable.of(context).position.isScrollingNotifier;
         if (data.layout.imagesPerPage == 1 || images.length == 1) {
           final image = _displayImage(data.images[images[0]]);
-          Widget photo([VoidCallback? reload]) => PhotoView(
-            backgroundDecoration: decoration,
-            filterQuality: FilterQuality.medium,
-            controller: controller,
-            imageProvider: image,
-            fit: BoxFit.contain,
-            // PhotoView's custom builders replace the decorated image surface.
-            loadingBuilder: (context, event) =>
-                _buildLoading(context, decoration, event),
-            errorBuilder: (context, error, stack, retry) => ReaderLoadStatus(
-              pageBackground: decoration,
-              onBack: widget.onExit ?? () => Navigator.maybePop(context),
-              child: NetworkError(
-                withAppbar: false,
-                message: error.toString(),
-                retry: () {
-                  retry();
-                  reload?.call();
-                },
+          Widget photo([VoidCallback? reload]) => ValueListenableBuilder(
+            valueListenable: scrolling,
+            builder: (_, moving, _) => PhotoView(
+              backgroundDecoration: decoration,
+              filterQuality: moving ? FilterQuality.low : FilterQuality.medium,
+              controller: controller,
+              imageProvider: image,
+              fit: BoxFit.contain,
+              // PhotoView's custom builders replace the decorated image surface.
+              loadingBuilder: (context, event) =>
+                  _buildLoading(context, decoration, event),
+              errorBuilder: (context, error, stack, retry) => ReaderLoadStatus(
+                pageBackground: decoration,
+                onBack: widget.onExit ?? () => Navigator.maybePop(context),
+                child: NetworkError(
+                  withAppbar: false,
+                  message: error.toString(),
+                  retry: () {
+                    retry();
+                    reload?.call();
+                  },
+                ),
               ),
             ),
           );
@@ -645,7 +652,7 @@ class GalleryModeState extends State<ReaderGalleryView>
           controller: controller,
           minScale: PhotoViewComputedScale.contained * 1.0,
           maxScale: PhotoViewComputedScale.covered * 10.0,
-          child: buildPageImages(images),
+          child: _buildPageImages(images, scrolling),
         );
       },
     );
@@ -674,65 +681,42 @@ class GalleryModeState extends State<ReaderGalleryView>
     );
   }
 
-  Widget buildPageImages(List<int> images) {
-    Axis axis = (data.vertical) ? Axis.vertical : Axis.horizontal;
-
-    bool reverse = data.reverse;
-    if (reverse) {
-      images = images.reversed.toList();
-    }
-
-    List<Widget> imageWidgets;
-
-    if (images.length == 2) {
-      imageWidgets = [
+  Widget _buildPageImages(List<int> images, ValueListenable<bool> scrolling) {
+    final vertical = data.vertical;
+    final pair = images.length == 2;
+    final ordered = data.reverse ? images.reversed : images;
+    final children = <Widget>[];
+    for (final (slot, index) in ordered.indexed) {
+      // Resolve the display stream once per page, even if a new logical page
+      // is selected while this neighbour is still visible.
+      final image = _displayImage(data.images[index]);
+      final alignment = switch ((pair, vertical, slot)) {
+        (true, true, 0) => Alignment.bottomCenter,
+        (true, true, _) => Alignment.topCenter,
+        (true, false, 0) => Alignment.centerRight,
+        (true, false, _) => Alignment.centerLeft,
+        _ => Alignment.center,
+      };
+      children.add(
         Expanded(
-          child: ComicImage(
-            width: double.infinity,
-            height: double.infinity,
-            image: _displayImage(data.images[images[0]]),
-            showImageDimensions: data.showImageDimensions,
-            fit: BoxFit.contain,
-            alignment: axis == Axis.vertical
-                ? Alignment.bottomCenter
-                : Alignment.centerRight,
-            onInit: (state) => imageStates[state] = images[0],
-            onDispose: (state) => imageStates.remove(state),
+          child: ValueListenableBuilder(
+            valueListenable: scrolling,
+            builder: (_, moving, _) => ComicImage(
+              width: pair ? double.infinity : null,
+              height: pair ? double.infinity : null,
+              image: image,
+              filterQuality: moving ? FilterQuality.low : FilterQuality.medium,
+              showImageDimensions: data.showImageDimensions,
+              fit: BoxFit.contain,
+              alignment: alignment,
+              onInit: (state) => imageStates[state] = index,
+              onDispose: (state) => imageStates.remove(state),
+            ),
           ),
         ),
-        Expanded(
-          child: ComicImage(
-            width: double.infinity,
-            height: double.infinity,
-            image: _displayImage(data.images[images[1]]),
-            showImageDimensions: data.showImageDimensions,
-            fit: BoxFit.contain,
-            alignment: axis == Axis.vertical
-                ? Alignment.topCenter
-                : Alignment.centerLeft,
-            onInit: (state) => imageStates[state] = images[1],
-            onDispose: (state) => imageStates.remove(state),
-          ),
-        ),
-      ];
-    } else {
-      imageWidgets = images.map((imageIndex) {
-        ImageProvider imageProvider = _displayImage(data.images[imageIndex]);
-        return Expanded(
-          child: ComicImage(
-            image: imageProvider,
-            showImageDimensions: data.showImageDimensions,
-            fit: BoxFit.contain,
-            onInit: (state) => imageStates[state] = imageIndex,
-            onDispose: (state) => imageStates.remove(state),
-          ),
-        );
-      }).toList();
+      );
     }
-
-    return axis == Axis.vertical
-        ? Column(children: imageWidgets)
-        : Row(children: imageWidgets);
+    return vertical ? Column(children: children) : Row(children: children);
   }
 
   @override

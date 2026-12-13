@@ -305,6 +305,9 @@ void main() {
         final slop = direction == 'vertical'
             ? const Offset(0, -20)
             : Offset(direction == 'rtl' ? 20 : -20, 0);
+        final original = tester.element(fixture.photo(1));
+        final settled = tester.widget<PhotoView>(fixture.photo(1));
+        expect(settled.filterQuality, FilterQuality.medium);
         final gesture = await tester.startGesture(
           tester.getCenter(find.byType(PageView)),
         );
@@ -312,11 +315,20 @@ void main() {
         await tester.pump();
         await gesture.moveBy(delta - slop);
         await tester.pump(const Duration(milliseconds: 200));
+        final moving = tester.widget<PhotoView>(fixture.photo(1));
+        expect(moving.filterQuality, FilterQuality.low);
+        expect(moving.imageProvider, same(settled.imageProvider));
+        expect(moving.controller, same(settled.controller));
         await gesture.moveBy(Offset.zero);
         await tester.pump(const Duration(milliseconds: 200));
         await gesture.up();
         await tester.pumpAndSettle();
         expect(fixture.navigation.state.page, 1);
+        expect(tester.element(fixture.photo(1)), same(original));
+        expect(
+          tester.widget<PhotoView>(fixture.photo(1)).filterQuality,
+          FilterQuality.medium,
+        );
         final completing = await tester.startGesture(
           tester.getCenter(find.byType(PageView)),
         );
@@ -328,6 +340,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         await completing.up();
         await tester.pumpAndSettle();
+        expect(
+          tester.widget<PhotoView>(fixture.photo(2)).filterQuality,
+          FilterQuality.medium,
+        );
         expect(fixture.navigation.state.page, 2);
         expect(fixture.read(2).loads, 1);
         expect(tester.takeException(), isNull);

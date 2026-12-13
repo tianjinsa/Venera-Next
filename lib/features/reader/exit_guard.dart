@@ -1,10 +1,16 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:prism_ui/page_transition.dart' as prism show CardRouteMixin;
 import 'package:venera_next/components/app_dialog.dart';
 import 'package:venera_next/components/background_save.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/foundation/app_page_route.dart';
 import 'package:venera_next/foundation/navigation_admission.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -62,6 +68,9 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
   FocusNode? _previousFocus;
   bool _closing = false;
   bool _popped = false;
+  final _exitSnapshot = SnapshotController();
+  final _slidePainter = _ReaderSlidePainter();
+  Widget? _outgoingChild;
 
   @override
   void didChangeDependencies() {
@@ -114,7 +123,12 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
         attempt.acceptRelease(widget.holdForLeave());
         navigator.pop();
         _popped = !route.isCurrent;
-        if (_popped && mounted) BackgroundSave.run(context, save);
+        if (_popped && mounted) {
+          // Keep the mounted reader. Its owners are about to close, so don't
+          // recreate the shell from their retired state on the first pop frame.
+          _outgoingChild = widget.child;
+          BackgroundSave.run(context, save);
+        }
       } catch (error, stack) {
         attempt.report(error, stack);
       } finally {
@@ -237,9 +251,39 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
       attempt.detached = true;
       attempt.release();
     }
+    _exitSnapshot.dispose();
+    _slidePainter.dispose();
     _contentFocus.dispose();
     _waitingFocus.dispose();
     super.dispose();
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final route = _route;
+    // The reader uses the app's slide, outside Prism's card snapshots. Once
+    // pop commits, move one composited frame (including filters and glass).
+    // Keep the root save indicator live and the real view mounted until dispose.
+    final capture =
+        _outgoingChild != null &&
+        route is AppPageRoute &&
+        route is! prism.CardRouteMixin &&
+        route.allowSnapshotting &&
+        route.animation?.status == AnimationStatus.reverse &&
+        MobileUi.enabledOf(context) &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        (widget.useMobileSurface?.call() ?? true);
+    _exitSnapshot.allowSnapshotting = capture;
+    return SnapshotWidget(
+      controller: _exitSnapshot,
+      painter: _slidePainter,
+      mode: SnapshotMode.permissive,
+      autoresize: true,
+      // The temporary capture layer has no ancestor glass host of its own.
+      child: prism.LiquidGlassHost(
+        enabled: capture && prism.LiquidGlassScope.of(context),
+        child: capture ? _outgoingChild! : widget.child,
+      ),
+    );
   }
 
   @override
@@ -270,7 +314,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
                   excluding: _closing,
                   child: AbsorbPointer(
                     absorbing: _closing,
-                    child: widget.child,
+                    child: _buildContent(context),
                   ),
                 ),
               ),
@@ -377,4 +421,36 @@ class _ExitAttempt {
       // A diagnostic handler must not interrupt hold release or UI recovery.
     }
   }
+}
+
+/// The outgoing surface only translates at its native resolution. Nearest
+/// sampling snaps it to physical pixels without filtering the entire screen.
+class _ReaderSlidePainter extends SnapshotPainter {
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset,
+    Size size,
+    PaintingContextCallback painter,
+  ) => painter(context, offset);
+
+  @override
+  void paintSnapshot(
+    PaintingContext context,
+    Offset offset,
+    Size size,
+    ui.Image image,
+    Size sourceSize,
+    double pixelRatio,
+  ) {
+    context.canvas.drawImageRect(
+      image,
+      Offset.zero & sourceSize,
+      offset & size,
+      Paint()..filterQuality = FilterQuality.none,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ReaderSlidePainter oldPainter) => false;
 }

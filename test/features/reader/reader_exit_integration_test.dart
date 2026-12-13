@@ -3011,7 +3011,11 @@ void main() {
             }
           }
 
-          final start = tester.getTopLeft(top).dy;
+          double opacity(Finder bar) => _barOpacity(tester, bar);
+          expect(opacity(top), 0);
+          expect(opacity(bottom), 0);
+          expect(gear.hitTestable(), findsNothing);
+          expect(Focus.of(tester.element(gear)).canRequestFocus, isFalse);
           shell.openOrClose();
           await tester.pump();
           for (var i = 0; i < 5; i++) {
@@ -3020,18 +3024,25 @@ void main() {
             expect(_hasGlass(tester.element(gear)), isFalse);
             noSnapshot(previous);
           }
-          final middle = tester.getTopLeft(top).dy;
-          expect(middle, greaterThan(start));
-          expect(middle, lessThan(0));
-          expect(tester.getBottomLeft(bottom).dy, greaterThan(800));
+          final middle = opacity(top);
+          expect(middle, inExclusiveRange(0, 1));
+          expect(opacity(bottom), middle);
+          expect(tester.getTopLeft(top).dy, 0);
+          expect(tester.getBottomLeft(bottom).dy, 800);
+          expect(gear.hitTestable(), findsOneWidget);
           shell.openOrClose();
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 32));
-          expect(tester.getTopLeft(top).dy, lessThan(middle));
+          expect(opacity(top), inExclusiveRange(0, middle));
+          expect(opacity(bottom), opacity(top));
+          expect(gear.hitTestable(), findsNothing);
+          expect(Focus.of(tester.element(gear)).canRequestFocus, isFalse);
           shell.openOrClose();
           await tester.pumpAndSettle();
           expect(tester.getTopLeft(top).dy, 0);
           expect(tester.getBottomLeft(bottom).dy, 800);
+          expect(opacity(top), 1);
+          expect(opacity(bottom), 1);
           expect(_hasGlass(tester.element(gear)), active);
           await tester.tap(gear);
           await tester.pumpAndSettle();
@@ -3052,6 +3063,14 @@ void main() {
             greaterThanOrEqualTo(12),
           );
           final beforeScroll = tester.getTopLeft(colors).dy;
+          // On Linux the smooth scroller initially expects a mouse wheel.
+          // Switch it to touch before starting the measured drag.
+          final position = Scrollable.of(tester.element(colors)).position;
+          if (!position.physics.shouldAcceptUserOffset(position)) {
+            final touch = await tester.startGesture(const Offset(165, 680));
+            await touch.cancel();
+            await tester.pump();
+          }
           final drag = await tester.startGesture(const Offset(165, 680));
           for (var i = 0; i < 10; i++) {
             final previous = prism.LiquidGlassDebug.captures;
@@ -3104,6 +3123,34 @@ void main() {
       },
     );
   }
+
+  testWidgets('reduced motion switches both bars immediately', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    final fixture = await _ReaderFixture.create(tester);
+    try {
+      await fixture.mount(
+        tester,
+        pushed: false,
+        withWindow: false,
+        mobile: true,
+        reducedMotion: true,
+      );
+      final shell = fixture.readerKey.currentState!.scaffoldKey.currentState!;
+      for (final open in [true, false]) {
+        shell.openOrClose();
+        await tester.pump();
+        expect(_barOpacity(tester, find.byType(ReaderTopBar)), open ? 1 : 0);
+        expect(_barOpacity(tester, find.byType(ReaderBottomBar)), open ? 1 : 0);
+        final gear = find.byIcon(Icons.settings);
+        expect(gear.hitTestable(), open ? findsOneWidget : findsNothing);
+        expect(_hasGlass(tester.element(gear)), open);
+      }
+    } finally {
+      await fixture.dispose(tester);
+    }
+  });
 
   testWidgets(
     'phone chrome and gear settings sample glass only while stationary',
@@ -4197,6 +4244,78 @@ void main() {
           }
         },
       );
+    }
+  }
+
+  for (final glass in ['off', 'ultra']) {
+    for (final open in [false, true]) {
+      testWidgets('phone exit reuses the painted page ($glass, open=$open)', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 2;
+        tester.view.physicalSize = const Size(780, 1600);
+        addTearDown(tester.view.reset);
+        final fixture = await _ReaderFixture.create(tester);
+        final saving = Completer<void>();
+        try {
+          await fixture.mount(
+            tester,
+            pushed: true,
+            withWindow: false,
+            mobile: true,
+            glass: glass,
+            useAppPageRoute: true,
+          );
+          final reader = fixture.readerKey.currentState!;
+          if (open) reader.scaffoldKey.currentState!.openOrClose();
+          await tester.pumpAndSettle();
+          final shell = find.byType(ReaderScaffold);
+          final original = tester.widget<ReaderScaffold>(shell);
+          final image = tester
+              .widget<RawImage>(_paintedImages(shell).first)
+              .image;
+          final slide = tester.widget<SnapshotWidget>(
+            find
+                .ancestor(of: shell, matching: find.byType(SnapshotWidget))
+                .first,
+          );
+          expect(slide.controller.allowSnapshotting, isFalse);
+          fixture.history.onProgress = (_) => saving.future;
+          reader.updateHistory();
+          if (open) {
+            await tester.tap(find.byTooltip('Back').hitTestable());
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pump();
+          expect(slide.controller.allowSnapshotting, isTrue);
+          expect(tester.widget<ReaderScaffold>(shell), same(original));
+          final start = tester.getTopLeft(shell);
+          final recordings = prism.LiquidGlassDebug.atlasRecorders;
+          for (var i = 0; i < 12; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(slide.controller.allowSnapshotting, isTrue);
+            expect(prism.LiquidGlassDebug.atlasRecorders, recordings);
+          }
+          expect(tester.getTopLeft(shell).dx, greaterThan(start.dx));
+          expect(
+            tester.widget<RawImage>(_paintedImages(shell).first).image,
+            same(image),
+          );
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(fixture.readerKey.currentState, isNull);
+          expect(find.byIcon(Icons.save_outlined), findsOneWidget);
+          saving.complete();
+          await _pumpUntil(
+            tester,
+            () => find.byIcon(Icons.save_outlined).evaluate().isEmpty,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          if (!saving.isCompleted) saving.complete();
+          await fixture.dispose(tester);
+        }
+      });
     }
   }
 
@@ -6546,6 +6665,13 @@ void _commitDimmer(WidgetTester tester, int value, {bool last = false}) {
   slider.onChanged!(value.toDouble());
   slider.onChangeEnd!(value.toDouble());
 }
+
+double _barOpacity(WidgetTester tester, Finder bar) => tester
+    .widget<FadeTransition>(
+      find.ancestor(of: bar, matching: find.byType(FadeTransition)).first,
+    )
+    .opacity
+    .value;
 
 bool _hasGlass(Element element) =>
     element.getInheritedWidgetOfExactType<prism.LiquidGlassScope>()?.enabled ??

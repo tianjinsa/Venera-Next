@@ -129,12 +129,6 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     with SingleTickerProviderStateMixin {
   static const _menuDuration = Duration(milliseconds: 180);
   late final AnimationController _menuMotion;
-  late final _topSlide = _menuMotion.drive(
-    Tween(begin: const Offset(0, -1), end: Offset.zero),
-  );
-  late final _bottomSlide = _menuMotion.drive(
-    Tween(begin: const Offset(0, 1), end: Offset.zero),
-  );
 
   void _moveMenu() {
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -446,15 +440,15 @@ class ReaderScaffoldState extends State<ReaderScaffold>
               ),
               menuBar: false,
             ),
-            // Move the already laid out bars as layers. Repositioning them in
-            // the Stack would lay out the reader on every animation tick.
+            // Both bars fade in place. Keep the hit, focus and semantics gates
+            // independent of opacity, including when reversing mid-fade.
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: RepaintBoundary(
-                child: SlideTransition(
-                  position: _topSlide,
+                child: FadeTransition(
+                  opacity: _menuMotion,
                   child: SizedBox(
                     height: topBarHeight + context.padding.top,
                     child: _menuRegion(
@@ -473,8 +467,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
               left: 0,
               right: 0,
               child: RepaintBoundary(
-                child: SlideTransition(
-                  position: _bottomSlide,
+                child: FadeTransition(
+                  opacity: _menuMotion,
                   child: _menuRegion(
                     visible: _isOpen,
                     child: _coveredChrome(usePrism, _bindBottom(usePrism)),
