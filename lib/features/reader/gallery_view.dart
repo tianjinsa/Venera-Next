@@ -607,9 +607,11 @@ class GalleryModeState extends State<ReaderGalleryView>
             controller: controller,
             imageProvider: image,
             fit: BoxFit.contain,
-            loadingBuilder: _buildLoading,
+            // PhotoView's custom builders replace the decorated image surface.
+            loadingBuilder: (context, event) =>
+                _buildLoading(context, decoration, event),
             errorBuilder: (context, error, stack, retry) => ReaderLoadStatus(
-              page: true,
+              pageBackground: decoration,
               onBack: widget.onExit ?? () => Navigator.maybePop(context),
               child: NetworkError(
                 withAppbar: false,
@@ -649,14 +651,26 @@ class GalleryModeState extends State<ReaderGalleryView>
     );
   }
 
-  Widget _buildLoading(BuildContext context, ImageChunkEvent? event) {
+  Widget _buildLoading(
+    BuildContext context,
+    BoxDecoration decoration,
+    ImageChunkEvent? event,
+  ) {
     final total = event?.expectedTotalBytes;
-    return ReaderLoadStatus(
-      page: true,
-      onBack: widget.onExit ?? () => Navigator.maybePop(context),
-      progress: total == null || total <= 0
-          ? null
-          : (event!.cumulativeBytesLoaded / total).clamp(0.0, 1.0),
+    return DecoratedBox(
+      decoration: decoration,
+      child: Center(
+        child: SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(
+            key: const ValueKey('reader-image-progress'),
+            backgroundColor: context.colorScheme.surfaceContainerHigh,
+            value: total == null || total <= 0
+                ? null
+                : (event!.cumulativeBytesLoaded / total).clamp(0.0, 1.0),
+          ),
+        ),
+      ),
     );
   }
 

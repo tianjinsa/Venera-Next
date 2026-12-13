@@ -410,9 +410,9 @@ class ReaderScaffoldState extends State<ReaderScaffold> {
               ),
             ),
           ),
+          if (!isOnChapterCommentsPage)
+            Positioned.fill(child: _buildBrightnessOverlay(context)),
           if (!preparing) ...[
-            if (!isOnChapterCommentsPage)
-              Positioned.fill(child: _buildBrightnessOverlay(context)),
             if (!isOnChapterCommentsPage) _buildInformation(),
             _coveredChrome(
               usePrism,

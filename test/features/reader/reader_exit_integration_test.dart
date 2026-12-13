@@ -144,6 +144,10 @@ void main() {
       try {
         appdata.settings['readerMode'] = ReaderMode.galleryLeftToRight.key;
         appdata.settings['preloadImageCount'] = 0;
+        appdata.settings['readerBrightnessEnabled'] = true;
+        appdata.settings['readerBrightness'] = 50;
+        appdata.settings['readerNightMode'] = 'warm';
+        appdata.settings['readerNightModeIntensity'] = 0.5;
         binding.nativeGate = native;
         await fixture.mount(
           tester,
@@ -164,7 +168,44 @@ void main() {
         final big = find.byKey(const ValueKey('reader-load-progress'));
         final small = find.byKey(const ValueKey('reader-image-progress'));
         final top = find.byType(ReaderTopBar);
+        final gallery = find.byType(ReaderGalleryView);
+        final extraBack = find.descendant(
+          of: gallery,
+          matching: find.byIcon(Icons.arrow_back),
+        );
+        // Sample the exposed margin beside the portrait image, including
+        // both the night filter and the custom brightness overlay.
+        Future<int> marginColor() async {
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byType(RepaintBoundary).first,
+          );
+          final rgba = await tester.runAsync(() async {
+            final image = await boundary.toImage();
+            try {
+              final pixels = await image.toByteData();
+              return pixels!.getUint32(
+                4 * ((image.height ~/ 2) * image.width + 12),
+              );
+            } finally {
+              image.dispose();
+            }
+          });
+          return rgba!;
+        }
+
         void preparing() {
+          expect(
+            find.byKey(const ValueKey('reader-preparation-back')).hitTestable(),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<ReaderBrightnessOverlay>(
+                  find.byType(ReaderBrightnessOverlay),
+                )
+                .brightness,
+            50,
+          );
           expect(top, findsNothing);
           expect(find.byType(ReaderBottomBar), findsNothing);
           expect(find.byType(LinearProgressIndicator), findsNothing);
@@ -194,6 +235,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 400));
           preparing();
           expect(reader.toChapter(i + 1), isFalse);
+          final background = i == 0 ? await marginColor() : null;
           pending[i].complete();
           await _pumpUntil(tester, () => top.evaluate().isNotEmpty);
           expect(big, findsNothing);
@@ -203,12 +245,13 @@ void main() {
             await tester.pump(const Duration(milliseconds: 150));
             expect(tester.getSize(small), const Size.square(20));
             expect(find.byType(LinearProgressIndicator), findsNothing);
+            expect(extraBack, findsNothing);
+            expect(await marginColor(), background);
             native.release();
             await _pumpUntil(tester, () => small.evaluate().isEmpty);
-            expect(
-              _paintedImages(find.byType(ReaderGalleryView)),
-              findsWidgets,
-            );
+            expect(_paintedImages(gallery), findsWidgets);
+            expect(extraBack, findsNothing);
+            expect(await marginColor(), background);
           }
           if (!shell.isOpen) shell.openOrClose();
           await tester.pump();
@@ -376,6 +419,72 @@ void main() {
         }
       },
     );
+  }
+
+  for (final exit in [false, true]) {
+    testWidgets('failed single image supports ${exit ? 'back' : 'retry'}', (
+      tester,
+    ) async {
+      final fixture = await _ReaderFixture.create(tester, imageCount: 1);
+      // A decode failure evicts the corrupt entry. Keep its cache queue in
+      // this test's zone so another test never waits on a retired clock.
+      final previous = CacheManager.instance;
+      final cache = CacheManager.open(
+        dataPath: fixture.directory.path,
+        cacheRoot: fixture.directory.path,
+      );
+      CacheManager.instance = cache;
+      try {
+        final file = File('${fixture.directory.path}/comics/book/one/1.png');
+        final png = file.readAsBytesSync();
+        file.writeAsBytesSync([1, 2, 3]);
+        appdata.settings['preloadImageCount'] = 0;
+        await fixture.mount(
+          tester,
+          pushed: true,
+          waitForImage: false,
+          withWindow: false,
+          brightness: Brightness.dark,
+        );
+        final gallery = find.byType(ReaderGalleryView);
+        final retry = find.descendant(
+          of: gallery,
+          matching: find.text('Retry'),
+        );
+        final back = find.descendant(
+          of: gallery,
+          matching: find.byIcon(Icons.arrow_back),
+        );
+        await _pumpUntil(tester, () => retry.evaluate().isNotEmpty);
+        expect(back.hitTestable(), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reader-image-progress')),
+          findsNothing,
+        );
+        if (exit) {
+          await tester.tap(back);
+          await _pumpUntil(
+            tester,
+            () => fixture.readerKey.currentState == null,
+          );
+          expect(find.text('Library home'), findsOneWidget);
+          return;
+        }
+        file.writeAsBytesSync(png);
+        await tester.tap(retry);
+        await _pumpUntil(
+          tester,
+          () => _paintedImages(gallery).evaluate().isNotEmpty,
+        );
+        expect(back, findsNothing);
+        expect(retry, findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await cache.dispose();
+        CacheManager.instance = previous;
+        await fixture.dispose(tester);
+      }
+    });
   }
 
   for (final mode in [

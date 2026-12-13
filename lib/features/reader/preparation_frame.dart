@@ -9,18 +9,17 @@ class ReaderLoadStatus extends StatelessWidget {
     super.key,
     required this.onBack,
     this.child,
-    this.progress,
-    this.page = false,
+    this.pageBackground,
   });
 
   final VoidCallback onBack;
   final Widget? child;
-  final double? progress;
-  final bool page;
+  final BoxDecoration? pageBackground;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final page = pageBackground != null;
     final content = Stack(
       fit: StackFit.expand,
       children: [
@@ -41,19 +40,10 @@ class ReaderLoadStatus extends StatelessWidget {
             ),
           )
         else
-          Center(
-            child: page
-                ? SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(
-                      key: const ValueKey('reader-image-progress'),
-                      backgroundColor: colors.surfaceContainerHigh,
-                      value: progress,
-                    ),
-                  )
-                : const CircularProgressIndicator(
-                    key: ValueKey('reader-load-progress'),
-                  ),
+          const Center(
+            child: CircularProgressIndicator(
+              key: ValueKey('reader-load-progress'),
+            ),
           ),
         SafeArea(
           child: Align(
@@ -69,7 +59,9 @@ class ReaderLoadStatus extends StatelessWidget {
       ],
     );
     // A preloaded gallery neighbour must never claim keyboard focus.
-    if (page) return content;
+    if (page) {
+      return DecoratedBox(decoration: pageBackground!, child: content);
+    }
     return Material(
       color: colors.surface,
       child: CallbackShortcuts(
