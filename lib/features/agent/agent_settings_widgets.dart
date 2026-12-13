@@ -55,8 +55,10 @@ class _AgentSettingsScaffold extends StatelessWidget {
           child: ListView(
             key: PageStorageKey('agent-settings-$title'),
             padding: EdgeInsets.only(
-              top: 4,
-              bottom: MobileUi.enabledOf(context) ? 16 : 28,
+              top: MobileUi.enabledOf(context) ? settingsPageInsets.top : 4,
+              bottom: MobileUi.enabledOf(context)
+                  ? settingsPageInsets.bottom
+                  : 28,
             ),
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             children: children,

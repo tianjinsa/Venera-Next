@@ -15,7 +15,6 @@ import 'package:flutter/material.dart';
 import 'package:venera_next/features/settings/reader_image_save.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/code.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/reader/brightness.dart';
 import 'package:venera_next/features/reader/reader_appearance.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
@@ -43,32 +42,34 @@ Widget _readerScrollView({
   required bool mobile,
   required List<Widget> header,
   required List<Widget> rows,
-}) => SmoothCustomScrollView(
-  slivers: [
-    ...header,
-    if (mobile)
-      SliverList(
-        delegate: SliverChildBuilderDelegate(
-          (context, index) => KeepAlive(
-            keepAlive: true,
-            child: RepaintBoundary(child: rows[index]),
+}) {
+  return SettingsScrollView(
+    title: 'Reading'.tl,
+    slivers: [
+      ...header,
+      if (mobile)
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, index) => KeepAlive(
+              keepAlive: true,
+              child: RepaintBoundary(child: rows[index]),
+            ),
+            childCount: rows.length,
+            addAutomaticKeepAlives: false,
+            addRepaintBoundaries: false,
+            addSemanticIndexes: false,
           ),
-          childCount: rows.length,
-          addAutomaticKeepAlives: false,
-          addRepaintBoundaries: false,
-          addSemanticIndexes: false,
-        ),
-      )
-    else
-      for (final row in rows) row.toSliver(),
-  ],
-);
+        )
+      else
+        for (final row in rows) row.toSliver(),
+    ],
+  );
+}
 
 class ReaderSettings extends StatefulWidget {
   const ReaderSettings({
     super.key,
     this.onChanged,
-    this.showAppBar = true,
     this.comicId,
     this.comicSource,
     this.currentReaderMode,
@@ -93,7 +94,6 @@ class ReaderSettings extends StatefulWidget {
   editManualCrop;
   final bool Function()? isCropTargetCurrent;
   final VoidCallback? onConfigureMenuLock;
-  final bool showAppBar;
 
   @override
   State<ReaderSettings> createState() => _ReaderSettingsState();
@@ -292,7 +292,6 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
     final scrollStyle = _value(ReaderPreferences.autoScrollStyle);
 
     final mobile = MobileUi.enabledOf(context);
-    const groupGap = SizedBox(height: 12);
     final eInk = _value(ReaderPreferences.eInkRefreshEnabled);
     final sectionGap = mobile
         ? SizedBox(height: prism.listHeaderPaddingOf(context).top)
@@ -301,8 +300,6 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
       _readerScrollView(
         mobile: mobile,
         header: [
-          if (widget.showAppBar) SliverAppbar(title: Text("Reading".tl)),
-          if (mobile) const SizedBox(height: 8).toSliver(),
           ?settingsSaveError?.toSliver(),
           if (comicId == null) const ReaderImageSaveSetting().toSliver(),
           if (AppProfile.current.isTv)
@@ -315,7 +312,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               onChanged: () => widget.onChanged?.call('readerMode'),
             ).toSliver(),
           if (comicId != null) _modeSettings(),
-          if (mobile && comicId != null) groupGap.toSliver(),
+          if (mobile && comicId != null) settingGroupGap.toSliver(),
           if (widget.onConfigureMenuLock != null)
             SettingRow(
               key: const ValueKey('reader-menu-lock-position-setting'),
@@ -386,7 +383,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               ],
             ),
           if (comicId == null) ...[
-            if (mobile) groupGap.toSliver(),
+            if (mobile) settingGroupGap.toSliver(),
             _modeSettings(),
           ],
           (mobile
@@ -405,7 +402,7 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
             preview: widget.brightnessPreview,
             onChanged: widget.onChanged,
           ).toSliver(),
-          if (mobile) groupGap.toSliver(),
+          if (mobile) settingGroupGap.toSliver(),
           ReaderAppearanceSettings(
             comicId: isEnabledSpecificSettings ? widget.comicId : null,
             sourceKey: isEnabledSpecificSettings ? widget.comicSource : null,
@@ -972,7 +969,6 @@ class _ReaderSettingsState extends SettingsSaveState<ReaderSettings> {
               ),
             ),
           ]),
-          if (mobile) sectionGap,
         ],
       ),
     );

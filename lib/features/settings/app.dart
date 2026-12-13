@@ -8,12 +8,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:venera_next/components/app_dialog.dart';
 import 'package:url_launcher/url_launcher_string.dart';
-import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/mobile_choice.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/pop_up_widget.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/components/window_hotkey_scope.dart';
 import 'package:venera_next/features/settings/window_hotkey_setting.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
@@ -46,11 +44,12 @@ class _AppSettingsState extends State<AppSettings> {
   @override
   Widget build(BuildContext context) {
     final hotkey = WindowHotkeyScope.maybeOf(context);
-    return SmoothCustomScrollView(
+    return SettingsScrollView(
+      title: "App".tl,
       slivers: [
-        SliverAppbar(title: Text("App".tl)),
         SettingPartTitle(title: "Data".tl, icon: Icons.storage),
         const LocalStorageSettings().toSliver(),
+        if (MobileUi.enabledOf(context)) settingGroupGap.toSliver(),
         ...settingGroup(context, [
           SettingRow(
             title: Text("Cache Size".tl),
@@ -74,6 +73,9 @@ class _AppSettingsState extends State<AppSettings> {
           ).toSliver(),
           const CacheLimitSetting().toSliver(),
           const HistoryRetentionSetting().toSliver(),
+        ]),
+        if (MobileUi.enabledOf(context)) settingGroupGap.toSliver(),
+        ...settingGroup(context, [
           CallbackSetting(
             title: "Export App Data".tl,
             callback: () async {

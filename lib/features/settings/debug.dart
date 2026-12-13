@@ -1,10 +1,9 @@
 import 'mobile_setting_row.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:venera_next/components/appbar.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
 import 'package:venera_next/features/settings/logs.dart';
 import 'package:venera_next/features/settings/debug_evaluator.dart';
@@ -89,9 +88,9 @@ class DebugPageState extends State<DebugPage> {
 
   @override
   Widget build(BuildContext context) {
-    return SmoothCustomScrollView(
+    return SettingsScrollView(
+      title: "Debug".tl,
       slivers: [
-        SliverAppbar(title: Text("Debug".tl)),
         ...settingGroup(context, [
           CallbackSetting(
             title: "Reload Configs".tl,
@@ -113,7 +112,10 @@ class DebugPageState extends State<DebugPage> {
         SliverToBoxAdapter(
           child: Column(
             children: [
-              const SizedBox(height: 8),
+              if (MobileUi.enabledOf(context))
+                settingGroupGap
+              else
+                const SizedBox(height: 8),
               const Text(
                 "JS Evaluator",
                 style: TextStyle(fontSize: 16),
@@ -138,6 +140,7 @@ class DebugPageState extends State<DebugPage> {
                 onPressed: running ? null : run,
                 child: Text(running ? 'Loading'.tl : 'Run'.tl),
               ).toAlign(Alignment.centerRight).paddingRight(16),
+              if (MobileUi.enabledOf(context)) settingGroupGap,
               const Text(
                 "Result",
                 style: TextStyle(fontSize: 16),

@@ -5,9 +5,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:prism_ui/segmented_control.dart' as prism;
-import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/mobile_ui.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/settings/home_layout.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
 import 'package:venera_next/foundation/app.dart';
@@ -26,9 +24,9 @@ class AppearanceSettings extends StatefulWidget {
 class _AppearanceSettingsState extends State<AppearanceSettings> {
   @override
   Widget build(BuildContext context) {
-    return SmoothCustomScrollView(
+    return SettingsScrollView(
+      title: "Appearance".tl,
       slivers: [
-        SliverAppbar(title: Text("Appearance".tl)),
         ...settingGroup(context, [
           SelectSetting.preference(
             title: "Theme Mode".tl,
@@ -74,6 +72,9 @@ class _AppearanceSettingsState extends State<AppearanceSettings> {
                 select: select!,
               ),
             ).toSliver(),
+        ]),
+        if (MobileUi.enabledOf(context)) settingGroupGap.toSliver(),
+        ...settingGroup(context, [
           SettingRow(
             title: Text('Customize home'.tl),
             trailing: const SettingDisclosure(),

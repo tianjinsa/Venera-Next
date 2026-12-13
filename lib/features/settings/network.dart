@@ -4,11 +4,9 @@ import 'package:venera_next/foundation/proxy_configuration.dart';
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
 import 'package:flutter/material.dart';
-import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/mobile_choice.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/pop_up_widget.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
 import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/foundation/appdata.dart';
@@ -29,9 +27,9 @@ class NetworkSettings extends StatefulWidget {
 class _NetworkSettingsState extends State<NetworkSettings> {
   @override
   Widget build(BuildContext context) {
-    return SmoothCustomScrollView(
+    return SettingsScrollView(
+      title: "Network".tl,
       slivers: [
-        SliverAppbar(title: Text("Network".tl)),
         ...settingGroup(context, [
           PopupWindowSetting(
             title: "Proxy".tl,

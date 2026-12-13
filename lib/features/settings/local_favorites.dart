@@ -6,9 +6,7 @@ import 'package:venera_next/features/favorites/favorites_scope.dart';
 import 'package:venera_next/features/favorites/favorite_folder_browser.dart';
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:flutter/material.dart';
-import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/features/settings/settings_task_presenter.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/local_comics/local.dart';
 import 'package:venera_next/foundation/comic_type.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
@@ -32,9 +30,9 @@ class _LocalFavoritesSettingsState extends State<LocalFavoritesSettings> {
       listenable: manager,
       builder: (context, _) {
         final tree = manager.folderTree;
-        return SmoothCustomScrollView(
+        return SettingsScrollView(
+          title: "Local Favorites".tl,
           slivers: [
-            SliverAppbar(title: Text("Local Favorites".tl)),
             ...settingGroup(context, [
               SwitchSetting.preference(
                 title: "Show local favorites before network favorites".tl,
@@ -61,8 +59,9 @@ class _LocalFavoritesSettingsState extends State<LocalFavoritesSettings> {
               SelectSetting.preference(
                 title: "Quick Favorite".tl,
                 preference: FavoritePreferences.quickFavorite,
-                help: "Long press on the favorite button to quickly add to this folder"
-                    .tl,
+                help:
+                    "Long press on the favorite button to quickly add to this folder"
+                        .tl,
                 optionTranslation: {
                   for (var e in tree.flattened) e.name: tree.label(e.name),
                 },
@@ -91,6 +90,9 @@ class _LocalFavoritesSettingsState extends State<LocalFavoritesSettings> {
                         onChanged: onChanged,
                       ),
               ).toSliver(),
+            ]),
+            if (MobileUi.enabledOf(context)) settingGroupGap.toSliver(),
+            ...settingGroup(context, [
               CallbackSetting(
                 title: "Delete all unavailable local favorite items".tl,
                 callback: () async {

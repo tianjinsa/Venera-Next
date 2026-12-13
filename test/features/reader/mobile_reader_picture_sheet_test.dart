@@ -12,6 +12,7 @@ import 'package:venera_next/features/reader/platform_effects_controller.dart';
 import 'package:venera_next/features/reader/progress_navigation.dart';
 import 'package:venera_next/features/reader/scaffold.dart';
 import 'package:venera_next/features/reader/shell_data.dart';
+import 'package:venera_next/features/settings/reader_appearance.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/foundation/reader_settings.dart';
@@ -172,6 +173,21 @@ void main() {
           await tester.pump(const Duration(milliseconds: 16));
         }
         await tester.pumpAndSettle();
+        // Prism scales the whole sheet. Compare in the panel's local space.
+        final box = tester.renderObject<RenderBox>(panel);
+        expect(
+          box
+                  .globalToLocal(
+                    tester.getTopLeft(find.byType(ReaderAppearanceSettings)),
+                  )
+                  .dy -
+              box
+                  .globalToLocal(
+                    tester.getBottomLeft(find.byType(ReaderBrightnessControl)),
+                  )
+                  .dy,
+          closeTo(12, 0.01),
+        );
         expect(
           prism.LiquidGlassScope.of(tester.element(panel)),
           isTrue,

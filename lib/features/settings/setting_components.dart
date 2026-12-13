@@ -1,6 +1,9 @@
 import 'mobile_setting_row.dart';
 
 import 'package:prism_ui/slider.dart' as prism;
+import 'package:prism_ui/liquid_glass.dart' as prism;
+import 'package:venera_next/components/appbar.dart';
+import 'package:venera_next/components/scroll.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -1022,6 +1025,74 @@ class CallbackSetting extends StatelessWidget {
               child: Text(actionTitle),
             ).fixHeight(28),
       onTap: callback,
+    );
+  }
+}
+
+/// Both the reader gear and settings routes use this page frame.
+class SettingsScrollView extends StatelessWidget {
+  const SettingsScrollView({
+    super.key,
+    required this.title,
+    required this.slivers,
+  });
+
+  final String title;
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MobileUi.enabledOf(context)) {
+      return SmoothCustomScrollView(
+        slivers: [
+          SliverAppbar(title: Text(title)),
+          ...slivers,
+        ],
+      );
+    }
+    return Column(
+      children: [
+        _SettingsHeader(title),
+        Expanded(
+          child: SmoothCustomScrollView(
+            slivers: [
+              // Named sections already include the header's top inset.
+              if (slivers.firstOrNull is! SettingPartTitle)
+                SliverPadding(
+                  padding: EdgeInsets.only(top: settingsPageInsets.top),
+                ),
+              ...slivers,
+              SliverPadding(
+                padding: EdgeInsets.only(bottom: settingsPageInsets.bottom),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsHeader extends StatelessWidget {
+  const _SettingsHeader(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = MobileToolbar(
+      title: Text(title),
+      showBack: Navigator.of(context).canPop(),
+      height: 52,
+    );
+    // The pinned bar is opaque. Limit its glass backdrop to this small,
+    // static strip instead of recapturing the list and live artwork below.
+    return RepaintBoundary(
+      child: ClipRect(
+        clipBehavior: prism.LiquidGlassScope.of(context)
+            ? Clip.antiAliasWithSaveLayer
+            : Clip.hardEdge,
+        child: bar,
+      ),
     );
   }
 }

@@ -69,9 +69,9 @@ class _AboutSettingsState extends State<AboutSettings> {
 
   @override
   Widget build(BuildContext context) {
-    return SmoothCustomScrollView(
+    return SettingsScrollView(
+      title: "About".tl,
       slivers: [
-        SliverAppbar(title: Text("About".tl)),
         SizedBox(
           height: 112,
           width: double.infinity,
@@ -101,7 +101,10 @@ class _AboutSettingsState extends State<AboutSettings> {
             Text(
               "VeneraNext is a free and open-source app for comic reading.".tl,
             ),
-            const SizedBox(height: 8),
+            if (MobileUi.enabledOf(context))
+              settingGroupGap
+            else
+              const SizedBox(height: 8),
           ],
         ).toSliver(),
         ...settingGroup(context, [

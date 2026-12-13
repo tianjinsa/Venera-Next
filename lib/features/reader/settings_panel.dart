@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:prism_ui/color.dart' as prism;
-import 'package:prism_ui/theme_data.dart' as prism;
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/components/mobile_ui.dart';
-import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/routing/settings.dart';
 
@@ -27,8 +24,6 @@ class ReaderSettingsPanel extends StatelessWidget {
     this.configureMenuLock,
   });
 
-  static const background = Color(0xff1c1c20);
-
   final ReaderSettingsRequest request;
   final ImageWork work;
   final ReaderBrightnessPreview brightnessPreview;
@@ -44,7 +39,6 @@ class ReaderSettingsPanel extends StatelessWidget {
     final form = SettingsSaveScope(
       work: work,
       child: ReaderSettings(
-        showAppBar: !mobile,
         comicId: request.comicId,
         comicSource: request.sourceKey,
         currentReaderMode: () => request.currentMode,
@@ -65,66 +59,13 @@ class ReaderSettingsPanel extends StatelessWidget {
       ),
     );
     if (!mobile) return form;
-    final page = Column(
-      children: [
-        const _SettingsHeader(),
-        Expanded(child: form),
-      ],
-    );
     final animation = ModalRoute.of(context)?.animation;
     final content = animation == null
-        ? page
-        : _ReaderSettingsGlass(animation: animation, child: page);
-    final ambient = Theme.of(context);
-    final seed = ambient.colorScheme.primary;
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: Brightness.dark,
-    ).copyWith(surface: background);
-    return Theme(
-      data: ThemeData.from(colorScheme: scheme).copyWith(
-        platform: ambient.platform,
-        textTheme: ambient.textTheme.apply(
-          bodyColor: scheme.onSurface,
-          displayColor: scheme.onSurface,
-        ),
-        scaffoldBackgroundColor: background,
-      ),
-      child: prism.Theme(
-        data: prism.Theme.of(context).copyWith(
-          colorScheme: prism.ColorScheme.fromSeed(
-            seedColor: seed,
-            brightness: Brightness.dark,
-            style: prism.ColorStyle.soft,
-          ),
-          scaffoldBackgroundColor: background,
-        ),
-        child: Material(color: background, child: content),
-      ),
-    );
-  }
-}
-
-class _SettingsHeader extends StatelessWidget {
-  const _SettingsHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final bar = MobileToolbar(
-      title: Text('Reading'.tl),
-      showBack: true,
-      height: 52,
-    );
-    // The pinned bar is opaque. Limit its glass backdrop to this small,
-    // static strip instead of recapturing the list and live artwork below.
-    return RepaintBoundary(
-      child: ClipRect(
-        clipBehavior: prism.LiquidGlassScope.of(context)
-            ? Clip.antiAliasWithSaveLayer
-            : Clip.hardEdge,
-        child: bar,
-      ),
-    );
+        ? form
+        : _ReaderSettingsGlass(animation: animation, child: form);
+    // Match the settings detail route, including the application's dynamic
+    // accent and the page color used to derive the grouped row fills.
+    return Material(child: content);
   }
 }
 

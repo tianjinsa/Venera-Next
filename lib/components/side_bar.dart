@@ -29,7 +29,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
     this.onDispose,
     this.isOwnerActive,
     this.mobileScrim,
-    this.mobileBackgroundColor,
+    this.useMobilePageTheme = false,
     this.allowGlass = true,
   });
 
@@ -52,7 +52,10 @@ class SideBarRoute<T> extends PopupRoute<T> {
   final bool Function()? isOwnerActive;
 
   final Color? mobileScrim;
-  final Color? mobileBackgroundColor;
+
+  /// A settings page uses the same canvas and inherited theme as a full route.
+  /// Other floating panels let the surface show through the scaffold.
+  final bool useMobilePageTheme;
   final bool allowGlass;
 
   bool _barrierSawPointerDown = false;
@@ -150,7 +153,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
         height: media.size.height,
         child: MobileFloatingSurface(
           allowGlass: allowGlass,
-          opaqueColor: mobileBackgroundColor,
+          opaqueColor: useMobilePageTheme ? theme.canvasColor : null,
           shape: RoundedSuperellipseBorder(
             borderRadius: showSideBar
                 ? const BorderRadius.horizontal(left: Radius.circular(24))
@@ -173,12 +176,14 @@ class SideBarRoute<T> extends PopupRoute<T> {
                 builder: (context) => MediaQuery.removeViewInsets(
                   context: context,
                   removeBottom: addBottomPadding,
-                  child: Theme(
-                    data: theme.copyWith(
-                      scaffoldBackgroundColor: Colors.transparent,
-                    ),
-                    child: panel,
-                  ),
+                  child: useMobilePageTheme
+                      ? panel
+                      : Theme(
+                          data: theme.copyWith(
+                            scaffoldBackgroundColor: Colors.transparent,
+                          ),
+                          child: panel,
+                        ),
                 ),
               ),
             ),

@@ -133,8 +133,8 @@ class _SettingsPageState extends State<SettingsPage> {
           Expanded(
             child: ListView(
               padding: EdgeInsets.only(
-                top: 8,
-                bottom: context.padding.bottom + 16,
+                top: settingsPageInsets.top,
+                bottom: context.padding.bottom + settingsPageInsets.bottom,
               ),
               children: settingGroup(context, [
                 for (final (index, category) in categories.indexed)

@@ -36,7 +36,7 @@ class ReaderSidebarBinding {
     bool showBarrier = true,
     bool useMobileSheet = false,
     bool styleMobilePanel = false,
-    Color? mobileBackgroundColor,
+    bool useMobilePageTheme = false,
     bool coverChrome = false,
     bool presentBeforeNextFrame = false,
     bool Function()? isRequestCurrent,
@@ -121,7 +121,7 @@ class ReaderSidebarBinding {
                   width: width,
                   showBarrier: showBarrier,
                   addTopPadding: false,
-                  mobileBackgroundColor: mobileBackgroundColor,
+                  useMobilePageTheme: useMobilePageTheme,
                   mobileScrim: styleMobilePanel
                       ? prism.Theme.of(context).colorScheme.modalScrim
                       : null,

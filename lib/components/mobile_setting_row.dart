@@ -16,6 +16,11 @@ import 'package:venera_next/components/mobile_choice.dart';
 import 'package:prism_ui/switch.dart' as prism show Switch;
 import 'package:venera_next/components/mobile_ui.dart';
 
+/// Adjacent cards have a gutter. Rows inside one card share a hairline.
+const double settingGroupSpacing = 12;
+const settingGroupGap = SizedBox(height: settingGroupSpacing);
+const settingsPageInsets = EdgeInsets.only(top: 8, bottom: 16);
+
 /// A settings cell, not a new persistence layer. Leave focus, validation,
 /// long-running saves, and per-comic scope with the existing field owner.
 class SettingRow extends StatelessWidget {
@@ -122,7 +127,7 @@ class SettingRow extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: prism.ListInsets.of(context).margin,
-        vertical: position == null ? 4 : 0,
+        vertical: position == null ? settingGroupSpacing / 2 : 0,
       ),
       child: MobilePopupSourceSurface(colorAt: (_) => fill, child: surface),
     );
@@ -215,9 +220,9 @@ class SettingSectionLabel extends StatelessWidget {
           style: prism.AppTextStyle.headline
               .of(context)
               .copyWith(
-                color: prism.BuildContextExtension(context)
-                    .colorScheme
-                    .onSurfaceVariant,
+                color: prism.BuildContextExtension(
+                  context,
+                ).colorScheme.onSurfaceVariant,
               ),
         ),
       ),

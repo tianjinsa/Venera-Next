@@ -14,6 +14,8 @@ import 'package:image/image.dart' as img;
 import 'package:photo_view/photo_view.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:prism_ui/switch.dart' as prism;
+import 'package:prism_ui/theme_data.dart' as prism;
+import 'package:venera_next/features/settings/settings_page.dart';
 import 'package:prism_ui/slider.dart' as prism;
 import 'package:venera_next/features/settings/reader_appearance.dart';
 import 'package:venera_next/components/message.dart';
@@ -2744,9 +2746,128 @@ void main() {
     }
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('reader gear matches main settings in $brightness', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(tester, imageCount: 8);
+      try {
+        appdata.settings['readerBrightnessEnabled'] = false;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          withWindow: false,
+          mobile: true,
+          brightness: brightness,
+        );
+        await tester.pumpAndSettle();
+        final navigator = appNavigation.rootNavigatorKey.currentState!;
+        final form = find.byType(ReaderSettings);
+        final dimmer = find.byType(ReaderBrightnessControl);
+
+        Future<List<int>> colors() async {
+          await Scrollable.ensureVisible(tester.element(dimmer), alignment: .5);
+          await tester.pumpAndSettle();
+          final row = tester.getCenter(dimmer).dy.round();
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find
+                .ancestor(of: form, matching: find.byType(RepaintBoundary))
+                .first,
+          );
+          final result = await tester.runAsync(() async {
+            final image = await boundary.toImage();
+            try {
+              final pixels = (await image.toByteData())!;
+              int sample(int x, int y) =>
+                  pixels.getUint32(4 * (y * image.width + x));
+              // Page margin, unoccupied toolbar area and dimmer card inset.
+              return [sample(6, row), sample(330, 26), sample(25, row)];
+            } finally {
+              image.dispose();
+            }
+          });
+          return result!;
+        }
+
+        unawaited(
+          navigator.push(
+            MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reading'));
+        await tester.pumpAndSettle();
+        final expected = await colors();
+        expect(tester.widget<ReaderSettings>(form).comicId, isNull);
+        expect(find.text('Menu lock position'), findsNothing);
+        final expectedTheme = Theme.of(tester.element(form));
+        final expectedAccent = prism.Theme.of(
+          tester.element(form),
+        ).colorScheme.primary;
+        expect(expected.first, isNot(expected.last));
+        navigator.pop();
+        await tester.pumpAndSettle();
+        navigator.pop();
+        await tester.pumpAndSettle();
+
+        fixture.readerKey.currentState!.scaffoldKey.currentState!.openOrClose();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.settings));
+        await tester.pumpAndSettle();
+        final actual = await colors();
+        final owner = tester.element(form);
+        expect(actual, expected);
+        expect(Theme.of(owner).colorScheme, expectedTheme.colorScheme);
+        expect(
+          Theme.of(owner).scaffoldBackgroundColor,
+          expectedTheme.scaffoldBackgroundColor,
+        );
+        expect(prism.Theme.of(owner).colorScheme.primary, expectedAccent);
+        expect(find.text('Menu lock position'), findsOneWidget);
+        final settings = tester.widget<ReaderSettings>(form);
+        final id = settings.comicId!;
+        final source = settings.comicSource!;
+        final scope = find.text('Customize other settings for this comic');
+        await Scrollable.ensureVisible(tester.element(scope), alignment: .4);
+        await tester.pumpAndSettle();
+        await tester.tap(scope);
+        await _pumpUntil(
+          tester,
+          () => appdata.settings.isComicSpecificSettingsEnabled(id, source),
+        );
+        await tester.pumpAndSettle();
+        final toggle = find.descendant(
+          of: dimmer,
+          matching: find.byType(prism.Switch),
+        );
+        await Scrollable.ensureVisible(tester.element(toggle), alignment: .5);
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        const key = 'readerBrightnessEnabled';
+        await _pumpUntil(
+          tester,
+          () => appdata.settings.getReaderSetting(id, source, key) == true,
+        );
+        expect(appdata.settings[key], isFalse);
+        expect(
+          appdata.settings.getReaderSetting('another-book', source, key),
+          isNot(true),
+        );
+
+        navigator.pop();
+        await tester.pumpAndSettle();
+      } finally {
+        await fixture.dispose(tester);
+      }
+    });
+  }
+
   for (final glass in ['off', 'ultra']) {
     testWidgets(
-      'phone bars and dark reading settings stay responsive ($glass)',
+      'phone bars and themed reading settings stay responsive ($glass)',
       (tester) async {
         tester.view.devicePixelRatio = 2;
         tester.view.physicalSize = const Size(780, 1600);
@@ -2802,10 +2923,6 @@ void main() {
 
           final form = find.byType(ReaderSettings);
           final owner = tester.element(form);
-          final theme = Theme.of(owner);
-          expect(theme.brightness, Brightness.dark);
-          expect(theme.scaffoldBackgroundColor, ReaderSettingsPanel.background);
-          expect(theme.colorScheme.surface, theme.scaffoldBackgroundColor);
           expect(_hasGlass(owner), active);
           expect(find.text('Show Chapter Comments'), findsNothing);
           final back = find.descendant(

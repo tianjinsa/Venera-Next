@@ -1025,7 +1025,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       ),
       width: 400,
       styleMobilePanel: _usesMobileChrome,
-      mobileBackgroundColor: ReaderSettingsPanel.background,
+      useMobilePageTheme: true,
       presentBeforeNextFrame: true,
       coverChrome: _usesMobileChrome,
       isRequestCurrent: isCurrent,

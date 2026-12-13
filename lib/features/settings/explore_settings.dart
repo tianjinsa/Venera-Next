@@ -5,8 +5,6 @@ import 'author_blocking.dart';
 
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:flutter/material.dart';
-import 'package:venera_next/components/appbar.dart';
-import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
 import 'package:venera_next/features/settings/setting_components.dart';
 import 'package:venera_next/features/settings/keyword_blocking.dart';
@@ -26,9 +24,9 @@ class ExploreSettings extends StatefulWidget {
 class _ExploreSettingsState extends State<ExploreSettings> {
   @override
   Widget build(BuildContext context) {
-    return SmoothCustomScrollView(
+    return SettingsScrollView(
+      title: "Explore".tl,
       slivers: [
-        SliverAppbar(title: Text("Explore".tl)),
         ...settingGroup(context, [
           SelectSetting.preference(
             title: "Display mode of comic tile".tl,

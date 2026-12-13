@@ -408,6 +408,7 @@ class ReaderBrightnessPanel extends StatelessWidget {
           previewBrightness: previewBrightness,
           commitBrightness: commitBrightness,
         ),
+        if (usePrism && additionalSettings != null) settingGroupGap,
         ?additionalSettings,
         ?status,
       ],
