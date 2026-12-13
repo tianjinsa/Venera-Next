@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:prism_ui/button.dart' as prism;
 import 'package:prism_ui/popup.dart' as prism;
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/foundation/app.dart';
@@ -24,14 +23,105 @@ class ReaderAutomaticReadingAction {
   final VoidCallback onPressed;
 }
 
+Widget _action(
+  BuildContext context, {
+  required bool usePrism,
+  required String label,
+  required Widget icon,
+  required VoidCallback? onPressed,
+  bool selected = false,
+  BoxConstraints? constraints,
+}) {
+  if (usePrism) {
+    return ReaderChromeAction(
+      overArtwork: true,
+      label: label,
+      icon: icon,
+      onPressed: onPressed,
+      selected: selected,
+    );
+  }
+  return Tooltip(
+    message: label,
+    child: IconButton(
+      constraints: constraints,
+      color: selected ? Theme.of(context).colorScheme.primary : null,
+      icon: icon,
+      onPressed: onPressed,
+    ),
+  );
+}
+
+/// Collection state can change twice per turn. Keep its updates local to the
+/// heart, independent of the picture, share and overflow commands.
+class ReaderFavoriteAction extends StatelessWidget {
+  const ReaderFavoriteAction({
+    super.key,
+    required this.imageFavoriteStatus,
+    required this.onCollect,
+    this.onRetryImageStatus,
+    this.imageCollecting = false,
+    this.usePrism = false,
+  });
+  final ReaderImageFavoriteStatus imageFavoriteStatus;
+  final VoidCallback? onCollect, onRetryImageStatus;
+  final bool imageCollecting, usePrism;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    toggled: switch (imageFavoriteStatus) {
+      ReaderImageFavoriteStatus.collected => true,
+      ReaderImageFavoriteStatus.uncollected => false,
+      _ => null,
+    },
+    child: _action(
+      context,
+      usePrism: usePrism,
+      label: imageCollecting
+          ? 'Saving image collection'.tl
+          : switch (imageFavoriteStatus) {
+              ReaderImageFavoriteStatus.loading =>
+                'Loading image collection'.tl,
+              ReaderImageFavoriteStatus.failed =>
+                'Unable to load image collection. Retry'.tl,
+              ReaderImageFavoriteStatus.collected => 'Uncollect the image'.tl,
+              ReaderImageFavoriteStatus.selectImage =>
+                'Select an image to collect'.tl,
+              _ => 'Collect the image'.tl,
+            },
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+      icon: imageCollecting
+          ? SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                value: MediaQuery.disableAnimationsOf(context) ? 0.5 : null,
+              ),
+            )
+          : Icon(switch (imageFavoriteStatus) {
+              ReaderImageFavoriteStatus.collected => Icons.favorite,
+              ReaderImageFavoriteStatus.failed => Icons.error_outline,
+              ReaderImageFavoriteStatus.selectImage =>
+                Icons.add_photo_alternate_outlined,
+              _ => Icons.favorite_border,
+            }),
+      onPressed: imageCollecting
+          ? null
+          : imageFavoriteStatus == ReaderImageFavoriteStatus.failed
+          ? onRetryImageStatus
+          : imageFavoriteStatus == ReaderImageFavoriteStatus.collected ||
+                imageFavoriteStatus == ReaderImageFavoriteStatus.uncollected ||
+                imageFavoriteStatus == ReaderImageFavoriteStatus.selectImage
+          ? onCollect
+          : null,
+    ),
+  );
+}
+
 /// Presentation only. Optional callbacks express host/platform capabilities.
 List<Widget> buildReaderBottomActions(
   BuildContext context, {
-  required ReaderImageFavoriteStatus imageFavoriteStatus,
   bool usePrism = false,
-  required VoidCallback? onCollect,
-  VoidCallback? onRetryImageStatus,
-  bool imageCollecting = false,
   VoidCallback? onFullscreen,
   required ReaderOrientation orientation,
   VoidCallback? onRotate,
@@ -43,33 +133,6 @@ List<Widget> buildReaderBottomActions(
   VoidCallback? onSaveAs,
   required VoidCallback onShare,
 }) {
-  Widget action({
-    required String label,
-    required Widget icon,
-    required VoidCallback? onPressed,
-    bool selected = false,
-    BoxConstraints? constraints,
-  }) {
-    if (usePrism) {
-      return ReaderChromeAction(
-        usePrism: true,
-        label: label,
-        icon: icon,
-        onPressed: onPressed,
-        selected: selected,
-      );
-    }
-    return Tooltip(
-      message: label,
-      child: IconButton(
-        constraints: constraints,
-        color: selected ? Theme.of(context).colorScheme.primary : null,
-        icon: icon,
-        onPressed: onPressed,
-      ),
-    );
-  }
-
   // The same command owns both its direct button and its overflow entry.
   // Do not infer command identity from a translated label or widget order.
   final overflow = <prism.PopupMenuItem>[];
@@ -81,7 +144,9 @@ List<Widget> buildReaderBottomActions(
   }) {
     if (!usePrism) {
       return [
-        action(
+        _action(
+          context,
+          usePrism: usePrism,
           label: label,
           icon: icon,
           onPressed: onPressed,
@@ -100,53 +165,6 @@ List<Widget> buildReaderBottomActions(
   }
 
   final buttons = [
-    Semantics(
-      toggled: switch (imageFavoriteStatus) {
-        ReaderImageFavoriteStatus.collected => true,
-        ReaderImageFavoriteStatus.uncollected => false,
-        _ => null,
-      },
-      child: action(
-        label: imageCollecting
-            ? 'Saving image collection'.tl
-            : switch (imageFavoriteStatus) {
-                ReaderImageFavoriteStatus.loading =>
-                  'Loading image collection'.tl,
-                ReaderImageFavoriteStatus.failed =>
-                  'Unable to load image collection. Retry'.tl,
-                ReaderImageFavoriteStatus.collected => 'Uncollect the image'.tl,
-                ReaderImageFavoriteStatus.selectImage =>
-                  'Select an image to collect'.tl,
-                _ => 'Collect the image'.tl,
-              },
-        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-        icon: imageCollecting
-            ? SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  value: MediaQuery.disableAnimationsOf(context) ? 0.5 : null,
-                ),
-              )
-            : Icon(switch (imageFavoriteStatus) {
-                ReaderImageFavoriteStatus.collected => Icons.favorite,
-                ReaderImageFavoriteStatus.failed => Icons.error_outline,
-                ReaderImageFavoriteStatus.selectImage =>
-                  Icons.add_photo_alternate_outlined,
-                _ => Icons.favorite_border,
-              }),
-        onPressed: imageCollecting
-            ? null
-            : imageFavoriteStatus == ReaderImageFavoriteStatus.failed
-            ? onRetryImageStatus
-            : imageFavoriteStatus == ReaderImageFavoriteStatus.collected ||
-                  imageFavoriteStatus ==
-                      ReaderImageFavoriteStatus.uncollected ||
-                  imageFavoriteStatus == ReaderImageFavoriteStatus.selectImage
-            ? onCollect
-            : null,
-      ),
-    ),
     if (onFullscreen != null)
       ...secondary(
         label: "${"Full Screen".tl}(F12)",
@@ -163,7 +181,9 @@ List<Widget> buildReaderBottomActions(
         }),
         onPressed: onRotate,
       ),
-    action(
+    _action(
+      context,
+      usePrism: usePrism,
       label: 'Adjust picture'.tl,
       icon: const Icon(Icons.tune),
       selected: brightnessEnabled,
@@ -204,7 +224,9 @@ List<Widget> buildReaderBottomActions(
         },
         child: GestureDetector(
           onLongPress: onSaveAs,
-          child: action(
+          child: _action(
+            context,
+            usePrism: usePrism,
             label: 'Save Image'.tl,
             icon: const Icon(Icons.download),
             onPressed: onSave,
@@ -222,12 +244,15 @@ List<Widget> buildReaderBottomActions(
   ];
   if (!usePrism) return buttons;
   return [
-    prism.TonalButtonGroup(
-      key: const ValueKey('reader-bottom-quick'),
-      children: buttons,
-    ),
-    MobileMenuButton(
+    ...buttons,
+    MobilePopupAnchor(
       key: const ValueKey('reader-bottom-more'),
+      targetBuilder: (open) => ReaderChromeAction(
+        overArtwork: true,
+        label: 'More'.tl,
+        icon: const Icon(Icons.more_horiz),
+        onPressed: open,
+      ),
       items: overflow,
     ),
   ];

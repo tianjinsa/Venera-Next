@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:prism_ui/button.dart' as prism;
-import 'package:prism_ui/icons/icons.dart' as prism;
-import 'package:prism_ui/liquid_glass.dart' as prism;
-import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/effects.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
+
+import 'chrome_action.dart';
 
 class ReaderTopBar extends StatelessWidget {
   const ReaderTopBar({
@@ -61,55 +59,40 @@ class ReaderTopBar extends StatelessWidget {
             ],
           );
     if (usePrism) {
-      // Prism AppBar fixes the leading slot to one button. Let the reader's
-      // left cluster take its actual width and keep all hit surfaces local to
-      // their capsules, rather than laying a backdrop over the artwork.
-      return prism.TonalButtonTheme(
-        glass: prism.LiquidGlassScope.of(context),
-        child: SafeArea(
-          bottom: false,
-          minimum: const EdgeInsets.symmetric(horizontal: 8),
-          child: SizedBox(
-            height: toolbarHeight,
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              child: Row(
-                spacing: MobileToolbarActions.gap,
-                children: [
-                  MobileToolbarActions(
-                    shortcuts: [
-                      MobileToolbarButton(
-                        label: 'Back'.tl,
-                        icon: const prism.GlyphIcon(prism.Glyphs.chevronBack),
-                        onPressed: onBack,
-                      ),
-                      ...leadingActions,
-                    ],
-                  ),
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: IgnorePointer(
-                        child: DefaultTextStyle.merge(
-                          style: const TextStyle(
-                            color: Colors.white,
-                            shadows: [
-                              Shadow(color: Colors.black, blurRadius: 3),
-                              Shadow(color: Colors.black, blurRadius: 1),
-                            ],
-                          ),
-                          child: heading,
+      return SafeArea(
+        bottom: false,
+        minimum: const EdgeInsets.symmetric(horizontal: 8),
+        child: SizedBox(
+          height: toolbarHeight,
+          child: Semantics(
+            container: true,
+            explicitChildNodes: true,
+            child: Row(
+              children: [
+                ReaderChromeAction(
+                  overArtwork: true,
+                  label: 'Back'.tl,
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                  onPressed: onBack,
+                ),
+                ...leadingActions,
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: IgnorePointer(
+                      child: DefaultTextStyle.merge(
+                        style: const TextStyle(
+                          color: Colors.white,
+                          shadows: ReaderChromeAction.shadows,
                         ),
+                        child: heading,
                       ),
                     ),
                   ),
-                  if (trailingAccessory case final accessory?)
-                    MobileToolbarActions(shortcuts: [accessory]),
-                  if (actions.isNotEmpty)
-                    MobileToolbarActions(shortcuts: actions),
-                ],
-              ),
+                ),
+                ?trailingAccessory,
+                ...actions,
+              ],
             ),
           ),
         ),

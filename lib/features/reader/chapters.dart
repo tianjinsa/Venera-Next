@@ -80,13 +80,8 @@ class _ChapterMenuBodyState extends State<_ChapterMenuBody> {
             if (widget.usePrism)
               MobileToolbar(
                 title: Text('Chapters'.tl),
-                leading: ReaderChromeAction(
-                  usePrism: true,
+                leading: ReaderPanelAction(
                   label: 'Back'.tl,
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
                   icon: const Icon(Icons.arrow_back),
                   onPressed: widget.onClose,
                 ),

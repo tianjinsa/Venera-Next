@@ -138,17 +138,11 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     } else {
       _menuMotion.reverse();
     }
-    _scheduleChromeGlassUpdate();
   }
 
   var _brightnessPreview = ReaderBrightnessPreview();
   var _colorPreview = ReaderColorPreview();
-  final _reduceChromeGlass = ValueNotifier(false);
-  final _chromePointers = <int>{};
-  Object? _chromeCover;
-  Timer? _restoreChromeGlass;
-  bool _scrollingArtwork = false;
-  bool _glassUpdateScheduled = false;
+  final _chapterCover = ValueNotifier<Object?>(null);
   final _bottomChanges = ValueNotifier(0);
 
   T _readBrightness<T extends Object>(Preference<T> field) =>
@@ -167,15 +161,12 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   bool? _brightnessPanelUsesPrism;
   Object? _topBarInputs, _bottomActionInputs;
   List<Widget>? _bottomActions;
+  Object? _favoriteInputs;
+  ReaderFavoriteAction? _favoriteAction;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_scrollingArtwork &&
-        (!_usesMobileChrome || !prism.LiquidGlassScope.of(context))) {
-      _restoreChromeGlass?.cancel();
-      _setArtworkScrolling(false);
-    }
     if (_sidebarBinding.hasMobileSheet && !_usesMobileChrome) {
       _sidebarBinding.close();
     }
@@ -218,8 +209,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   @override
   void initState() {
     super.initState();
-    _menuMotion = AnimationController(vsync: this, duration: _menuDuration)
-      ..addStatusListener((_) => _scheduleChromeGlassUpdate());
+    _menuMotion = AnimationController(vsync: this, duration: _menuDuration);
     widget.favoriteChanges.addListener(_imageFavoritesChanged);
   }
 
@@ -227,9 +217,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   void dispose() {
     _brightnessPreview.dispose();
     _colorPreview.dispose();
-    _restoreChromeGlass?.cancel();
     _menuMotion.dispose();
-    _reduceChromeGlass.dispose();
+    _chapterCover.dispose();
     _bottomChanges.dispose();
     widget.favoriteChanges.removeListener(_imageFavoritesChanged);
     unawaited(_favorites.dispose());
@@ -257,12 +246,6 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       _replaceBrightnessPreview();
       _isMenuLocked = false;
       _gesturePort?.cancelMenuRequests();
-    }
-    if (_scrollingArtwork &&
-        (!widget.data.gallery ||
-            oldWidget.progress.identity != widget.progress.identity)) {
-      _restoreChromeGlass?.cancel();
-      _setArtworkScrolling(false);
     }
     if (_sidebarBinding.hasMobileSheet &&
         widget.data.preferences.eInkRefreshEnabled) {
@@ -362,7 +345,6 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   @override
   Widget build(BuildContext context) {
     final usePrism = _usesMobileChrome;
-    final trackGlass = usePrism && prism.LiquidGlassScope.of(context);
     final isOnChapterCommentsPage = widget.data.onCommentsPage;
     final preparing = widget.progress.maxPage == 0;
     final brightnessPanelVisible = _isOpen && _brightnessPanelOpen;
@@ -405,24 +387,21 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       child: Stack(
         children: [
           Positioned.fill(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: trackGlass ? _onArtworkScroll : null,
-              child: AbsorbPointer(
-                absorbing: widget.data.animating,
-                child: ExcludeFocus(
-                  excluding:
-                      !preparing && _isOpen && TvNavigation.enabledOf(context),
-                  child: ReaderColorEffects(
-                    comicId: widget.data.comicId,
-                    sourceKey: widget.data.sourceKey,
-                    preview: _colorPreview,
-                    enhanceLines: !isOnChapterCommentsPage,
-                    // Record still artwork independently of the toolbar and
-                    // the paint filter used by live appearance previews.
-                    child: _ReaderArtworkBoundary(
-                      isolate: usePrism && _isOpen,
-                      child: widget.child,
-                    ),
+            child: AbsorbPointer(
+              absorbing: widget.data.animating,
+              child: ExcludeFocus(
+                excluding:
+                    !preparing && _isOpen && TvNavigation.enabledOf(context),
+                child: ReaderColorEffects(
+                  comicId: widget.data.comicId,
+                  sourceKey: widget.data.sourceKey,
+                  preview: _colorPreview,
+                  enhanceLines: !isOnChapterCommentsPage,
+                  // Record still artwork independently of the toolbar and
+                  // the paint filter used by live appearance previews.
+                  child: _ReaderArtworkBoundary(
+                    isolate: usePrism && _isOpen,
+                    child: widget.child,
                   ),
                 ),
               ),
@@ -432,14 +411,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
             Positioned.fill(child: _buildBrightnessOverlay(context)),
           if (!preparing) ...[
             if (!isOnChapterCommentsPage) _buildInformation(),
-            _coveredChrome(
-              usePrism,
-              ReaderChapterNavigationButton(
-                action: widget.chapterNavigation,
-                usePrism: usePrism,
-              ),
-              menuBar: false,
-            ),
+            _chapterButton(usePrism),
             // Both bars fade in place. Keep the hit, focus and semantics gates
             // independent of opacity, including when reversing mid-fade.
             Positioned(
@@ -453,10 +425,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
                     height: topBarHeight + context.padding.top,
                     child: _menuRegion(
                       visible: _isOpen,
-                      child: _coveredChrome(
-                        usePrism,
-                        _buildTop(topBarHeight, usePrism),
-                      ),
+                      child: _buildTop(topBarHeight, usePrism),
                     ),
                   ),
                 ),
@@ -471,7 +440,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
                   opacity: _menuMotion,
                   child: _menuRegion(
                     visible: _isOpen,
-                    child: _coveredChrome(usePrism, _bindBottom(usePrism)),
+                    child: _bindBottom(usePrism),
                   ),
                 ),
               ),
@@ -529,87 +498,23 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         ),
       );
 
-  bool _onArtworkScroll(ScrollNotification notification) {
-    if (notification.depth != 0 || notification.metrics is! PageMetrics) {
-      return false;
-    }
-    switch (notification) {
-      case ScrollStartNotification():
-        _restoreChromeGlass?.cancel();
-        _setArtworkScrolling(true);
-      case ScrollEndNotification() when _scrollingArtwork && _isOpen:
-        _restoreChromeGlass?.cancel();
-        // Repeated volume turns can stop and start the viewport between
-        // inputs. Restore the glass once instead of swapping at every stop.
-        _restoreChromeGlass = Timer(
-          const Duration(milliseconds: 80),
-          () => _setArtworkScrolling(false),
-        );
-      case ScrollEndNotification():
-        _setArtworkScrolling(false);
-    }
-    return false;
-  }
-
-  void _setArtworkScrolling(bool scrolling) {
-    if (_scrollingArtwork == scrolling) return;
-    _scrollingArtwork = scrolling;
-    _scheduleChromeGlassUpdate();
-  }
-
-  bool get _wantsReducedChromeGlass =>
-      _chromeCover != null ||
-      _menuMotion.isAnimating ||
-      (_isOpen && _scrollingArtwork);
-
-  void _scheduleChromeGlassUpdate() {
-    if (_glassUpdateScheduled ||
-        _chromePointers.isNotEmpty ||
-        _reduceChromeGlass.value == _wantsReducedChromeGlass) {
-      return;
-    }
-    _glassUpdateScheduled = true;
-    // Scroll notifications can arrive during layout. Resolve the material
-    // after the current synchronous input or frame has finished.
-    scheduleMicrotask(() {
-      _glassUpdateScheduled = false;
-      if (mounted && _chromePointers.isEmpty) _updateChromeGlass();
-    });
-  }
-
-  void _updateChromeGlass() {
-    _reduceChromeGlass.value = _wantsReducedChromeGlass;
-  }
-
-  void _endChromePointer(PointerEvent event) {
-    _chromePointers.remove(event.pointer);
-    if (_chromePointers.isEmpty) _scheduleChromeGlassUpdate();
-  }
-
-  Widget _coveredChrome(bool usePrism, Widget child, {bool menuBar = true}) {
-    if (!usePrism) return child;
-    final scoped = ValueListenableBuilder(
-      valueListenable: _reduceChromeGlass,
-      child: child,
-      builder: (context, reduce, child) => prism.LiquidGlassScope(
-        // The same controls keep their tonal fill while the artwork moves or
-        // a modal covers them. A settled page resumes live refraction.
+  Widget _chapterButton(bool usePrism) {
+    final button = ReaderChapterNavigationButton(
+      action: widget.chapterNavigation,
+      usePrism: usePrism,
+    );
+    if (!usePrism) return button;
+    // This independent shortcut can sit behind the bottom bar or a sheet.
+    // Only allow it to sample when the artwork is unobstructed.
+    return ValueListenableBuilder(
+      valueListenable: _chapterCover,
+      child: button,
+      builder: (context, cover, child) => prism.LiquidGlassScope(
         enabled:
-            !reduce &&
-            (!menuBar || _isOpen) &&
-            prism.LiquidGlassScope.of(context),
+            !_isOpen && cover == null && prism.LiquidGlassScope.of(context),
         quality: prism.LiquidGlassScope.qualityOf(context),
         child: child!,
       ),
-    );
-    if (!menuBar) return scoped;
-    return Listener(
-      // Changing Prism's material can replace its internal press recognizer.
-      // Let any toolbar interaction finish before changing the material.
-      onPointerDown: (event) => _chromePointers.add(event.pointer),
-      onPointerUp: _endChromePointer,
-      onPointerCancel: _endChromePointer,
-      child: RepaintBoundary(child: scoped),
     );
   }
 
@@ -659,7 +564,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     Widget diagnosticAction() => ListenableBuilder(
       listenable: diagnostics!,
       builder: (_, _) => ReaderChromeAction(
-        usePrism: usePrism,
+        overArtwork: usePrism,
         label: diagnostics.isRecording
             ? 'Stop and review'.tl
             : 'Reading diagnostics'.tl,
@@ -670,7 +575,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       ),
     );
     Widget commentAction() => ReaderChromeAction(
-      usePrism: usePrism,
+      overArtwork: usePrism,
       label: 'Chapter Comments'.tl,
       icon: const Icon(Icons.comment),
       onPressed: openChapterComments,
@@ -693,13 +598,13 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         if (!usePrism && showComments) commentAction(),
         ReaderChromeAction(
           key: const ValueKey('reader-menu-lock'),
-          usePrism: usePrism,
+          overArtwork: usePrism,
           label: 'Lock reader menu'.tl,
           icon: const Icon(Icons.lock_outline),
           onPressed: lockMenu,
         ),
         ReaderChromeAction(
-          usePrism: usePrism,
+          overArtwork: usePrism,
           label: "Settings".tl,
           icon: const Icon(Icons.settings),
           onPressed: openSetting,
@@ -763,7 +668,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   Widget _bindBottom(bool usePrism) {
     _favorites.bind(widget.createFavoriteQuery());
     // ModalRoute lookups for the shortcut must not subscribe the whole reader
-    // shell to the covering route. This anchor is above Prism's press panes.
+    // shell to the covering route. Keep the anchor above the buttons.
     return ListenableBuilder(
       listenable: _bottomChanges,
       builder: (origin, _) =>
@@ -796,15 +701,30 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     final brightnessEnabled =
         _brightnessPreview.enabled ??
         _readBrightness(ReaderPreferences.readerBrightnessEnabled);
+    final favoriteInputs = (
+      usePrism,
+      _favorites,
+      _favorites.status,
+      _favorites.collecting,
+      _favorites.canCollect,
+      Localizations.localeOf(context),
+    );
+    if (_favoriteInputs != favoriteInputs) {
+      _favoriteInputs = favoriteInputs;
+      _favoriteAction = ReaderFavoriteAction(
+        usePrism: usePrism,
+        imageFavoriteStatus: _favorites.status,
+        imageCollecting: _favorites.collecting,
+        onCollect: _favorites.canCollect ? addImageFavorite : null,
+        onRetryImageStatus: _favorites.retry,
+      );
+    }
     final actionInputs = (
       usePrism,
       origin,
       widget.imageWork,
       Theme.of(context).colorScheme,
       Localizations.localeOf(context),
-      _favorites.status,
-      _favorites.collecting,
-      _favorites.canCollect,
       widget.onFullscreen,
       widget.onRotate,
       widget.orientation,
@@ -818,10 +738,6 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       _bottomActions = buildReaderBottomActions(
         context,
         usePrism: usePrism,
-        imageFavoriteStatus: _favorites.status,
-        imageCollecting: _favorites.collecting,
-        onCollect: _favorites.canCollect ? addImageFavorite : null,
-        onRetryImageStatus: _favorites.retry,
         onFullscreen: widget.onFullscreen,
         orientation: widget.orientation,
         onRotate: widget.onRotate,
@@ -858,7 +774,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       )),
       usePrism: usePrism,
       label: text,
-      actions: _bottomActions!,
+      actions: [_favoriteAction!, ..._bottomActions!],
       page: progress.page,
       maxPage: progress.maxPage,
       reversed: progress.reversed,
@@ -1062,12 +978,10 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       };
     },
     coverReaderChrome: () {
-      final token = _chromeCover = Object();
-      _updateChromeGlass();
+      final token = _chapterCover.value = Object();
       return () {
-        if (mounted && identical(_chromeCover, token)) {
-          _chromeCover = null;
-          _updateChromeGlass();
+        if (mounted && identical(_chapterCover.value, token)) {
+          _chapterCover.value = null;
         }
       };
     },

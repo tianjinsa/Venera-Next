@@ -43,15 +43,13 @@ void main() {
     (const Size(320, 720), TextDirection.ltr),
     (const Size(568, 320), TextDirection.rtl),
   ]) {
-    testWidgets('reader groups diagnostics with Back at $size $direction', (
-      tester,
-    ) async {
+    testWidgets('plain reader toolbar at $size $direction', (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
       final calls = <String>[];
       Widget action(String label, IconData icon) => ReaderChromeAction(
-        usePrism: true,
+        overArtwork: true,
         label: label,
         icon: Icon(icon),
         onPressed: () => calls.add(label),
@@ -94,8 +92,8 @@ void main() {
           ),
         ),
       );
-      final capsules = find.byType(prism.TonalButtonGroup);
-      expect(capsules, findsNWidgets(2));
+      expect(find.byType(prism.TonalButtonGroup), findsNothing);
+      expect(find.byType(prism.IconButton), findsNothing);
       const labels = [
         'Back',
         'Reading diagnostics',
@@ -106,17 +104,11 @@ void main() {
       for (final (index, label) in labels.indexed) {
         final button = find.byTooltip(label).hitTestable();
         expect(button, findsOneWidget);
-        if (index != 2) {
-          expect(
-            find.descendant(
-              of: index < 2 ? capsules.first : capsules.last,
-              matching: button,
-            ),
-            findsOneWidget,
-          );
-        } else {
-          expect(find.ancestor(of: button, matching: capsules), findsNothing);
-        }
+        expect(tester.getSize(button), const Size.square(44));
+        final glyph = find.descendant(of: button, matching: find.byType(Icon));
+        final theme = IconTheme.of(tester.element(glyph));
+        expect(theme.color, Colors.white);
+        expect(theme.shadows, ReaderChromeAction.shadows);
         final node = tester.getSemantics(button).getSemanticsData();
         expect(node.tooltip, label);
         expect(node.hasAction(SemanticsAction.tap), isTrue);
@@ -180,26 +172,31 @@ void main() {
                   alignment: Alignment.bottomCenter,
                   child: ReaderBottomBar(
                     label: 'E1 : P2',
-                    actions: buildReaderBottomActions(
-                      context,
-                      usePrism: true,
-                      imageFavoriteStatus:
-                          ReaderImageFavoriteStatus.uncollected,
-                      onCollect: () => calls.add('collect'),
-                      orientation: ReaderOrientation.system,
-                      onRotate: () => calls.add('rotate'),
-                      brightnessEnabled: true,
-                      onBrightness: () => calls.add('picture'),
-                      automaticReading: ReaderAutomaticReadingAction(
-                        tooltip: 'Auto',
-                        active: false,
-                        playing: false,
-                        onPressed: () => calls.add('auto'),
+                    actions: [
+                      ReaderFavoriteAction(
+                        usePrism: true,
+                        imageFavoriteStatus:
+                            ReaderImageFavoriteStatus.uncollected,
+                        onCollect: () => calls.add('collect'),
                       ),
-                      onChapters: () => calls.add('chapters'),
-                      onSave: () => calls.add('save'),
-                      onShare: () => calls.add('share'),
-                    ),
+                      ...buildReaderBottomActions(
+                        context,
+                        usePrism: true,
+                        orientation: ReaderOrientation.system,
+                        onRotate: () => calls.add('rotate'),
+                        brightnessEnabled: true,
+                        onBrightness: () => calls.add('picture'),
+                        automaticReading: ReaderAutomaticReadingAction(
+                          tooltip: 'Auto',
+                          active: false,
+                          playing: false,
+                          onPressed: () => calls.add('auto'),
+                        ),
+                        onChapters: () => calls.add('chapters'),
+                        onSave: () => calls.add('save'),
+                        onShare: () => calls.add('share'),
+                      ),
+                    ],
                     usePrism: true,
                     page: 2,
                     maxPage: 12,
@@ -216,17 +213,25 @@ void main() {
           ),
         ),
       );
+      expect(find.byType(prism.TonalButtonGroup), findsNothing);
+      expect(find.byType(prism.IconButton), findsNothing);
+      expect(find.byType(ReaderChromeAction), findsNWidgets(6));
+      for (final button in tester.widgetList<IconButton>(
+        find.byType(IconButton),
+      )) {
+        expect(button.style!.backgroundColor!.resolve({}), Colors.transparent);
+      }
+      final quick = find.byIcon(Icons.tune);
+      expect(IconTheme.of(tester.element(quick)).color, Colors.amberAccent);
       expect(
-        tester
-            .widgetList<prism.TonalButtonGroup>(
-              find.byType(prism.TonalButtonGroup),
-            )
-            .map((group) => group.children.length),
-        everyElement(lessThanOrEqualTo(2)),
+        IconTheme.of(tester.element(quick)).shadows,
+        ReaderChromeAction.shadows,
       );
-      final quick = find.byKey(const ValueKey('reader-bottom-quick'));
       final more = find.byKey(const ValueKey('reader-bottom-more'));
-      expect(tester.widget<prism.TonalButtonGroup>(quick).children.length, 2);
+      expect(
+        tester.getRect(find.byIcon(Icons.favorite_border)).right,
+        lessThan(tester.getRect(quick).left),
+      );
       expect(tester.getRect(quick).right, lessThan(tester.getRect(more).left));
       for (final key in [ReaderTopBar, ReaderBottomBar]) {
         final bar = find.byType(key);
@@ -248,9 +253,11 @@ void main() {
         }
       }
       await tester.tapAt(const Offset(140, 26)); // empty top/title
-      await tester.tapAt(const Offset(5, 701)); // lower edge outside capsules
+      await tester.tapAt(
+        const Offset(5, 701),
+      ); // lower edge outside the controls
       Finder icon(String label) => find.byWidgetPredicate(
-        (widget) => widget is prism.IconButton && widget.tooltip == label,
+        (widget) => widget is IconButton && widget.tooltip == label,
       );
       await tester.tap(icon('Next chapter'));
       await tester.tap(icon('Collect the image'));

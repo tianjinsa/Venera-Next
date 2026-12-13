@@ -2,7 +2,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:prism_ui/button.dart' show TonalButtonGroup;
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/tv_navigation.dart';
 import 'package:venera_next/features/reader/auto_reading.dart';
@@ -283,12 +282,11 @@ void main() {
       fixture.shell.openOrClose();
       await tester.pumpAndSettle();
       final diagnostics = find.byTooltip('Reading diagnostics').hitTestable();
-      final leftLens = find.ancestor(
-        of: diagnostics,
-        matching: find.byType(TonalButtonGroup),
-      );
       final back = find.byTooltip('Back').hitTestable();
-      expect(find.descendant(of: leftLens, matching: back), findsOneWidget);
+      expect(
+        tester.getRect(back).right,
+        lessThanOrEqualTo(tester.getRect(diagnostics).left),
+      );
       final settings = find.byTooltip('Settings').hitTestable();
       expect(
         tester.getRect(diagnostics).right,

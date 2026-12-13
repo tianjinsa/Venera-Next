@@ -3005,6 +3005,7 @@ void main() {
           final bottom = find.byType(ReaderBottomBar);
           final gear = find.byIcon(Icons.settings);
           final active = glass != 'off';
+          final beforeOpen = prism.LiquidGlassDebug.atlasRecorders;
           void noSnapshot(int previous) {
             if (prism.LiquidGlassDebug.captures != previous) {
               expect(prism.LiquidGlassDebug.lastCapture!.snapshots, 0);
@@ -3021,7 +3022,7 @@ void main() {
           for (var i = 0; i < 5; i++) {
             final previous = prism.LiquidGlassDebug.captures;
             await tester.pump(const Duration(milliseconds: 16));
-            expect(_hasGlass(tester.element(gear)), isFalse);
+            expect(prism.LiquidGlassDebug.atlasRecorders, beforeOpen);
             noSnapshot(previous);
           }
           final middle = opacity(top);
@@ -3043,7 +3044,7 @@ void main() {
           expect(tester.getBottomLeft(bottom).dy, 800);
           expect(opacity(top), 1);
           expect(opacity(bottom), 1);
-          expect(_hasGlass(tester.element(gear)), active);
+          expect(prism.LiquidGlassDebug.atlasRecorders, beforeOpen);
           await tester.tap(gear);
           await tester.pumpAndSettle();
 
@@ -3116,7 +3117,7 @@ void main() {
           await tester.tap(back);
           await tester.pumpAndSettle();
           expect(form, findsNothing);
-          expect(_hasGlass(tester.element(gear)), active);
+          expect(_toolbarGlass(), findsNothing);
         } finally {
           await fixture.dispose(tester);
         }
@@ -3145,7 +3146,7 @@ void main() {
         expect(_barOpacity(tester, find.byType(ReaderBottomBar)), open ? 1 : 0);
         final gear = find.byIcon(Icons.settings);
         expect(gear.hitTestable(), open ? findsOneWidget : findsNothing);
-        expect(_hasGlass(tester.element(gear)), open);
+        expect(_toolbarGlass(), findsNothing);
       }
     } finally {
       await fixture.dispose(tester);
@@ -3153,7 +3154,7 @@ void main() {
   });
 
   testWidgets(
-    'phone chrome and gear settings sample glass only while stationary',
+    'phone toolbar stays plain across page turns and settings transitions',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 800);
@@ -3174,8 +3175,21 @@ void main() {
         shell.openOrClose();
         await tester.pumpAndSettle();
         final gear = find.byIcon(Icons.settings);
-        bool chromeGlass() => _hasGlass(tester.element(gear));
-        expect(chromeGlass(), isTrue);
+        final originalGear = tester.element(gear);
+        final picture = find.byWidgetPredicate(
+          (w) => w is ReaderChromeAction && w.label == 'Adjust picture',
+        );
+        final more = find.byKey(const ValueKey('reader-bottom-more'));
+        final pictureAction = tester.widget(picture);
+        final moreAction = tester.widget(more);
+        final recordings = prism.LiquidGlassDebug.atlasRecorders;
+        void expectPlainToolbar() {
+          expect(_toolbarGlass(), findsNothing);
+          expect(tester.element(gear), same(originalGear));
+          expect(prism.LiquidGlassDebug.atlasRecorders, recordings);
+        }
+
+        expectPlainToolbar();
         final gallery = find.byType(ReaderGalleryView);
         final viewport = tester.element(gallery);
         final pageView = reader.imageViewController! as GalleryModeState;
@@ -3198,31 +3212,30 @@ void main() {
         await turn.moveBy(Offset(30 - bounds.width * .7, 0));
         await tester.pump(const Duration(milliseconds: 8));
         await tester.pump(const Duration(milliseconds: 8));
-        expect(chromeGlass(), isFalse);
+        expectPlainToolbar();
         await turn.up();
         await settleTurn();
         expect(reader.page, 2);
         expect(shell.isOpen, isTrue);
         expect(tester.element(gallery), same(viewport));
-        expect(chromeGlass(), isTrue);
+        expectPlainToolbar();
 
         volume.send(2);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 8));
-        expect(chromeGlass(), isFalse);
+        expectPlainToolbar();
         await settleTurn();
         expect(reader.page, 3);
-        expect(chromeGlass(), isTrue);
+        expectPlainToolbar();
+        // Binding a new page's collection state does not rebuild its peers.
+        expect(tester.widget(picture), same(pictureAction));
+        expect(tester.widget(more), same(moreAction));
 
         final press = await tester.startGesture(tester.getCenter(gear));
         volume.send(2);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 8));
-        expect(
-          chromeGlass(),
-          isTrue,
-          reason: 'The pressed button stays mounted',
-        );
+        expectPlainToolbar();
         await press.up();
         await tester.pump();
         final panel = find.byType(ReaderSettingsPanel);
@@ -3240,14 +3253,12 @@ void main() {
         final route = ModalRoute.of(formElement)!;
         expect(route.transitionDuration, const Duration(milliseconds: 300));
         expect(settingsGlass(), isFalse);
-        expect(chromeGlass(), isFalse);
+        expectPlainToolbar();
         await tester.pump(const Duration(milliseconds: 8));
         await tester.pump(const Duration(milliseconds: 245));
         expect(route.animation!.isCompleted, isFalse);
         expect(settingsGlass(), isFalse);
-        final movingCapture = prism.LiquidGlassDebug.lastCapture!;
-        expect(movingCapture.snapshots, 0);
-        expect(movingCapture.panes, isEmpty);
+        expectPlainToolbar();
 
         expect(back.hitTestable(), findsOneWidget);
         final backPress = await tester.startGesture(tester.getCenter(back));
@@ -3255,7 +3266,7 @@ void main() {
         expect(route.animation!.isCompleted, isTrue);
         expect(tester.element(form), same(formElement));
         expect(settingsGlass(), isFalse);
-        expect(chromeGlass(), isFalse);
+        expectPlainToolbar();
 
         // A press starting before the glass returns still dismisses the route.
         await backPress.up();
@@ -3264,22 +3275,22 @@ void main() {
         expect(panel, findsOneWidget);
         expect(route.animation!.status, AnimationStatus.reverse);
         expect(settingsGlass(), isFalse);
-        expect(chromeGlass(), isFalse);
+        expectPlainToolbar();
         await tester.pumpAndSettle();
         expect(panel, findsNothing);
-        expect(chromeGlass(), isTrue);
+        expectPlainToolbar();
         await settleTurn();
 
         final page = reader.page;
         volume.send(2);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 8));
-        expect(chromeGlass(), isFalse);
+        expectPlainToolbar();
         await settleTurn();
         expect(reader.page, page + 1);
         expect(shell.isOpen, isTrue);
         expect(tester.element(gallery), same(viewport));
-        expect(chromeGlass(), isTrue);
+        expectPlainToolbar();
         expect(tester.takeException(), isNull);
       } finally {
         await fixture.dispose(tester);
@@ -4267,6 +4278,7 @@ void main() {
             useAppPageRoute: true,
           );
           final reader = fixture.readerKey.currentState!;
+          final recordings = prism.LiquidGlassDebug.atlasRecorders;
           if (open) reader.scaffoldKey.currentState!.openOrClose();
           await tester.pumpAndSettle();
           final shell = find.byType(ReaderScaffold);
@@ -4291,7 +4303,7 @@ void main() {
           expect(slide.controller.allowSnapshotting, isTrue);
           expect(tester.widget<ReaderScaffold>(shell), same(original));
           final start = tester.getTopLeft(shell);
-          final recordings = prism.LiquidGlassDebug.atlasRecorders;
+          expect(prism.LiquidGlassDebug.atlasRecorders, recordings);
           for (var i = 0; i < 12; i++) {
             await tester.pump(const Duration(milliseconds: 16));
             expect(slide.controller.allowSnapshotting, isTrue);
@@ -6672,6 +6684,13 @@ double _barOpacity(WidgetTester tester, Finder bar) => tester
     )
     .opacity
     .value;
+
+Finder _toolbarGlass() => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) => widget is ReaderTopBar || widget is ReaderBottomBar,
+  ),
+  matching: find.byType(prism.LiquidGlass),
+);
 
 bool _hasGlass(Element element) =>
     element.getInheritedWidgetOfExactType<prism.LiquidGlassScope>()?.enabled ??

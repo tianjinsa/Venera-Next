@@ -276,10 +276,8 @@ class _ChapterCommentsViewState extends State<_ChapterCommentsView> {
       return MobileToolbar(
         title: heading,
         height: 56.0 * scale.clamp(1.0, 1.34),
-        leading: ReaderChromeAction(
-          usePrism: true,
+        leading: ReaderPanelAction(
           label: label,
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           icon: const Icon(Icons.arrow_back),
           onPressed: close,
         ),
@@ -446,13 +444,7 @@ class _ChapterCommentsViewState extends State<_ChapterCommentsView> {
               child: SizedBox(width: 24, height: 24, child: _progress()),
             )
           else if (widget.usePrism)
-            ReaderChromeAction(
-              usePrism: true,
-              label: 'Send'.tl,
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              onPressed: send,
-              icon: sendIcon,
-            )
+            ReaderPanelAction(label: 'Send'.tl, onPressed: send, icon: sendIcon)
           else
             IconButton(
               style: IconButton.styleFrom(
@@ -598,10 +590,8 @@ class _ChapterCommentTileState extends State<_ChapterCommentTile> {
           )
         : Icon(icon);
     return widget.usePrism
-        ? ReaderChromeAction(
-            usePrism: true,
+        ? ReaderPanelAction(
             label: label,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             selected: selected,
             onPressed: callback,
             icon: glyph,

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:prism_ui/button.dart' as prism;
-import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:venera_next/components/effects.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -48,7 +46,7 @@ class ReaderBottomBar extends StatefulWidget {
 
 class _ReaderBottomBarState extends State<ReaderBottomBar> {
   Object? _edgeInputs;
-  (Widget, Widget)? _prismEdges;
+  (Widget, Widget)? _mobileEdges;
 
   (Widget, Widget) _pageEdges(BuildContext context) {
     final previous =
@@ -61,15 +59,14 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
       IconData icon,
       VoidCallback press,
     ) => ReaderChromeAction(
-      usePrism: widget.usePrism,
+      overArtwork: widget.usePrism,
       label: title,
       icon: Icon(icon),
       onPressed: press,
-      tonal: true,
     );
     if (!widget.usePrism) {
       _edgeInputs = null;
-      _prismEdges = null;
+      _mobileEdges = null;
       return (
         action(previous, Icons.first_page, widget.onPrevious),
         action(next, Icons.last_page, widget.onNext),
@@ -77,14 +74,12 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
     }
 
     final identity = widget.progressIdentity;
-    final glass = prism.LiquidGlassScope.of(context);
     final inputs = (
       identity ?? (widget.onPrevious, widget.onNext),
       previous,
       next,
-      glass,
     );
-    if (_edgeInputs == inputs) return _prismEdges!;
+    if (_edgeInputs == inputs) return _mobileEdges!;
     _edgeInputs = inputs;
 
     VoidCallback press({required bool forward}) {
@@ -100,17 +95,11 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
       };
     }
 
-    // The slider and the image can paint every frame without rerecording
-    // the two stationary buttons. Prism still samples through their layers.
-    Widget pane(Widget button) => RepaintBoundary(
-      child: prism.TonalButtonTheme(
-        glass: glass,
-        child: prism.TonalButtonGroup(children: [button]),
-      ),
-    );
-    return _prismEdges = (
-      pane(action(previous, Icons.first_page, press(forward: false))),
-      pane(action(next, Icons.last_page, press(forward: true))),
+    // Slider updates leave the stationary buttons' paint records intact.
+    Widget edge(Widget button) => RepaintBoundary(child: button);
+    return _mobileEdges = (
+      edge(action(previous, Icons.first_page, press(forward: false))),
+      edge(action(next, Icons.last_page, press(forward: true))),
     );
   }
 
@@ -145,13 +134,10 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
           if (bar.usePrism)
             Flexible(
               child: Center(
-                child: prism.TonalButtonTheme(
-                  glass: prism.LiquidGlassScope.of(context),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: bar.actions,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: bar.actions,
                 ),
               ),
             )

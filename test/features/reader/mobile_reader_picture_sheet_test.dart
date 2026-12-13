@@ -1,8 +1,5 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:prism_ui/common_button.dart' as prism;
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:prism_ui/snap_sheet.dart' as prism;
 import 'package:venera_next/components/mobile_ui.dart';
@@ -138,20 +135,19 @@ void main() {
       final panel = find.byType(ReaderBrightnessPanel);
       final surface = find.byKey(const ValueKey('mobile-large-sheet-surface'));
       final adjust = find.byWidgetPredicate(
-        (w) => w is prism.IconButton && w.tooltip == 'Adjust picture',
+        (w) => w is IconButton && w.tooltip == 'Adjust picture',
       );
-      void expectChromeGlass(bool enabled) {
-        expect(prism.LiquidGlassScope.of(tester.element(adjust)), enabled);
-        if (ImageFilter.isShaderFilterSupported) {
-          expect(
-            prism.LiquidGlassDebug.lastCapture?.panes,
-            enabled ? isNotEmpty : isEmpty,
-          );
-        }
+      final trigger = tester.element(adjust);
+      void expectPlainTrigger() {
+        expect(tester.element(adjust), same(trigger));
+        expect(
+          find.ancestor(of: adjust, matching: find.byType(prism.LiquidGlass)),
+          findsNothing,
+        );
       }
 
       expect(panel, findsNothing);
-      expectChromeGlass(true);
+      expectPlainTrigger();
 
       // Compare both openings at the same individual frame boundaries. This
       // is a work/timing regression, not a claim about Android GPU frame time.
@@ -168,7 +164,7 @@ void main() {
         final firstMotion = tester.getRect(surface).top;
         expect(firstMotion, lessThan(mount));
         for (var frame = 0; frame < 4; frame++) {
-          expectChromeGlass(false);
+          expectPlainTrigger();
           expect((artworkBuilds, artworkPaints), initialWork);
           await tester.pump(const Duration(milliseconds: 16));
         }
@@ -197,10 +193,10 @@ void main() {
           routes.navigator!.pop();
           await tester.pump(const Duration(milliseconds: 16));
           expect(events, ['pause']);
-          expectChromeGlass(false);
+          expectPlainTrigger();
           await tester.pumpAndSettle();
           expect(events, ['pause', 'release']);
-          expectChromeGlass(true);
+          expectPlainTrigger();
         }
       }
       final route = ModalRoute.of(tester.element(panel));

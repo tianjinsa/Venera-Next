@@ -122,31 +122,35 @@ void main() {
     bool collecting = false,
     ReaderImageFavoriteStatus? favoriteStatus,
     ReaderOrientation orientation = ReaderOrientation.system,
-  }) => buildReaderBottomActions(
-    context,
-    imageFavoriteStatus:
-        favoriteStatus ??
-        (selected
-            ? ReaderImageFavoriteStatus.collected
-            : ReaderImageFavoriteStatus.uncollected),
-    onCollect: collecting ? null : () => calls.add('collect'),
-    imageCollecting: collecting,
-    onRetryImageStatus: () => calls.add('retry'),
-    onFullscreen: desktop ? () => calls.add('fullscreen') : null,
-    orientation: orientation,
-    onRotate: android ? () => calls.add('rotate') : null,
-    brightnessEnabled: selected,
-    onBrightness: () => calls.add('brightness'),
-    automaticReading: ReaderAutomaticReadingAction(
-      tooltip: 'Automatic reading action',
-      active: selected,
-      playing: playing,
-      onPressed: () => calls.add('automatic'),
+  }) => [
+    ReaderFavoriteAction(
+      imageFavoriteStatus:
+          favoriteStatus ??
+          (selected
+              ? ReaderImageFavoriteStatus.collected
+              : ReaderImageFavoriteStatus.uncollected),
+      onCollect: collecting ? null : () => calls.add('collect'),
+      imageCollecting: collecting,
+      onRetryImageStatus: () => calls.add('retry'),
     ),
-    onChapters: chapters ? () => calls.add('chapters') : null,
-    onSave: () => calls.add('save'),
-    onShare: () => calls.add('share'),
-  );
+    ...buildReaderBottomActions(
+      context,
+      onFullscreen: desktop ? () => calls.add('fullscreen') : null,
+      orientation: orientation,
+      onRotate: android ? () => calls.add('rotate') : null,
+      brightnessEnabled: selected,
+      onBrightness: () => calls.add('brightness'),
+      automaticReading: ReaderAutomaticReadingAction(
+        tooltip: 'Automatic reading action',
+        active: selected,
+        playing: playing,
+        onPressed: () => calls.add('automatic'),
+      ),
+      onChapters: chapters ? () => calls.add('chapters') : null,
+      onSave: () => calls.add('save'),
+      onShare: () => calls.add('share'),
+    ),
+  ];
 
   testWidgets(
     'failed status exposes keyboard retry without a false toggle state',
