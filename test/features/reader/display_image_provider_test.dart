@@ -220,14 +220,19 @@ void main() {
         second,
       ).resolve(ImageConfiguration.empty);
       var received = false;
+      final errors = <Object>[];
       listen(a);
-      listen(b, onImage: (_) => received = true);
+      listen(
+        b,
+        onImage: (_) => received = true,
+        onError: (error, _) => errors.add(error),
+      );
       final releaseFirst = await first.prepareForExit();
       expect(source.loads, 1);
       expect(read.isCompleted, isFalse);
       read.complete(_png);
-      await pumpEventQueue();
-      await _frame();
+      await _frameUntil(() => received || errors.isNotEmpty);
+      expect(errors, isEmpty);
       expect(received, isTrue);
       releaseFirst();
       await pumpEventQueue();
