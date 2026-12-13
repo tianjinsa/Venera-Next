@@ -15,6 +15,9 @@ import 'package:venera_next/foundation/image_provider/reader_image.dart';
 import 'package:venera_next/foundation/reader_diagnostics.dart';
 
 import 'gallery_data.dart';
+import 'gallery_display_image.dart';
+import 'page_raster_cache.dart';
+import 'reader_appearance.dart';
 import 'image_cache_policy.dart';
 import 'display_image_provider.dart';
 import 'image_dimensions.dart';
@@ -62,9 +65,45 @@ class ReaderGalleryView extends StatefulWidget {
 class GalleryModeState extends State<ReaderGalleryView>
     implements
         ReaderImageViewController,
+        ReaderPreparedViewport,
         AutoReadingViewport,
         AutoReadingImageViewport {
   late var _imageDownloads = ReaderImageDownloads(work: widget.imageWork);
+  late var _rasters = ReaderPageRasterCache(widget.imageWork);
+  ColorFilter? _filter;
+  bool _previewing = false;
+  Size _viewport = Size.zero;
+  double _pixelRatio = 1;
+
+  ReaderPageRasterCache get pageRasters => _rasters;
+
+  @override
+  bool get displayingPreparedPage =>
+      !_disposed &&
+      controller.hasClients &&
+      !controller.position.isScrollingNotifier.value &&
+      controller.page == page &&
+      _rasters.showing(page);
+
+  void _prepareNeighbor(Object frame, ImageInfo info) {
+    if (!mounted ||
+        _disposed ||
+        _previewing ||
+        data.layout.imagesPerPage != 1 ||
+        data.decodePixelBudget != null ||
+        data.showImageDimensions) {
+      return;
+    }
+    final key = _rasters.keyFor(
+      frame,
+      info.image,
+      _viewport,
+      _pixelRatio,
+      _filter,
+    );
+    if (key != null) _rasters.prepare(key, info.image);
+  }
+
   late var _imagePrecache = ReaderImagePrecache(
     work: widget.imageWork,
     maximumConcurrent: 2,
@@ -114,6 +153,7 @@ class GalleryModeState extends State<ReaderGalleryView>
     super.initState();
     controller = PageController(initialPage: page);
     controller.addListener(_onScroll);
+    _imagePrecache.onStaticFrame = _prepareNeighbor;
     _bindPrecacheResume();
     ReaderImageCachePolicy.precacheMode.addListener(_refreshPrecache);
     widget.onViewportChanged(this, true);
@@ -138,6 +178,20 @@ class GalleryModeState extends State<ReaderGalleryView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final colors = ReaderPageColors.maybeOf(context);
+    final size = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    if (_viewport != size ||
+        _pixelRatio != dpr ||
+        (colors?.previewing != true &&
+            (colors?.filter != _filter || _previewing))) {
+      _rasters.clear();
+      _lastPrecache = null;
+    }
+    _viewport = size;
+    _pixelRatio = dpr;
+    _filter = colors?.filter;
+    _previewing = colors?.previewing == true;
     _precacheConfiguration = createLocalImageConfiguration(context);
     _schedulePrecache(page);
   }
@@ -148,16 +202,20 @@ class GalleryModeState extends State<ReaderGalleryView>
     if (!identical(oldWidget.data.content, data.content) ||
         !identical(oldWidget.imageWork, widget.imageWork)) {
       _singleImageStates.clear();
+      _rasters.clear();
       _requestedPrecachePage = null;
     }
     if (!identical(oldWidget.imageWork, widget.imageWork)) {
       unawaited(_imageDownloads.dispose());
       unawaited(_imagePrecache.dispose());
+      _rasters.dispose();
+      _rasters = ReaderPageRasterCache(widget.imageWork);
       _imageDownloads = ReaderImageDownloads(work: widget.imageWork);
       _imagePrecache = ReaderImagePrecache(
         work: widget.imageWork,
         maximumConcurrent: 2,
       );
+      _imagePrecache.onStaticFrame = _prepareNeighbor;
       _bindPrecacheResume();
     }
     if (oldWidget.onViewportChanged != widget.onViewportChanged) {
@@ -177,6 +235,7 @@ class GalleryModeState extends State<ReaderGalleryView>
     keyRepeatTimer?.cancel();
     controller.dispose();
     _activePage.dispose();
+    _rasters.dispose();
     unawaited(_imagePrecache.dispose());
     unawaited(_imageDownloads.dispose());
     super.dispose();
@@ -404,6 +463,13 @@ class GalleryModeState extends State<ReaderGalleryView>
       if (preCacheCount > 0) addPage(startPage - preferredDirection, decoded);
     }
     _imagePrecache.replace(decoded, configuration, retain: retained);
+    // A new matrix or viewport can need a fresh presentation even when the
+    // native decode was already in the Flutter cache before this window.
+    if (!limited &&
+        _usesDisplayImage(startPage) &&
+        ReaderImageCachePolicy.displayLimit.value > 0) {
+      _imagePrecache.visitCachedFrames();
+    }
     widget.imageWork.diagnostics?.recordPrecacheWindow(
       allowed: true,
       candidates: decoded.length,
@@ -490,7 +556,11 @@ class GalleryModeState extends State<ReaderGalleryView>
             scrollDirection: data.vertical ? Axis.vertical : Axis.horizontal,
             itemCount: totalPages + 2,
             controller: controller,
-            itemBuilder: (context, index) => _buildPhotoPage(context, index),
+            itemBuilder: (context, index) {
+              final child = _buildPhotoPage(context, index);
+              if (_usesDisplayImage(index)) return child;
+              return ReaderPageColors.apply(context, child);
+            },
             onPageChanged: (i) {
               if (_disposed ||
                   !mounted ||
@@ -553,6 +623,13 @@ class GalleryModeState extends State<ReaderGalleryView>
     );
   }
 
+  bool _usesDisplayImage(int index) =>
+      index >= 1 &&
+      index <= data.imagePages &&
+      data.layout.imagesPerPage == 1 &&
+      !data.showImageDimensions &&
+      data.decodePixelBudget == null;
+
   Widget _buildPhotoPage(BuildContext context, int index) {
     final decoration = BoxDecoration(color: context.colorScheme.surface);
     if (index == 0 || index == totalPages + 1) {
@@ -604,28 +681,44 @@ class GalleryModeState extends State<ReaderGalleryView>
         // decoded image, controller and settled sampling quality.
         final scrolling = Scrollable.of(context).position.isScrollingNotifier;
         if (data.layout.imagesPerPage == 1 || images.length == 1) {
-          final image = _displayImage(data.images[images[0]]);
+          final prepared = _usesDisplayImage(index);
+          final key = data.images[images[0]];
+          final image = prepared
+              ? GalleryDisplayImage(
+                  _imageProvider(key),
+                  widget.imageWork,
+                  _rasters,
+                  index,
+                )
+              : _displayImage(key);
+          final colors = ReaderPageColors.maybeOf(context);
+          Widget status(Widget child) =>
+              prepared ? ReaderPageColors.apply(context, child) : child;
           Widget photo([VoidCallback? reload]) => ValueListenableBuilder(
             valueListenable: scrolling,
             builder: (_, moving, _) => PhotoView(
-              backgroundDecoration: decoration,
+              backgroundDecoration: prepared && colors != null
+                  ? BoxDecoration(color: colors.background(decoration.color!))
+                  : decoration,
               filterQuality: moving ? FilterQuality.low : FilterQuality.medium,
               controller: controller,
               imageProvider: image,
               fit: BoxFit.contain,
               // PhotoView's custom builders replace the decorated image surface.
               loadingBuilder: (context, event) =>
-                  _buildLoading(context, decoration, event),
-              errorBuilder: (context, error, stack, retry) => ReaderLoadStatus(
-                pageBackground: decoration,
-                onBack: widget.onExit ?? () => Navigator.maybePop(context),
-                child: NetworkError(
-                  withAppbar: false,
-                  message: error.toString(),
-                  retry: () {
-                    retry();
-                    reload?.call();
-                  },
+                  status(_buildLoading(context, decoration, event)),
+              errorBuilder: (context, error, stack, retry) => status(
+                ReaderLoadStatus(
+                  pageBackground: decoration,
+                  onBack: widget.onExit ?? () => Navigator.maybePop(context),
+                  child: NetworkError(
+                    withAppbar: false,
+                    message: error.toString(),
+                    retry: () {
+                      retry();
+                      reload?.call();
+                    },
+                  ),
                 ),
               ),
             ),

@@ -28,6 +28,11 @@ class ReaderViewportBinding {
   }
 }
 
+/// A settled page already backed by a display-size image can slide directly.
+abstract interface class ReaderPreparedViewport {
+  bool get displayingPreparedPage;
+}
+
 abstract interface class ReaderImageViewController
     implements ReaderNavigationViewport, ReaderImagePickingViewport {
   void handleDoubleTap(Offset location);

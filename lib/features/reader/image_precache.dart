@@ -26,6 +26,8 @@ class ReaderImagePrecache {
     ReaderImageCachePolicy.precacheMode.addListener(_onModeChanged);
   }
 
+  /// Borrowed for this callback only. Never start a second decode for display.
+  void Function(Object, ImageInfo)? onStaticFrame;
   static const maximumPending = 4;
   final int maximumConcurrent;
   bool get _limited =>
@@ -65,6 +67,38 @@ class ReaderImagePrecache {
     _startNext();
   }
 
+  /// Borrow only synchronous hits. Do not resolve a provider, extend its
+  /// lifetime, or start the codec of an animated image for this operation.
+  void visitCachedFrames() {
+    final visit = onStaticFrame;
+    if (visit == null || _disposal != null) return;
+    final cache = PaintingBinding.instance.imageCache;
+    for (final provider in _wanted) {
+      if (_pending.containsKey(provider) ||
+          !cache.statusForKey(provider).keepAlive) {
+        continue;
+      }
+      final completer = cache.putIfAbsent(
+        provider,
+        () => throw StateError('Cached reader frame disappeared'),
+      );
+      if (completer case StaticImageFrame(staticFrame: final frame?)) {
+        final listener = ImageStreamListener((image, synchronous) {
+          try {
+            if (synchronous) visit(frame, image);
+          } finally {
+            image.dispose();
+          }
+        });
+        try {
+          completer!.addListener(listener);
+        } finally {
+          completer!.removeListener(listener);
+        }
+      }
+    }
+  }
+
   void preload(ReaderImageProvider provider, ImageConfiguration configuration) {
     if (!ReaderImageCachePolicy.allowActivePrecache ||
         _disposal != null ||
@@ -84,14 +118,25 @@ class ReaderImagePrecache {
     _ReaderPrecacheEntry? entry;
     final task = _work.start(onCancel: () => entry?.release());
     if (task == null) return false;
-    entry = _ReaderPrecacheEntry(provider, task, configuration, () {
-      if (identical(_pending[provider], entry)) _pending.remove(provider);
-      _active.remove(entry);
-      if (!task.isCancelled && _wanted.contains(provider)) {
-        _attempted.add(provider);
-      }
-      _startNext();
-    }, diagnostics: _work.diagnostics);
+    entry = _ReaderPrecacheEntry(
+      provider,
+      task,
+      configuration,
+      () {
+        if (identical(_pending[provider], entry)) _pending.remove(provider);
+        _active.remove(entry);
+        if (!task.isCancelled && _wanted.contains(provider)) {
+          _attempted.add(provider);
+        }
+        _startNext();
+      },
+      diagnostics: _work.diagnostics,
+      onStaticFrame: (frame, image) {
+        if (_wanted.contains(provider)) {
+          onStaticFrame?.call(frame, image);
+        }
+      },
+    );
     _pending[provider] = entry;
     return true;
   }
@@ -167,6 +212,7 @@ class _ReaderPrecacheEntry {
     this.task,
     this.configuration,
     this.onFinished, {
+    required this.onStaticFrame,
     ReaderDiagnostics? diagnostics,
   }) : _diagnostics = diagnostics {
     _queued = diagnostics?.beginImageSpan(
@@ -175,6 +221,7 @@ class _ReaderPrecacheEntry {
     );
   }
 
+  final void Function(Object, ImageInfo) onStaticFrame;
   final ReaderImageProvider provider;
   final ImageWorkTask task;
   final ImageConfiguration configuration;
@@ -217,9 +264,21 @@ class _ReaderPrecacheEntry {
             height: image.image.height,
           );
           try {
-            image.dispose();
+            if (!_received && !task.isCancelled && !_released) {
+              if (stream.completer case StaticImageFrame(
+                staticFrame: final frame?,
+              )) {
+                onStaticFrame(frame, image);
+              }
+            }
           } catch (error, stack) {
             _record(error, stack);
+          } finally {
+            try {
+              image.dispose();
+            } catch (error, stack) {
+              _record(error, stack);
+            }
           }
           if (_received) return;
           _received = true;

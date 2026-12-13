@@ -25,7 +25,7 @@ class ReaderImageCachePolicy {
 
   static const defaultLimit = 100 << 20;
   static const _step = 32 << 20;
-  static const _maximumLimit = 192 << 20;
+  static const _maximumLimit = 256 << 20;
   static const _memoryDivisor = 16;
   static const _growthHeadroom = 128 << 20;
   static const _limitedPrecacheMinimum =
@@ -41,12 +41,26 @@ class ReaderImageCachePolicy {
   static int _currentSession = 0;
   static Timer? _restore;
   static int _activeBudget = defaultLimit;
+  // A small, separate allowance for screen-size rasters. Never consume slots
+  // in the decoded image LRU or hold an original alive solely for a cache hit.
+  static int displayLimitFor(int decodedLimit) {
+    if (decodedLimit < 96 << 20) return 0;
+    if (decodedLimit < 128 << 20) return 16 << 20;
+    if (decodedLimit < 192 << 20) return 32 << 20;
+    return 48 << 20;
+  }
+
+  static final _displayLimit = ValueNotifier(displayLimitFor(defaultLimit));
+  static ValueListenable<int> get displayLimit => _displayLimit;
   static final _precacheMode = ValueNotifier(ReaderPrecacheMode.normal);
   static ValueListenable<ReaderPrecacheMode> get precacheMode => _precacheMode;
   static bool get allowActivePrecache =>
       _precacheMode.value != ReaderPrecacheMode.off;
 
   void _updatePrecacheMode() {
+    _displayLimit.value = _foreground && !_underPressure && !_disposed
+        ? displayLimitFor(_limit)
+        : 0;
     if (_underPressure) {
       _precacheMode.value = ReaderPrecacheMode.off;
     } else if (_limit >= 2 * _step) {
@@ -134,10 +148,8 @@ class ReaderImageCachePolicy {
     if (_memoryQuery == ReaderDiagnosticMemoryQuery.pending) {
       _memoryQuery = ReaderDiagnosticMemoryQuery.notQueried;
     }
-    if (!foreground && _limitedPrecacheAvailable) {
-      _limitedPrecacheAvailable = false;
-      _updatePrecacheMode();
-    }
+    if (!foreground) _limitedPrecacheAvailable = false;
+    _updatePrecacheMode();
     if (foreground && _configured) unawaited(configure());
   }
 

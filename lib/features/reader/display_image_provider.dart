@@ -64,11 +64,13 @@ class ReaderDisplayImageProvider extends ImageProvider<ReaderImageProvider> {
 }
 
 class _ReaderDisplayStream extends ImageStreamCompleter
-    implements OriginalImageSize {
+    implements OriginalImageSize, StaticImageFrame {
   _ReaderDisplayStream(this.image, this.work, this.configuration);
 
   @override
   Size? originalImageSize;
+  @override
+  Object? staticFrame;
 
   final ReaderImageProvider image;
   final ImageWork work;
@@ -162,6 +164,10 @@ class _DisplayImageAttempt {
             info.dispose();
             return;
           }
+          owner.staticFrame = switch (stream.completer) {
+            StaticImageFrame(:final staticFrame) => staticFrame,
+            _ => null,
+          };
           owner.originalImageSize = stream.completer is OriginalImageSize
               ? (stream.completer as OriginalImageSize).originalImageSize
               : null;

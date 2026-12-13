@@ -63,6 +63,7 @@ class ReaderColorPreview extends ChangeNotifier {
   final _values = <ReaderColorAdjustment, (Object, double)>{};
   bool _disposed = false;
 
+  bool get active => _values.isNotEmpty;
   double? valueOf(ReaderColorAdjustment adjustment) => _values[adjustment]?.$2;
 
   VoidCallback show(ReaderColorAdjustment adjustment, double value) {
@@ -94,6 +95,7 @@ class ReaderColorEffects extends StatelessWidget {
     required this.child,
     this.preview,
     this.enhanceLines = true,
+    this.pageScoped = false,
     super.key,
   });
 
@@ -101,6 +103,7 @@ class ReaderColorEffects extends StatelessWidget {
   final String sourceKey;
   final Widget child;
   final bool enhanceLines;
+  final bool pageScoped;
   final ReaderColorPreview? preview;
 
   @override
@@ -135,9 +138,19 @@ class ReaderColorEffects extends StatelessWidget {
                 draft?.valueOf(ReaderColorAdjustment.nightIntensity) ??
                 intensity,
           );
+          // During a drag keep the original paint-only preview. The gallery
+          // leaves its prepared frames alone until the settings are committed.
+          final live = draft?.active ?? false;
+          final defer = pageScoped && !live;
           return _OptionalColorFilter(
-            colorFilter: matrix == null ? null : ColorFilter.matrix(matrix),
-            child: child!,
+            colorFilter: defer || matrix == null
+                ? null
+                : ColorFilter.matrix(matrix),
+            child: ReaderPageColors(
+              matrix: defer ? matrix : null,
+              previewing: live,
+              child: child!,
+            ),
           );
         }
 
@@ -151,6 +164,45 @@ class ReaderColorEffects extends StatelessWidget {
                 child: child,
               );
       },
+    );
+  }
+}
+
+/// Gallery pages may bake the committed matrix into the display image.
+/// Whole-page fallback surfaces still receive exactly one color filter.
+class ReaderPageColors extends InheritedWidget {
+  ReaderPageColors({
+    super.key,
+    required List<double>? matrix,
+    required this.previewing,
+    required super.child,
+  }) : _matrix = matrix,
+       filter = matrix == null ? null : ColorFilter.matrix(matrix);
+
+  final List<double>? _matrix;
+  final ColorFilter? filter;
+  final bool previewing;
+
+  static ReaderPageColors? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ReaderPageColors>();
+
+  @override
+  bool updateShouldNotify(ReaderPageColors oldWidget) =>
+      previewing != oldWidget.previewing || filter != oldWidget.filter;
+
+  static Widget apply(BuildContext context, Widget child) =>
+      _OptionalColorFilter(colorFilter: maybeOf(context)?.filter, child: child);
+
+  // Match the solid paper around a fitted image to the same diagonal matrix.
+  Color background(Color color) {
+    final matrix = _matrix;
+    if (matrix == null) return color;
+    double channel(double value, int row) =>
+        (value * matrix[6 * row] + matrix[5 * row + 4] / 255).clamp(0.0, 1.0);
+    return color.withValues(
+      red: channel(color.r, 0),
+      green: channel(color.g, 1),
+      blue: channel(color.b, 2),
     );
   }
 }

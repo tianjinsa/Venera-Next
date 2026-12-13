@@ -4,6 +4,40 @@ import 'package:venera_next/features/reader/image_cache_policy.dart';
 import 'package:venera_next/foundation/reader_diagnostics.dart';
 
 void main() {
+  testWidgets('display rasters yield to background, pressure and TV limits', (
+    tester,
+  ) async {
+    var television = false;
+    final policy = ReaderImageCachePolicy(
+      readAvailableMemory: () async => 4 << 30,
+      maximumBytes: () => television ? 64 << 20 : null,
+      setLimit: (_) {},
+      onError: (error, _) => fail('$error'),
+    );
+    try {
+      await policy.configure();
+      expect(ReaderImageCachePolicy.displayLimit.value, 48 << 20);
+      policy.setForeground(false);
+      expect(ReaderImageCachePolicy.displayLimit.value, 0);
+      policy.setForeground(true);
+      await tester.pump();
+      expect(ReaderImageCachePolicy.displayLimit.value, 48 << 20);
+      television = true;
+      await policy.configure();
+      expect(ReaderImageCachePolicy.displayLimit.value, 0);
+      expect(policy.snapshot.limitBytes, 64 << 20);
+      television = false;
+      await policy.configure();
+      expect(ReaderImageCachePolicy.displayLimit.value, 16 << 20);
+      policy.handleMemoryPressure();
+      expect(ReaderImageCachePolicy.displayLimit.value, 0);
+      expect(policy.snapshot.limitBytes, 32 << 20);
+    } finally {
+      policy.dispose();
+      await tester.pump(const Duration(seconds: 1));
+    }
+  });
+
   testWidgets(
     '32 MiB decisions distinguish low RAM, pressure and query failure',
     (tester) async {
@@ -62,13 +96,15 @@ void main() {
     },
   );
 
-  test('available memory reserves one sixteenth within 32–192 MiB', () {
+  test('available memory reserves one sixteenth within 32–256 MiB', () {
     expect(ReaderImageCachePolicy.limitForMemory(256 << 20), 32 << 20);
     expect(ReaderImageCachePolicy.limitForMemory(1 << 30), 64 << 20);
     expect(ReaderImageCachePolicy.limitForMemory(1500 << 20), 64 << 20);
     expect(ReaderImageCachePolicy.limitForMemory(1600 << 20), 96 << 20);
     expect(ReaderImageCachePolicy.limitForMemory(2 << 30), 128 << 20);
-    expect(ReaderImageCachePolicy.limitForMemory(8 << 30), 192 << 20);
+    expect(ReaderImageCachePolicy.limitForMemory(3 << 30), 192 << 20);
+    expect(ReaderImageCachePolicy.limitForMemory(4 << 30), 256 << 20);
+    expect(ReaderImageCachePolicy.limitForMemory(8 << 30), 256 << 20);
   });
 
   testWidgets('TV ceiling applies before queries and survives query failure', (
@@ -133,7 +169,7 @@ void main() {
         onError: (error, _) => fail('$error'),
       );
       await policy.configure();
-      expect(limits.last, 192 << 20);
+      expect(limits.last, 256 << 20);
       policy.handleMemoryPressure();
       expect(limits.last, 32 << 20);
       expect(ReaderImageCachePolicy.allowActivePrecache, isFalse);
@@ -154,7 +190,7 @@ void main() {
       expect(policy.snapshot.underPressure, isFalse);
       expect(limits.last, 64 << 20);
       expect(ReaderImageCachePolicy.allowActivePrecache, isTrue);
-      for (final tier in [96, 128, 160, 192]) {
+      for (final tier in [96, 128, 160, 192, 224, 256]) {
         await tester.pump(const Duration(seconds: 30));
         expect(limits.last, tier << 20);
       }
@@ -332,11 +368,11 @@ void main() {
     final old = create(first, 8 << 30);
     await old.configure();
     old.dispose();
-    expect(first, [192 << 20]);
+    expect(first, [256 << 20]);
     final current = create(second, 2 << 30);
     await current.configure();
     await tester.pump(const Duration(seconds: 1));
-    expect(first, [192 << 20]);
+    expect(first, [256 << 20]);
     expect(second, [128 << 20]);
     current.dispose();
     await tester.pump(const Duration(seconds: 1));

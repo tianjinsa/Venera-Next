@@ -2072,6 +2072,11 @@ class ReaderState extends State<Reader>
     _checkImagesPerPageChange();
     return ReaderExitGuard(
       key: _exitGuardKey,
+      displayingPreparedPage: () => switch (imageViewController) {
+        ReaderPreparedViewport(:final displayingPreparedPage) =>
+          displayingPreparedPage,
+        _ => false,
+      },
       useMobileSurface: _allowsMobileDialogSurface,
       onBackRequested: () {
         final shell = scaffoldKey.currentState;

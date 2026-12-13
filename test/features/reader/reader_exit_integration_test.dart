@@ -19,6 +19,8 @@ import 'package:prism_ui/theme_data.dart' as prism;
 import 'package:venera_next/features/settings/settings_page.dart';
 import 'package:prism_ui/slider.dart' as prism;
 import 'package:venera_next/features/settings/reader_appearance.dart';
+import 'package:venera_next/features/reader/reader_appearance.dart'
+    show ReaderColorEffects, ReaderColorAdjustment;
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/settings_save_state.dart';
@@ -4258,6 +4260,93 @@ void main() {
     }
   }
 
+  testWidgets('prepared gallery slides directly while progress drains', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    final fixture = await _ReaderFixture.create(tester, largeImages: true);
+    final saving = Completer<void>();
+    try {
+      appdata.settings['readerLineEnhancement'] = true;
+      appdata.settings['preloadImageCount'] = 2;
+      await fixture.mount(
+        tester,
+        pushed: true,
+        withWindow: false,
+        mobile: true,
+        useAppPageRoute: true,
+      );
+      final reader = fixture.readerKey.currentState!;
+      final gallery = reader.imageViewController! as GalleryModeState;
+      await _pumpUntil(
+        tester,
+        () => gallery.displayingPreparedPage && gallery.pageRasters.count == 2,
+      );
+      final original = gallery.photoViewControllers[reader.page]!;
+      final decoded = tester
+          .widget<RawImage>(_paintedImages(find.byType(ReaderScaffold)).first)
+          .image!;
+      expect(decoded.width, 600);
+      final preview = tester
+          .widget<ReaderColorEffects>(find.byType(ReaderColorEffects))
+          .preview!;
+      final release = preview.show(ReaderColorAdjustment.lineStrength, .9);
+      await tester.pump();
+      expect(gallery.displayingPreparedPage, isFalse);
+      expect(gallery.pageRasters.busy, isFalse);
+      appdata.settings['readerLineEnhancementStrength'] = .9;
+      release();
+      await tester.pump();
+      await _pumpUntil(
+        tester,
+        () => gallery.displayingPreparedPage && gallery.pageRasters.count == 2,
+      );
+      expect(gallery.photoViewControllers[reader.page], same(original));
+      original.scale = original.scale! * 2;
+      await _pumpUntil(tester, () => !gallery.displayingPreparedPage);
+      expect(gallery.pageRasters.count, 2);
+      expect(
+        tester
+            .widget<RawImage>(_paintedImages(find.byType(ReaderScaffold)).first)
+            .image,
+        same(decoded),
+      );
+      original.reset();
+      await _pumpUntil(tester, () => gallery.displayingPreparedPage);
+      reader.scaffoldKey.currentState!.openOrClose();
+      await tester.pumpAndSettle();
+      final shell = find.byType(ReaderScaffold);
+      final slide = tester.widget<SnapshotWidget>(
+        find.ancestor(of: shell, matching: find.byType(SnapshotWidget)).first,
+      );
+      fixture.history.onProgress = (_) => saving.future;
+      reader.updateHistory();
+      await tester.tap(find.byTooltip('Back').hitTestable());
+      await tester.pump();
+      final start = tester.getTopLeft(shell);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(slide.controller.allowSnapshotting, isFalse);
+        expect(gallery.pageRasters.count, 2);
+      }
+      expect(tester.getTopLeft(shell).dx, greaterThan(start.dx));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(fixture.readerKey.currentState, isNull);
+      expect(find.byIcon(Icons.save_outlined), findsOneWidget);
+      expect(gallery.pageRasters.bytes, 0);
+      saving.complete();
+      await _pumpUntil(
+        tester,
+        () => find.byIcon(Icons.save_outlined).evaluate().isEmpty,
+      );
+    } finally {
+      if (!saving.isCompleted) saving.complete();
+      await fixture.dispose(tester);
+    }
+  });
+
   for (final glass in ['off', 'ultra']) {
     for (final open in [false, true]) {
       testWidgets('phone exit reuses the painted page ($glass, open=$open)', (
@@ -6900,6 +6989,7 @@ class _ReaderFixture {
   static Future<_ReaderFixture> create(
     WidgetTester tester, {
     int imageCount = 3,
+    bool largeImages = false,
     ComicLayout? layout,
   }) async {
     final fixture = _ReaderFixture();
@@ -6934,8 +7024,12 @@ class _ReaderFixture {
       await LocalManager().init();
       final png = img.encodePng(
         img.Image(
-          width: 100,
-          height: layout == ComicLayout.longStrip ? 400 : 150,
+          width: largeImages ? 600 : 100,
+          height: largeImages
+              ? 900
+              : layout == ComicLayout.longStrip
+              ? 400
+              : 150,
         ),
       );
       final cover = layout == null

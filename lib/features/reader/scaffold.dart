@@ -397,6 +397,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
                   sourceKey: widget.data.sourceKey,
                   preview: _colorPreview,
                   enhanceLines: !isOnChapterCommentsPage,
+                  pageScoped: widget.data.gallery && !preparing,
                   // Record still artwork independently of the toolbar and
                   // the paint filter used by live appearance previews.
                   child: _ReaderArtworkBoundary(

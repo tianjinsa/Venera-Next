@@ -24,6 +24,7 @@ class ReaderExitGuard extends StatefulWidget {
     required this.onError,
     required this.child,
     this.onBackRequested,
+    this.displayingPreparedPage,
     this.saveInBackground,
     this.useMobileSurface,
     super.key,
@@ -35,6 +36,7 @@ class ReaderExitGuard extends StatefulWidget {
   final Widget child;
   final Future<void> Function()? saveInBackground;
   final bool Function()? useMobileSurface;
+  final bool Function()? displayingPreparedPage;
 
   /// A visible menu may consume back before the save-and-leave transaction.
   final bool Function()? onBackRequested;
@@ -71,6 +73,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
   final _exitSnapshot = SnapshotController();
   final _slidePainter = _ReaderSlidePainter();
   Widget? _outgoingChild;
+  bool _slidePreparedPage = false;
 
   @override
   void didChangeDependencies() {
@@ -120,6 +123,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
     _freeze();
     if (widget.saveInBackground case final save?) {
       try {
+        final prepared = widget.displayingPreparedPage?.call() ?? false;
         attempt.acceptRelease(widget.holdForLeave());
         navigator.pop();
         _popped = !route.isCurrent;
@@ -127,6 +131,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
           // Keep the mounted reader. Its owners are about to close, so don't
           // recreate the shell from their retired state on the first pop frame.
           _outgoingChild = widget.child;
+          _slidePreparedPage = prepared;
           BackgroundSave.run(context, save);
         }
       } catch (error, stack) {
@@ -260,10 +265,10 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
 
   Widget _buildContent(BuildContext context) {
     final route = _route;
-    // The reader uses the app's slide, outside Prism's card snapshots. Once
-    // pop commits, move one composited frame (including filters and glass).
+    // Slide an already prepared page as-is. Only fall back to a full-screen
+    // snapshot for unprepared content (zoom, animation, scrolling, etc.).
     // Keep the root save indicator live and the real view mounted until dispose.
-    final capture =
+    final outgoingSlide =
         _outgoingChild != null &&
         route is AppPageRoute &&
         route is! prism.CardRouteMixin &&
@@ -272,6 +277,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
         MobileUi.enabledOf(context) &&
         !MediaQuery.disableAnimationsOf(context) &&
         (widget.useMobileSurface?.call() ?? true);
+    final capture = outgoingSlide && !_slidePreparedPage;
     _exitSnapshot.allowSnapshotting = capture;
     return SnapshotWidget(
       controller: _exitSnapshot,
@@ -281,7 +287,7 @@ class ReaderExitGuardState extends State<ReaderExitGuard> {
       // The temporary capture layer has no ancestor glass host of its own.
       child: prism.LiquidGlassHost(
         enabled: capture && prism.LiquidGlassScope.of(context),
-        child: capture ? _outgoingChild! : widget.child,
+        child: outgoingSlide ? _outgoingChild! : widget.child,
       ),
     );
   }

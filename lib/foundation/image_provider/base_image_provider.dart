@@ -24,6 +24,12 @@ abstract interface class OriginalImageSize {
   Size? get originalImageSize;
 }
 
+/// Opaque identity of a single-frame decode. A replacement under the same
+/// provider key must never reuse pixels from a previous load.
+abstract interface class StaticImageFrame {
+  Object? get staticFrame;
+}
+
 class _ImageDimensions {
   Size? size;
   bool diskHit = false;
@@ -705,7 +711,7 @@ Future<void> _joinReleasedImageWork(Iterable<Future<void>> work) async {
 
 /// Cancellation is expected after the final consumer releases an image.
 class _CancellableImageStreamCompleter extends MultiFrameImageStreamCompleter
-    implements OriginalImageSize {
+    implements OriginalImageSize, StaticImageFrame {
   _CancellableImageStreamCompleter({
     required _ImageConsumer consumer,
     required _ImageDimensions dimensions,
@@ -725,6 +731,10 @@ class _CancellableImageStreamCompleter extends MultiFrameImageStreamCompleter
   final _ImageDimensions _dimensions;
   @override
   Size? get originalImageSize => _dimensions.size;
+  final _frameIdentity = Object();
+  @override
+  Object? get staticFrame =>
+      _consumer.codec?.frameCount == 1 ? _frameIdentity : null;
   late final VoidCallback _unlisten;
   ImageInfo? _heldImage;
   bool _disposed = false;
