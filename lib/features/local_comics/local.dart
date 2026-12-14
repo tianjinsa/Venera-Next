@@ -560,18 +560,12 @@ class LocalManager with ChangeNotifier implements DownloadTaskStorage {
       cid = localChapterDirectoryName(cid);
       directory = Directory(FilePath.join(directory.path, cid));
     }
-    var files = <File>[];
-    await for (var entity in directory.list()) {
-      if (entity is File) {
-        if (isIgnoredComicStorageEntry(entity.name) ||
-            !isComicImageFileName(entity.name) ||
-            isNamedComicCover(entity.name)) {
-          continue;
-        }
-        files.add(entity);
-      }
-    }
-    files.sort((a, b) => compareComicFileNames(a.name, b.name));
+    final entries = await directory.list().toList();
+    final files = sortedComicImageEntries(
+      entries.whereType<File>(),
+      nameOf: (file) => file.name,
+      includeCover: false,
+    );
     final incomplete = comic.incompleteChapters[chapterId];
     if (incomplete != null) {
       final byIndex = <int, File>{};

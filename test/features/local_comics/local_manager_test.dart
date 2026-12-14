@@ -219,7 +219,7 @@ void main() {
   );
 
   test(
-    'getImages filters non-images and sorts numeric page names',
+    'getImages filters chapter entries and preserves natural order and paths',
     () async {
       final dataDir = Directory.systemTemp.createTempSync('venera-local-data-');
       final cacheDir = Directory.systemTemp.createTempSync(
@@ -242,32 +242,36 @@ void main() {
       final directory = Directory(
         '${manager.path}${Platform.pathSeparator}pages',
       )..createSync(recursive: true);
-      File(
-        '${directory.path}${Platform.pathSeparator}cover.jpg',
-      ).writeAsBytesSync([1]);
-      File(
-        '${directory.path}${Platform.pathSeparator}10.JPG',
-      ).writeAsBytesSync([1]);
-      File(
-        '${directory.path}${Platform.pathSeparator}2.jpg',
-      ).writeAsBytesSync([1]);
-      File(
-        '${directory.path}${Platform.pathSeparator}3.avif',
-      ).writeAsBytesSync([1]);
-      File(
-        '${directory.path}${Platform.pathSeparator}metadata.json',
-      ).writeAsStringSync('{}');
-      File(
-        '${directory.path}${Platform.pathSeparator}.hidden.png',
-      ).writeAsBytesSync([1]);
+      final prefix = '${directory.path}${Platform.pathSeparator}';
+      Directory('${prefix}sub.jpg').createSync();
+      for (final name in [
+        'cover.jpg',
+        'COVER.WebP',
+        '10.JPG',
+        '2.jpg',
+        '3.avif',
+        '02.jpg',
+        '第10卷#%.png',
+        '第2卷#%.png',
+        'metadata.json',
+        '.hidden.png',
+      ]) {
+        File('$prefix$name').writeAsBytesSync([1]);
+      }
       await manager.add(comic);
 
       final images = await manager.getImages(comic.id, comic.comicType, 1);
 
-      expect(images.map((image) => image.split(RegExp(r'[/\\]')).last), [
-        '2.jpg',
-        '3.avif',
-        '10.JPG',
+      expect(images, [
+        for (final name in [
+          '02.jpg',
+          '2.jpg',
+          '3.avif',
+          '10.JPG',
+          '第2卷#%.png',
+          '第10卷#%.png',
+        ])
+          'file://$prefix$name',
       ]);
     },
     skip: _sqliteAvailable() ? false : 'sqlite3 native library is unavailable',
