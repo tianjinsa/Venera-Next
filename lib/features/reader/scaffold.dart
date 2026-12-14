@@ -144,7 +144,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   var _colorPreview = ReaderColorPreview();
   final _chapterCover = ValueNotifier<Object?>(null);
   final _favoriteChanges = ValueNotifier(0);
-  late final _progress = ValueNotifier(widget.progress);
+  late final _page = ValueNotifier(widget.progress.page);
   late final _animating = ValueNotifier(widget.data.animating);
 
   T _readBrightness<T extends Object>(Preference<T> field) =>
@@ -222,7 +222,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     _menuMotion.dispose();
     _chapterCover.dispose();
     _favoriteChanges.dispose();
-    _progress.dispose();
+    _page.dispose();
     _animating.dispose();
     widget.favoriteChanges.removeListener(_imageFavoritesChanged);
     unawaited(_favorites.dispose());
@@ -239,7 +239,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   @override
   void didUpdateWidget(ReaderScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _progress.value = widget.progress;
+    _page.value = widget.progress.page;
     _animating.value = widget.data.animating;
     if (!identical(oldWidget.favoriteChanges, widget.favoriteChanges)) {
       oldWidget.favoriteChanges.removeListener(_imageFavoritesChanged);
@@ -449,11 +449,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
                   opacity: _menuMotion,
                   child: _menuRegion(
                     visible: _isOpen,
-                    child: ValueListenableBuilder(
-                      valueListenable: _progress,
-                      builder: (_, progress, _) =>
-                          _bindBottom(usePrism, progress),
-                    ),
+                    child: _bindBottom(usePrism, widget.progress),
                   ),
                 ),
               ),
@@ -678,8 +674,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         : null;
   }
 
-  // Within a phone gallery only the information, bottom controls and pointer
-  // gate depend on a turn. Ownership changes still require the full shell.
+  // The page number and slider share one live value for this progress target.
+  // A change of ownership, page range or direction still needs the full shell.
   bool updateGalleryNavigation({
     required int page,
     required bool animating,
@@ -691,15 +687,17 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         !_usesMobileChrome ||
         widget.data.onCommentsPage ||
         onCommentsPage ||
-        _progress.value.maxPage == 0) {
+        widget.progress.maxPage == 0) {
       return false;
     }
-    if (_progress.value.page != page) {
+    if (_page.value != page) {
       final next = readProgress();
-      if (next.identity != _progress.value.identity) return false;
-      // Begin early so a fast read can skip the transient loading icon.
-      if (_isOpen) _favorites.bind(widget.createFavoriteQuery());
-      _progress.value = next;
+      if (next.identity != widget.progress.identity) return false;
+      // Quick collection stays bound even with the toolbar closed. A slow
+      // read must disable the old heart before the user can press it.
+      _favorites.bind(widget.createFavoriteQuery());
+      if (_isOpen) _favoriteChanges.value++;
+      _page.value = next.page;
     }
     _animating.value = animating;
     return true;
@@ -745,7 +743,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     final toggleAutomaticReading = widget.onToggleAutomaticReading;
     final work = widget.imageWork;
     final displayPage = progress.maxPage > 0
-        ? progress.page.clamp(1, progress.maxPage)
+        ? _page.value.clamp(1, progress.maxPage)
         : null;
     final text = displayPage == null
         ? null
@@ -831,7 +829,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         ..._bottomActions!,
       ],
       followPage: usePrism && widget.data.gallery,
-      page: progress.page,
+      livePage: usePrism && widget.data.gallery ? _page : null,
+      page: _page.value,
       maxPage: progress.maxPage,
       reversed: progress.reversed,
       isOpen: isOpen,
@@ -909,12 +908,12 @@ class ReaderScaffoldState extends State<ReaderScaffold>
           children: [
             if (showPage)
               ValueListenableBuilder(
-                valueListenable: _progress,
+                valueListenable: _page,
                 builder: (_, current, _) => ReaderPageInfo(
-                  page: current.page,
-                  maxPage: current.maxPage,
+                  page: current,
+                  maxPage: progress.maxPage,
                   chapterTitle: widget.data.hasChapters
-                      ? widget.data.chapterTitle ?? 'E${current.chapter}'
+                      ? widget.data.chapterTitle ?? 'E${progress.chapter}'
                       : null,
                 ),
               ),

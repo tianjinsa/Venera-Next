@@ -57,6 +57,7 @@ import 'package:venera_next/features/reader/continuous_view.dart';
 import 'package:venera_next/features/reader/display_image_provider.dart';
 import 'package:venera_next/features/reader/platform_effects.dart';
 import 'package:venera_next/features/reader/image_export.dart';
+import 'package:venera_next/features/reader/image_favorite_controller.dart';
 import 'package:venera_next/features/reader/image_position.dart';
 import 'package:venera_next/features/reader/image_downloads.dart';
 import 'package:venera_next/features/reader/image_cache_policy.dart';
@@ -859,7 +860,10 @@ void main() {
         void expectWork(int pageUpdates) {
           expect(builds['shell'] ?? 0, 0);
           expect(builds['brightness'] ?? 0, 0);
-          expect(builds['progress'], pageUpdates);
+          expect(builds['bottomBuild'] ?? 0, 0);
+          expect(builds['progress'] ?? 0, 0);
+          expect(builds['slider'], pageUpdates);
+          expect(reader.favoriteQueries, pageUpdates);
           // Page number changes can repaint the shell once. Neither the
           // thumb's follow-up frames nor the heart should repaint its peers.
           expect(builds['artwork'] ?? 0, lessThanOrEqualTo(pageUpdates));
@@ -879,7 +883,9 @@ void main() {
           final widget = element.widget;
           if (widget is ReaderScaffold) count('shell');
           if (widget is ReaderBrightnessOverlay) count('brightness');
+          if (widget is ReaderBottomBar) count('bottomBuild');
           if (widget is ReaderProgressSlider) count('progress');
+          if (widget is Slider) count('slider');
           if (isEdge(widget)) count('edges');
         };
         late List<int> closedVolumePages;
@@ -890,7 +896,7 @@ void main() {
           edges = tester.renderObjectList(edgeFinder).toSet();
           expect(edges, hasLength(2));
           builds.clear();
-          reader.preferenceSnapshots = 0;
+          reader.preferenceSnapshots = reader.favoriteQueries = 0;
           final bounds = tester.getRect(find.byType(ReaderGalleryView));
           await tester.dragFrom(
             Offset(bounds.right - 45, bounds.center.dy),
@@ -903,7 +909,7 @@ void main() {
           expect(reader.preferenceSnapshots, lessThanOrEqualTo(3));
           expectWork(1);
           builds.clear();
-          reader.preferenceSnapshots = 0;
+          reader.preferenceSnapshots = reader.favoriteQueries = 0;
           final volumePages = <int>[];
           for (var repeat = 0; repeat < 6; repeat++) {
             volume.send(2);
@@ -938,6 +944,7 @@ void main() {
             )
             .any((gate) => gate.absorbing);
         builds.clear();
+        reader.favoriteQueries = 0;
         expect(artworkBlocked(), isFalse);
         expect(reader.toPage(6), isTrue);
         await tester.pump();
@@ -4543,6 +4550,70 @@ void main() {
     }
   }
 
+  testWidgets(
+    'a page command shows motion before rasterizing the next look-ahead',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(
+        tester,
+        largeImages: true,
+        imageCount: 4,
+      );
+      try {
+        appdata.settings['readerLineEnhancement'] = true;
+        appdata.settings['preloadImageCount'] = 2;
+        appdata.settings['enablePageAnimation'] = true;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          withWindow: false,
+          mobile: true,
+        );
+        final reader = fixture.readerKey.currentState!;
+        final gallery = reader.imageViewController! as GalleryModeState;
+        final cache = gallery.pageRasters;
+        await _pumpUntil(
+          tester,
+          () => cache.showing(1) && cache.count == 2 && !cache.busy,
+        );
+        // Simulate revisiting the chapter. A synchronous hit on page 3 used
+        // to start Picture.toImage on the first tick of the 1 -> 2 animation.
+        final ahead = ReaderImageProvider(
+          gallery.data.images[2],
+          gallery.data.sourceKey,
+          gallery.data.comicId,
+          gallery.data.chapterId,
+          1,
+        );
+        await tester.runAsync(() => precacheImage(ahead, gallery.context));
+        await tester.pumpAndSettle();
+        expect(tester.binding.imageCache.statusForKey(ahead).keepAlive, isTrue);
+        expect(reader.toPage(2), isTrue);
+        await tester.pump();
+        expect(cache.busy, isFalse);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(gallery.controller.page, inExclusiveRange(1, 1.5));
+        expect(reader.page, 1);
+        expect(cache.busy, isFalse);
+        expect(cache.count, 2);
+        expect(cache.showing(2), isTrue);
+        await _pumpUntil(
+          tester,
+          () => reader.page == 2 && cache.count == 3 && !cache.busy,
+        );
+        await tester.pumpAndSettle();
+        expect(cache.showing(2), isTrue);
+        expect(gallery.controller.page, 2);
+        expect(reader.history!.page, 2);
+      } finally {
+        await fixture.dispose(tester);
+      }
+    },
+  );
+
   testWidgets('new look-ahead raster leaves resident artwork untouched', (
     tester,
   ) async {
@@ -7665,6 +7736,13 @@ class _TestReaderState extends ReaderState {
   Future<void> Function()? onSaveSettings;
   int settingsSaves = 0;
   int preferenceSnapshots = 0;
+  int favoriteQueries = 0;
+
+  @override
+  ReaderImageFavoriteQuery? createImageFavoriteQuery() {
+    favoriteQueries++;
+    return super.createImageFavoriteQuery();
+  }
 
   @override
   resolved.ReaderSettings get preferences {

@@ -94,6 +94,12 @@ class GalleryModeState extends State<ReaderGalleryView>
         data.showImageDimensions) {
       return;
     }
+    // Commands request the look-ahead window before the first animation
+    // tick. Keep decoding, but don't submit a speculative offscreen raster
+    // alongside that first displacement. The accepted selection revisits
+    // cached frames. Visible misses prepare directly in GalleryDisplayImage.
+    final target = navigation.state.pendingPage;
+    if (target != null && target != page) return;
     final key = _rasters.keyFor(
       frame,
       info.image,

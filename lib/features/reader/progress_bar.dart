@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:venera_next/components/effects.dart';
@@ -23,6 +24,7 @@ class ReaderBottomBar extends StatefulWidget {
     required this.onNext,
     this.progressIdentity,
     this.followPage = false,
+    this.livePage,
     this.usePrism = false,
     this.previousTooltip,
     this.nextTooltip,
@@ -40,6 +42,7 @@ class ReaderBottomBar extends StatefulWidget {
   final VoidCallback onNext;
   final Object? progressIdentity;
   final bool followPage;
+  final ValueListenable<int>? livePage;
   final String? previousTooltip, nextTooltip;
 
   @override
@@ -125,6 +128,7 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                     child: ReaderProgressSlider(
                       key: ValueKey((bar.progressIdentity, bar.isOpen)),
                       page: bar.page,
+                      livePage: bar.livePage,
                       maxPage: bar.maxPage,
                       reversed: bar.reversed,
                       enabled: bar.isOpen,
@@ -235,6 +239,7 @@ class ReaderProgressSlider extends StatefulWidget {
     required this.onChanged,
     this.enabled = true,
     this.followPage = false,
+    this.livePage,
   });
   final int page;
   final int maxPage;
@@ -242,6 +247,7 @@ class ReaderProgressSlider extends StatefulWidget {
   final ValueChanged<int> onChanged;
   final bool enabled;
   final bool followPage;
+  final ValueListenable<int>? livePage;
 
   @override
   State<ReaderProgressSlider> createState() => _ReaderProgressSliderState();
@@ -276,7 +282,6 @@ class _ReaderProgressSliderState extends State<ReaderProgressSlider> {
   @override
   Widget build(BuildContext context) {
     final count = widget.maxPage < 1 ? 1 : widget.maxPage;
-    final displayPage = widget.page.clamp(1, count);
     final interactive = widget.enabled && count > 1;
     final onChanged = widget.onChanged;
     // Material animates a discrete thumb for another 75 ms on each
@@ -287,6 +292,20 @@ class _ReaderProgressSliderState extends State<ReaderProgressSlider> {
         _scrubbing ||
         _focus.hasFocus ||
         WidgetsBinding.instance.semanticsEnabled;
+    // Keep shortcut bindings, focus and theme mounted across page changes.
+    Widget track(int page) => Slider(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      value: page.clamp(1, count).toDouble(),
+      min: 1,
+      max: count.toDouble(),
+      divisions: steps && count > 1 ? count - 1 : null,
+      focusNode: _focus,
+      onChangeStart: widget.followPage ? (_) => _setScrubbing(true) : null,
+      onChangeEnd: widget.followPage ? (_) => _setScrubbing(false) : null,
+      onChanged: interactive ? (value) => onChanged(value.round()) : null,
+      semanticFormatterCallback: (value) =>
+          'Page @page'.tlParams({'page': '${value.round()} / $count'}),
+    );
     return MergeSemantics(
       child: Semantics(
         label: 'Page'.tl,
@@ -320,26 +339,12 @@ class _ReaderProgressSliderState extends State<ReaderProgressSlider> {
                     overlayRadius: 22,
                   ),
                 ),
-                child: Slider(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  value: displayPage.toDouble(),
-                  min: 1,
-                  max: count.toDouble(),
-                  divisions: steps && count > 1 ? count - 1 : null,
-                  focusNode: _focus,
-                  onChangeStart: widget.followPage
-                      ? (_) => _setScrubbing(true)
-                      : null,
-                  onChangeEnd: widget.followPage
-                      ? (_) => _setScrubbing(false)
-                      : null,
-                  onChanged: interactive
-                      ? (value) => onChanged(value.round())
-                      : null,
-                  semanticFormatterCallback: (value) => 'Page @page'.tlParams({
-                    'page': '${value.round()} / $count',
-                  }),
-                ),
+                child: widget.livePage == null
+                    ? track(widget.page)
+                    : ValueListenableBuilder<int>(
+                        valueListenable: widget.livePage!,
+                        builder: (_, page, _) => track(page),
+                      ),
               ),
             ),
           ),
