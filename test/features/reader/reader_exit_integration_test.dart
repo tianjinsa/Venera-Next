@@ -1540,7 +1540,7 @@ void main() {
             imageCount: 10,
             layout: ComicLayout.longStrip,
           );
-          final neighbor = File('${LocalManager().path}/book/one/8.png');
+          final neighbor = File('${LocalManager().path}/book/one/5.png');
           if (largerNeighbor) {
             neighbor.writeAsBytesSync(
               img.encodePng(img.Image(width: 100, height: 100)),
@@ -1579,7 +1579,7 @@ void main() {
                             (image.widget.image as ReaderDisplayImageProvider)
                                 .image
                                 .page !=
-                            8,
+                            5,
                       )
                       .every((image) => image.readyForAutoReading);
             }
@@ -1592,14 +1592,18 @@ void main() {
             read.release();
             await _pumpUntil(
               tester,
-              () => viewport.imageStates
-                  .whereType<ComicImageState>()
-                  .where((image) => image.visibleInReader)
-                  .every((image) => image.readyForAutoReading),
+              () => viewport.imageStates.whereType<ComicImageState>().any(
+                (image) =>
+                    (image.widget.image as ReaderDisplayImageProvider)
+                            .image
+                            .page ==
+                        5 &&
+                    image.readyForAutoReading,
+              ),
             );
             await tester.pump();
-            expect(reader.page, largerNeighbor ? 8 : 4);
-            expect(reader.history!.page, largerNeighbor ? 8 : 4);
+            expect(reader.page, 4);
+            expect(reader.history!.page, 4);
             expect(tester.takeException(), isNull);
           } finally {
             read.release();
@@ -2256,8 +2260,6 @@ void main() {
     testWidgets('progress dispatches image endpoints in ${mode.key}', (
       tester,
     ) async {
-      // Leave enough horizontal content after page 2 to align its leading edge.
-      // The last-page clamp below must not also clamp this intermediate page.
       await tester.binding.setSurfaceSize(const Size(700, 600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final fixture = await _ReaderFixture.create(tester);
@@ -2324,8 +2326,6 @@ void main() {
         (reversed ? progress.onPrevious : progress.onNext)();
         expect(reader.page, 3);
         await tester.pump();
-        // Equal-area images at the horizontal scroll end retain the requested
-        // page instead of reverting to the first visible source image.
         expect(reader.page, 3);
         progress = tester.widget<ReaderBottomBar>(find.byType(ReaderBottomBar));
         (reversed ? progress.onNext : progress.onPrevious)();

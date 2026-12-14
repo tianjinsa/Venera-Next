@@ -70,7 +70,7 @@ void main() {
   }
 
   for (final mode in ['ltr', 'rtl']) {
-    testWidgets('$mode: animated navigation retains an equal-area target', (
+    testWidgets('$mode: animated navigation reaches full-width targets', (
       tester,
     ) async {
       final fixture = _Fixture(
@@ -88,7 +88,8 @@ void main() {
         for (final target in [5, 10, 6]) {
           expect(fixture.navigation.toPage(target), isTrue);
           await tester.pump();
-          await tester.pump(const Duration(milliseconds: 300));
+          // Distant full-width jumps mount a second list before animating.
+          await tester.pumpAndSettle();
           await fixture.settle(tester);
           expect(fixture.navigation.state.pendingPage, isNull);
           expect(fixture.navigation.state.page, target);

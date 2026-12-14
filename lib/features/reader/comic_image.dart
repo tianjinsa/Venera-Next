@@ -50,6 +50,7 @@ class ComicImage extends StatefulWidget {
     this.onDispose,
     this.onImageReady,
     this.onLoadSettled,
+    this.verticalOverflowBuilder,
   }) : image = ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, image),
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
@@ -101,6 +102,9 @@ class ComicImage extends StatefulWidget {
 
   /// Called when a loading image receives its first frame or fails.
   final VoidCallback? onLoadSettled;
+
+  /// Allows a width-fitted page to remain readable beyond the viewport.
+  final Widget Function(Widget image)? verticalOverflowBuilder;
 
   static void clear() => ComicImageState.clear();
 
@@ -554,6 +558,12 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
             height: height,
             child: Center(child: result),
           );
+          final overflow = widget.verticalOverflowBuilder;
+          if (overflow != null &&
+              height != null &&
+              height > constrains.maxHeight) {
+            result = overflow(result);
+          }
           return widget.showImageDimensions
               ? ImageDimensionsOverlay(
                   size: decodedOriginalSize(_imageStream, _imageInfo!),

@@ -120,7 +120,9 @@ void main() {
                 File(
                   '${folder.path}/1.png',
                 ).writeAsBytesSync(unavailable ? [1, 2, 3] : png);
-                if (mode.isGallery) {
+                // A full-width horizontal page has no horizontal overflow.
+                // Use a second page to exercise motion and the zoomed tail.
+                if (mode.isGallery || (horizontal && !unavailable)) {
                   File('${folder.path}/2.png').writeAsBytesSync(png);
                 }
               }
@@ -371,7 +373,7 @@ void main() {
               await secondTouch.up();
               await firstTouch.up();
               await pumpFrames(5);
-              // There is only one tall/wide image: page == maxPage must not stop scrolling.
+              // Reaching the last page must not stop scrolling before its zoomed tail.
               expect(reader.chapter, 1);
               expect(reader.autoReading.isActive, isTrue);
               settings['autoScrollSpeed'] = 1000;

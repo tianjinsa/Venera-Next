@@ -406,7 +406,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
 
   @override
   void initState() {
-    _reserveResumeSpace = currentPage > 1;
+    _reserveResumeSpace = data.vertical && currentPage > 1;
     _scrollController = ContinuousScrollController(
       itemPositionsListener.itemPositions,
       canAnchor: _isDecodedFlowImage,
@@ -476,7 +476,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
       _imagePrecache = ReaderImagePrecache(work: widget.imageWork);
       unawaited(_waterfall.dispose());
       _waterfall = _createWaterfall();
-      _reserveResumeSpace = currentPage > 1;
+      _reserveResumeSpace = data.vertical && currentPage > 1;
       _isRestoringPrependedSegmentPosition = false;
       _isNavigatingWaterfallLocation = false;
       _releaseWaterfallLoading?.call();
@@ -1052,13 +1052,11 @@ class ContinuousModeState extends State<ReaderContinuousView>
     // at the end of a chapter are being replaced by images of known size.
     final padding = !_reserveResumeSpace
         ? null
-        : switch ((data.vertical, data.reverse)) {
-            (true, false) => EdgeInsets.only(bottom: viewport.maxHeight),
-            (true, true) => EdgeInsets.only(top: viewport.maxHeight),
-            (false, false) => EdgeInsets.only(right: viewport.maxWidth),
-            (false, true) => EdgeInsets.only(left: viewport.maxWidth),
-          };
-    return ScrollablePositionedList.builder(
+        : data.reverse
+        ? EdgeInsets.only(top: viewport.maxHeight)
+        : EdgeInsets.only(bottom: viewport.maxHeight);
+    final textDirection = Directionality.of(context);
+    final list = ScrollablePositionedList.builder(
       padding: padding,
       initialScrollIndex: currentPage,
       itemScrollController: itemScrollController,
@@ -1076,13 +1074,21 @@ class ContinuousModeState extends State<ReaderContinuousView>
             : const BouncingScrollPhysics(),
       ),
       itemBuilder: (context, index) {
+        final item = _buildFlowItem(context, index, viewport.maxWidth);
         return ContinuousScrollAnchor(
           controller: _scrollController!,
           index: index,
-          child: _buildFlowItem(context, index),
+          child: !data.vertical && textDirection == TextDirection.rtl
+              ? Directionality(textDirection: textDirection, child: item)
+              : item,
         );
       },
     );
+    // The positioned list reports horizontal coordinates using reverse alone.
+    // Keep the physical reading direction independent of the interface locale.
+    return data.vertical
+        ? list
+        : Directionality(textDirection: TextDirection.ltr, child: list);
   }
 
   @override
@@ -1098,7 +1104,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
     return _buildReaderGestures(context, list);
   }
 
-  Widget _buildFlowItem(BuildContext context, int index) {
+  Widget _buildFlowItem(BuildContext context, int index, double viewportWidth) {
     if (index == 0) {
       return const SizedBox();
     }
@@ -1109,13 +1115,6 @@ class ContinuousModeState extends State<ReaderContinuousView>
     if (imageRef == null) {
       return const SizedBox();
     }
-    double? width, height;
-    if (!data.vertical) {
-      height = double.infinity;
-    } else {
-      width = double.infinity;
-    }
-
     final image = _imageProvider(imageRef);
 
     var comicImage = SizeChangedLayoutNotifier(
@@ -1123,8 +1122,8 @@ class ContinuousModeState extends State<ReaderContinuousView>
         // Match Prime's bilinear filtering while large pages are moving.
         filterQuality: FilterQuality.low,
         image: ReaderDisplayImageProvider(image, widget.imageWork),
-        width: width,
-        height: height,
+        width: double.infinity,
+        verticalOverflowBuilder: data.vertical ? null : _buildTallImage,
         fit: BoxFit.contain,
         splitWideImage: _splitWideImages,
         splitWideImageInvert: _splitWideImagesInvert,
@@ -1148,7 +1147,35 @@ class ContinuousModeState extends State<ReaderContinuousView>
               mainAxisSize: MainAxisSize.min,
               children: [_buildChapterDivider(context, imageRef), comicImage],
             )
-          : comicImage,
+          // The horizontal sliver leaves width unbounded. Reserve one viewport
+          // even while loading so neither neighbour can move a restored page.
+          : SizedBox(
+              width: viewportWidth,
+              child: Center(child: comicImage),
+            ),
+    );
+  }
+
+  // Claim wheel input before the nested vertical scrollable. The outer
+  // listener may also see the same event, but the resolver dispatches it once.
+  void _routeWheel(PointerSignalEvent event) {
+    if (event is PointerScrollEvent) {
+      GestureBinding.instance.pointerSignalResolver.register(
+        event,
+        onPointerSignal,
+      );
+    }
+  }
+
+  Widget _buildTallImage(Widget image) {
+    // Keep the image itself in the horizontal list for selection and zoom.
+    // Only the oversized pixels need an independent vertical viewport.
+    return SingleChildScrollView(
+      primary: false,
+      physics: disableScroll || isZoomedIn || isCTRLPressed
+          ? const NeverScrollableScrollPhysics()
+          : const ClampingScrollPhysics(),
+      child: Listener(onPointerSignal: _routeWheel, child: image),
     );
   }
 
@@ -1246,6 +1273,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
         var scale = photoViewController.scale ?? 1.0;
 
         if (notification is ScrollUpdateNotification &&
+            notification.depth == 0 &&
             (scale - 1).abs() < 0.05) {
           if (!scrollController.hasClients) return false;
           if (scrollController.position.pixels <=
@@ -1306,7 +1334,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
     // including the blank margins around the narrowed image flow.
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerSignal: onPointerSignal,
+      onPointerSignal: data.vertical ? onPointerSignal : _routeWheel,
       onPointerPanZoomUpdate: (event) {
         if (event.scale == 1.0) {
           smoothTo(0 - event.panDelta.dy);

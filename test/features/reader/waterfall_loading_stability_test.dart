@@ -88,13 +88,18 @@ class _Fixture {
         (widget.image as ReaderDisplayImageProvider).image.page == page,
   );
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    TextDirection direction = TextDirection.ltr,
+  }) async {
     tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
+        builder: (_, child) =>
+            Directionality(textDirection: direction, child: child!),
         home: Material(
           child: ReaderContinuousView(
             data: ReaderContinuousData(
@@ -157,7 +162,99 @@ class _Fixture {
 
 void main() {
   for (final rtl in [false, true]) {
-    final mode = rtl ? 'RTL continuous' : 'waterfall';
+    final mode = rtl ? 'rtl' : 'ltr';
+    for (final direction in TextDirection.values) {
+      testWidgets(
+        '$mode fits width and follows horizontal drags from page one ($direction)',
+        (tester) async {
+          final fixture = _Fixture(
+            vertical: false,
+            reverse: rtl,
+            crossChapter: false,
+          );
+          try {
+            for (var i = 1; i <= fixture.pages; i++) {
+              fixture.frame(1, i, width: 80, height: 40);
+            }
+            await fixture.mount(tester, direction: direction);
+            final sign = rtl ? 1.0 : -1.0;
+            final width = fixture.screen.width;
+            Rect bounds(int page) => tester.getRect(fixture.image(1, page));
+            expect(fixture.navigation.state.page, 1);
+            expect(bounds(1), const Rect.fromLTWH(0, 200, 400, 200));
+            expect(fixture.state.scrollController.position.extentBefore, 0);
+            final drag = await tester.startGesture(Offset(rtl ? 20 : 380, 300));
+            await drag.moveBy(Offset(sign * 40, 0));
+            await tester.pump();
+            await drag.moveBy(Offset(sign * 100, 0));
+            await tester.pump();
+            expect(bounds(1).left * sign, inExclusiveRange(0, width / 2));
+            expect(bounds(2).left - bounds(1).left, -sign * width);
+            expect(fixture.navigation.state.page, 1);
+            await drag.moveBy(Offset(sign * 180, 0));
+            await fixture.settle(tester);
+            expect(fixture.navigation.state.page, 2);
+            expect(
+              fixture.state.getImageIndexByOffset(const Offset(200, 300)),
+              1,
+            );
+            await drag.moveBy(Offset(-sign * 215, 0));
+            await fixture.settle(tester);
+            expect(fixture.navigation.state.page, 1);
+            await drag.up();
+          } finally {
+            await fixture.dispose(tester);
+          }
+        },
+      );
+    }
+    testWidgets(
+      '$mode fits a tall last page from history and exposes its bottom',
+      (tester) async {
+        final fixture = _Fixture(
+          vertical: false,
+          reverse: rtl,
+          crossChapter: false,
+          initialPage: 4,
+          pages: 4,
+        );
+        try {
+          await fixture.mount(tester);
+          for (final page in [3, 1, 4, 2]) {
+            fixture.frame(1, page, height: 80);
+            await fixture.settle(tester);
+            expect(fixture.navigation.state.page, 4);
+          }
+          final raw = find.descendant(
+            of: fixture.image(1, 4),
+            matching: find.byType(RawImage),
+          );
+          expect(tester.getRect(raw), const Rect.fromLTWH(0, 0, 400, 800));
+          expect(fixture.state.scrollController.position.extentAfter, 0);
+          await tester.dragFrom(const Offset(200, 500), const Offset(0, -320));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(raw).bottom, 600);
+          expect(fixture.navigation.state.page, 4);
+          expect(
+            fixture.state.getImageIndexByOffset(const Offset(200, 590)),
+            3,
+          );
+          await tester.dragFrom(
+            Offset(rtl ? 380 : 20, 300),
+            Offset(rtl ? -300 : 300, 0),
+          );
+          await tester.pumpAndSettle();
+          expect(fixture.navigation.state.page, 3);
+        } finally {
+          await fixture.dispose(tester);
+        }
+      },
+    );
+  }
+
+  for (final mode in ['waterfall', 'LTR continuous', 'RTL continuous']) {
+    final rtl = mode == 'RTL continuous';
+    final vertical = mode == 'waterfall';
     for (final order in [
       [1, 2, 3, 4],
       [3, 4, 2, 1],
@@ -168,10 +265,10 @@ void main() {
           final fixture = _Fixture(
             initialPage: 3,
             pages: 4,
-            vertical: !rtl,
+            vertical: vertical,
             reverse: rtl,
-            crossChapter: !rtl,
-            screen: rtl ? const Size(1280, 800) : const Size(800, 1280),
+            crossChapter: vertical,
+            screen: vertical ? const Size(800, 1280) : const Size(1280, 800),
           );
           try {
             await fixture.mount(tester);
@@ -179,16 +276,18 @@ void main() {
               fixture.frame(
                 1,
                 page,
-                width: rtl ? 68 : 48,
-                height: rtl ? 48 : 68,
+                width: vertical ? 48 : 68,
+                height: vertical ? 68 : 48,
               );
               await fixture.settle(tester);
               expect(fixture.navigation.state.page, 3);
             }
             final bounds = tester.getRect(fixture.image(1, 3));
-            final leading = rtl
+            final leading = vertical
+                ? bounds.top
+                : rtl
                 ? fixture.screen.width - bounds.right
-                : bounds.top;
+                : bounds.left;
             expect(leading, closeTo(0, 0.1));
           } finally {
             await fixture.dispose(tester);
