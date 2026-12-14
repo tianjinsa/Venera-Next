@@ -58,6 +58,16 @@ class SideBarRoute<T> extends PopupRoute<T> {
   final bool useMobilePageTheme;
   final bool allowGlass;
 
+  // A solid page with no width cap still fills the viewport after rotation.
+  // The Navigator hides the reader only once the slide has settled and
+  // restores it before the reverse transition. Partial panels need the scene.
+  @override
+  bool get opaque =>
+      useMobilePageTheme &&
+      mobileScrim != null &&
+      !allowGlass &&
+      width == double.infinity;
+
   bool _barrierSawPointerDown = false;
 
   bool get _canInteract =>

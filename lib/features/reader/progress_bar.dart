@@ -118,13 +118,17 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                 const SizedBox(width: 8),
                 previous,
                 Expanded(
-                  child: ReaderProgressSlider(
-                    key: ValueKey((bar.progressIdentity, bar.isOpen)),
-                    page: bar.page,
-                    maxPage: bar.maxPage,
-                    reversed: bar.reversed,
-                    enabled: bar.isOpen,
-                    onChanged: bar.onPageChanged,
+                  // The discrete thumb animates on each selected page.
+                  // Keep those ticks local to the track.
+                  child: RepaintBoundary(
+                    child: ReaderProgressSlider(
+                      key: ValueKey((bar.progressIdentity, bar.isOpen)),
+                      page: bar.page,
+                      maxPage: bar.maxPage,
+                      reversed: bar.reversed,
+                      enabled: bar.isOpen,
+                      onChanged: bar.onPageChanged,
+                    ),
                   ),
                 ),
                 next,
@@ -259,6 +263,9 @@ class ReaderProgressSlider extends StatelessWidget {
               height: 48,
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
+                  // There is no bubble label. Otherwise Flutter also animates
+                  // an empty overlay follower outside the bar's paint boundary.
+                  showValueIndicator: ShowValueIndicator.never,
                   trackHeight: 6,
                   trackShape: const RoundedRectSliderTrackShape(),
                   thumbShape: const RoundSliderThumbShape(

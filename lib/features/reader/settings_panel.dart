@@ -59,13 +59,22 @@ class ReaderSettingsPanel extends StatelessWidget {
       ),
     );
     if (!mobile) return form;
-    final animation = ModalRoute.of(context)?.animation;
-    final content = animation == null
-        ? form
-        : _ReaderSettingsGlass(animation: animation, child: form);
-    // Match the settings detail route, including the application's dynamic
-    // accent and the page color used to derive the grouped row fills.
-    return Material(child: content);
+    // Only the wrapper observes route status. The menu changing isCurrent
+    // shouldn't recreate the form and all of its callbacks.
+    return Material(
+      child: Builder(
+        builder: (context) {
+          final route = ModalRoute.of(context);
+          final animation = route?.animation;
+          return SettingsSaveRoute(
+            route: route,
+            child: animation == null
+                ? form
+                : _ReaderSettingsGlass(animation: animation, child: form),
+          );
+        },
+      ),
+    );
   }
 }
 

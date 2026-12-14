@@ -5,6 +5,7 @@ import 'mobile_setting_row.dart';
 import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:venera_next/components/gesture.dart';
 import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
@@ -287,13 +288,16 @@ class _SettingsDetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(child: _buildPage());
+    return Material(child: _buildPage(context));
   }
 
-  Widget _buildPage() {
+  Widget _buildPage(BuildContext context) {
     return switch (pageIndex) {
       0 => const ExploreSettings(),
-      1 => const ReaderSettings(),
+      1 => SettingsSaveRoute(
+        route: ModalRoute.of(context),
+        child: const ReaderSettings(),
+      ),
       2 => const ReadingStatsPage(),
       3 => const AppearanceSettings(),
       4 => const LocalFavoritesSettings(),

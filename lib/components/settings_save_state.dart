@@ -25,6 +25,33 @@ class SettingsSaveScope extends InheritedWidget {
       !identical(work, oldWidget.work);
 }
 
+/// Publish the form's route once. A choice popup changes isCurrent but
+/// leaves every field's pop guard attached to the same route.
+class SettingsSaveRoute extends InheritedWidget {
+  const SettingsSaveRoute({
+    super.key,
+    required this.route,
+    required super.child,
+  });
+
+  final ModalRoute<dynamic>? route;
+
+  static ModalRoute<dynamic>? of(BuildContext context) {
+    final owner = context
+        .dependOnInheritedWidgetOfExactType<SettingsSaveRoute>()
+        ?.route;
+    // A nested navigator has its own pop guards.
+    if (owner != null && owner.navigator == Navigator.maybeOf(context)) {
+      return owner;
+    }
+    return ModalRoute.of(context);
+  }
+
+  @override
+  bool updateShouldNotify(SettingsSaveRoute oldWidget) =>
+      !identical(route, oldWidget.route);
+}
+
 /// Owns idempotent setting assignments from acceptance through persistence.
 /// Callers capture values and targets before submitting; retries must not
 /// repeat incremental business operations or read a later UI selection.
@@ -90,7 +117,7 @@ abstract class SettingsSaveState<W extends StatefulWidget> extends State<W> {
     _work = work;
     _registry = registry;
     final routes = <ModalRoute<dynamic>>{
-      ?ModalRoute.of(context),
+      ?SettingsSaveRoute.of(context),
       ?PopupIndicatorWidget.maybeOf(context)?.route,
     };
     for (final route in _guards.keys.toList()) {

@@ -143,7 +143,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   var _brightnessPreview = ReaderBrightnessPreview();
   var _colorPreview = ReaderColorPreview();
   final _chapterCover = ValueNotifier<Object?>(null);
-  final _bottomChanges = ValueNotifier(0);
+  final _favoriteChanges = ValueNotifier(0);
 
   T _readBrightness<T extends Object>(Preference<T> field) =>
       widget.brightnessSettings?.read<T>(field) ??
@@ -219,7 +219,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     _colorPreview.dispose();
     _menuMotion.dispose();
     _chapterCover.dispose();
-    _bottomChanges.dispose();
+    _favoriteChanges.dispose();
     widget.favoriteChanges.removeListener(_imageFavoritesChanged);
     unawaited(_favorites.dispose());
     _sidebarBinding.dispose();
@@ -622,11 +622,11 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     onChanged: () {
       if (!mounted) return;
       // Rebind invalidated reads on the next shell build, including while
-      // closed. Results and collection activity only affect the bottom bar.
+      // closed. Results and collection activity only affect the heart.
       if (_favorites.status == ReaderImageFavoriteStatus.unavailable) {
         update();
       } else if (isOpen) {
-        _bottomChanges.value++;
+        _favoriteChanges.value++;
       }
     },
     cancelSelection: _selectionOverlay.cancel,
@@ -670,11 +670,31 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     _favorites.bind(widget.createFavoriteQuery());
     // ModalRoute lookups for the shortcut must not subscribe the whole reader
     // shell to the covering route. Keep the anchor above the buttons.
-    return ListenableBuilder(
-      listenable: _bottomChanges,
-      builder: (origin, _) =>
-          _buildBottom(usePrism, usePrism ? origin : context),
+    return Builder(
+      builder: (origin) => _buildBottom(usePrism, usePrism ? origin : context),
     );
+  }
+
+  Widget _buildFavorite(BuildContext context, bool usePrism) {
+    final favoriteInputs = (
+      usePrism,
+      _favorites,
+      _favorites.status,
+      _favorites.collecting,
+      _favorites.canCollect,
+      Localizations.localeOf(context),
+    );
+    if (_favoriteInputs != favoriteInputs) {
+      _favoriteInputs = favoriteInputs;
+      _favoriteAction = ReaderFavoriteAction(
+        usePrism: usePrism,
+        imageFavoriteStatus: _favorites.status,
+        imageCollecting: _favorites.collecting,
+        onCollect: _favorites.canCollect ? addImageFavorite : null,
+        onRetryImageStatus: _favorites.retry,
+      );
+    }
+    return _favoriteAction!;
   }
 
   Widget _buildBottom(bool usePrism, BuildContext origin) {
@@ -702,24 +722,6 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     final brightnessEnabled =
         _brightnessPreview.enabled ??
         _readBrightness(ReaderPreferences.readerBrightnessEnabled);
-    final favoriteInputs = (
-      usePrism,
-      _favorites,
-      _favorites.status,
-      _favorites.collecting,
-      _favorites.canCollect,
-      Localizations.localeOf(context),
-    );
-    if (_favoriteInputs != favoriteInputs) {
-      _favoriteInputs = favoriteInputs;
-      _favoriteAction = ReaderFavoriteAction(
-        usePrism: usePrism,
-        imageFavoriteStatus: _favorites.status,
-        imageCollecting: _favorites.collecting,
-        onCollect: _favorites.canCollect ? addImageFavorite : null,
-        onRetryImageStatus: _favorites.retry,
-      );
-    }
     final actionInputs = (
       usePrism,
       origin,
@@ -767,6 +769,12 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       );
     }
 
+    // A status read can complete in the middle of a page turn. Keep the
+    // slider, pending presses and other actions out of that update.
+    final favorite = ListenableBuilder(
+      listenable: _favoriteChanges,
+      builder: (context, _) => _buildFavorite(context, usePrism),
+    );
     return ReaderBottomBar(
       key: ValueKey((
         widget.data.comicId,
@@ -775,7 +783,10 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       )),
       usePrism: usePrism,
       label: text,
-      actions: [_favoriteAction!, ..._bottomActions!],
+      actions: [
+        if (usePrism) RepaintBoundary(child: favorite) else favorite,
+        ..._bottomActions!,
+      ],
       page: progress.page,
       maxPage: progress.maxPage,
       reversed: progress.reversed,
@@ -934,7 +945,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
           if (isCurrent()) _menuLockKey.currentState?.openPositionPanel();
         },
       ),
-      width: 400,
+      width: _usesMobileChrome ? double.infinity : 400,
       styleMobilePanel: _usesMobileChrome,
       useMobilePageTheme: true,
       presentBeforeNextFrame: true,

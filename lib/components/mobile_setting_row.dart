@@ -6,6 +6,7 @@ import 'package:prism_ui/icons/icons.dart' as prism;
 import 'package:prism_ui/inherited.dart' as prism;
 import 'package:prism_ui/item_position.dart' as prism;
 import 'package:prism_ui/list_row.dart' as prism;
+import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:prism_ui/metrics.dart' as prism;
 import 'package:prism_ui/shape.dart' as prism;
 import 'package:prism_ui/typography.dart' as prism;
@@ -180,13 +181,23 @@ class SettingChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final link = MobileChoiceTapLink();
-    return link.wrap(
+    final row = link.wrap(
       SettingRow(
         title: title,
         subtitle: subtitle,
         trailing: choice,
         enabled: enabled,
         onTap: enabled ? link.open : null,
+      ),
+    );
+    // The Android ink sparkle lasts longer than the menu's spring. Keep
+    // its backdrop still while the glass popup animates on its own route.
+    return Builder(
+      builder: (context) => TickerMode(
+        enabled:
+            !prism.LiquidGlassScope.of(context) ||
+            ModalRoute.isCurrentOf(context) != false,
+        child: row,
       ),
     );
   }

@@ -152,7 +152,7 @@ void main() {
       final visible = tester.widget<ReaderBottomBar>(toolbar);
       pending.complete(true);
       await tester.pump();
-      expect(tester.widget<ReaderBottomBar>(toolbar), isNot(same(visible)));
+      expect(tester.widget<ReaderBottomBar>(toolbar), same(visible));
       expect(find.byIcon(Icons.favorite), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await work.dispose();

@@ -743,11 +743,18 @@ void main() {
             (widget.label == 'Previous chapter' ||
                 widget.label == 'Next chapter' ||
                 widget.label.startsWith('Page '));
+        final artwork = tester.renderObject(find.byType(ReaderColorEffects));
+        final bottom = tester.renderObject(find.byType(ReaderBottomBar));
         final edgeFinder = find.byWidgetPredicate(isEdge);
         var edges = <RenderObject>{};
         void expectWork(int pageUpdates) {
           expect(builds['shell'], pageUpdates);
           expect(builds['brightness'], pageUpdates);
+          expect(builds['progress'], pageUpdates);
+          // Page number changes can repaint the shell once. Neither the
+          // thumb's follow-up frames nor the heart should repaint its peers.
+          expect(builds['artwork'] ?? 0, lessThanOrEqualTo(pageUpdates));
+          expect(builds['bottom'] ?? 0, 0);
           expect(builds['edges'] ?? 0, 0);
           expect(builds['edgePaints'] ?? 0, 0);
           expect(tester.renderObjectList(edgeFinder), unorderedEquals(edges));
@@ -755,12 +762,15 @@ void main() {
 
         debugProfilePaintsEnabled = true;
         debugOnProfilePaint = (object) {
+          if (object == artwork) count('artwork');
+          if (object == bottom) count('bottom');
           if (edges.contains(object)) count('edgePaints');
         };
         debugOnRebuildDirtyWidget = (element, _) {
           final widget = element.widget;
           if (widget is ReaderScaffold) count('shell');
           if (widget is ReaderBrightnessOverlay) count('brightness');
+          if (widget is ReaderProgressSlider) count('progress');
           if (isEdge(widget)) count('edges');
         };
         late List<int> closedVolumePages;
@@ -2982,6 +2992,147 @@ void main() {
     });
   }
 
+  testWidgets(
+    'glass choice reuses the backdrop from both reading settings entries',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 2
+        ..physicalSize = const Size(824, 1600);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(tester, imageCount: 8);
+      try {
+        const key = 'readerNightMode';
+        appdata.settings[key] = 'none';
+        await fixture.mount(
+          tester,
+          pushed: true,
+          withWindow: false,
+          mobile: true,
+          initialPage: 3,
+        );
+        final reader = fixture.readerKey.currentState!;
+        final gallery = reader.imageViewController! as GalleryModeState;
+        final navigator = appNavigation.rootNavigatorKey.currentState!;
+        final form = find.byType(ReaderSettings);
+        reader.scaffoldKey.currentState!.openOrClose();
+        await tester.pumpAndSettle();
+
+        for (final fromReader in [false, true]) {
+          if (fromReader) {
+            await tester.tap(find.byIcon(Icons.settings));
+          } else {
+            unawaited(
+              navigator.push(
+                MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
+              ),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Reading'));
+          }
+          await tester.pumpAndSettle();
+          final owner = tester.element(form);
+          expect(_hasGlass(owner), isTrue);
+          expect(find.byType(ReaderGalleryView), findsNothing);
+          expect(reader.mounted, isTrue);
+          if (fromReader) {
+            expect(tester.getSize(form).width, 412);
+            final scope = find.text('Customize other settings for this comic');
+            await Scrollable.ensureVisible(tester.element(scope));
+            await tester.pumpAndSettle();
+            await tester.tap(scope);
+            await _pumpUntil(
+              tester,
+              () => appdata.settings.isComicSpecificSettingsEnabled(
+                'book',
+                'local',
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+          final colors = find.byType(
+            ReaderAppearanceSettings,
+            skipOffstage: false,
+          );
+          await Scrollable.ensureVisible(tester.element(colors), alignment: .5);
+          await tester.pumpAndSettle();
+          final row = find.text('Night mode');
+          await Scrollable.ensureVisible(tester.element(row), alignment: .5);
+          await tester.pumpAndSettle();
+
+          var formBuilds = 0;
+          debugOnRebuildDirtyWidget = (element, _) {
+            if (element.widget is ReaderSettings) formBuilds++;
+          };
+          // Tap the row itself to exercise Android ink under the morph.
+          await tester.tap(row);
+          var snapshots = 0;
+          final shapes = <Rect>{};
+          for (var i = 0; i < 38; i++) {
+            final before = prism.LiquidGlassDebug.captures;
+            await tester.pump(const Duration(milliseconds: 16));
+            if (prism.LiquidGlassDebug.captures == before) continue;
+            final capture = prism.LiquidGlassDebug.lastCapture!;
+            snapshots += capture.snapshots;
+            for (final entry in capture.panes) {
+              if (entry.pane.width > 60) shapes.add(entry.pane);
+            }
+          }
+          debugOnRebuildDirtyWidget = null;
+          expect(formBuilds, 0);
+          expect(
+            shapes.length,
+            greaterThan(5),
+            reason: 'The glass menu still expands.',
+          );
+          expect(snapshots, inInclusiveRange(1, 6));
+          expect(tester.element(form), same(owner));
+          expect(find.text('Warm').hitTestable(), findsOneWidget);
+          if (fromReader) {
+            await tester.tap(find.text('Warm'));
+            await _pumpUntil(
+              tester,
+              () =>
+                  appdata.settings.getReaderSetting('book', 'local', key) ==
+                  'warm',
+            );
+            expect(appdata.settings[key], 'none');
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pumpAndSettle();
+          expect(tester.element(form), same(owner));
+          expect(TickerMode.valuesOf(tester.element(row)).enabled, isTrue);
+          expect(
+            find.text('Warm').hitTestable(),
+            fromReader ? findsOneWidget : findsNothing,
+          );
+          await tester.binding.handlePopRoute();
+          // A committed selection can still be draining the real settings
+          // write. The form's pop guard retries once the save completes.
+          await _pumpUntil(tester, () => !owner.mounted);
+          await tester.pumpAndSettle();
+          if (!fromReader) {
+            navigator.pop();
+            await tester.pumpAndSettle();
+          }
+          expect(
+            find.byType(ReaderGalleryView),
+            findsOneWidget,
+            reason: 'reader entry = $fromReader',
+          );
+          expect(reader.imageViewController, same(gallery));
+          expect(reader.page, 3);
+          expect(gallery.controller.page, 3);
+          expect(reader.scaffoldKey.currentState!.isOpen, isTrue);
+        }
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+        await fixture.dispose(tester);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   for (final glass in ['off', 'ultra']) {
     testWidgets(
       'phone bars and themed reading settings stay responsive ($glass)',
@@ -3176,7 +3327,7 @@ void main() {
         final shell = reader.scaffoldKey.currentState!;
         shell.openOrClose();
         await tester.pumpAndSettle();
-        final gear = find.byIcon(Icons.settings);
+        final gear = find.byIcon(Icons.settings, skipOffstage: false);
         final originalGear = tester.element(gear);
         final picture = find.byWidgetPredicate(
           (w) => w is ReaderChromeAction && w.label == 'Adjust picture',
@@ -3384,6 +3535,9 @@ void main() {
             expect(titleVisible, isNotNull);
             expect(shellBuilds, 1);
             expect(formBuilds, 1);
+            final route = ModalRoute.of(tester.element(panel))!;
+            expect(route.opaque, mobile);
+            expect(tester.getSize(panel).width, mobile ? 390 : 400);
             expect(title, findsOneWidget);
             expect(
               _hasGlass(tester.element(find.byType(ReaderSettings))),
