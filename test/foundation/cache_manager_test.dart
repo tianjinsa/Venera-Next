@@ -251,39 +251,72 @@ void main() {
           .add(const Duration(days: 1))
           .millisecondsSinceEpoch;
       final cache = Directory('${f.root.path}/cache/7')..createSync();
-      final bytes = Uint8List(128 * 1024);
+      final bytes = Uint8List(16 * 1024);
+      // Evict 75 files (10 + 64 + 1) and stop inside the last batch.
       // Keys deliberately sort in the opposite order to equally old rows.
-      for (var index = 14; index >= 0; index--) {
+      for (var index = 78; index >= 0; index--) {
         final key = 'image-$index';
         File('${cache.path}/$key').writeAsBytesSync(bytes);
         db.execute(
           'INSERT INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)',
-          [key, '7', key, expiry + (index == 14 ? 1 : 0)],
+          [key, '7', key, expiry + (index == 78 ? 1 : 0)],
         );
       }
       await f.manager.start();
       f.manager.setLimitSize(1);
-      await f.manager.writeCache('visible', Uint8List(512 * 1024));
+      await f.manager.writeCache('visible', Uint8List(960 * 1024));
 
       expect(f.manager.currentSize, 1024 * 1024);
       expect(
         db
             .select('SELECT key FROM cache ORDER BY rowid')
             .map((row) => row['key']),
-        ['image-14', 'image-2', 'image-1', 'image-0', 'visible'],
+        ['image-78', 'image-2', 'image-1', 'image-0', 'visible'],
       );
       expect(
         (await cache.list().map((file) => file.uri.pathSegments.last).toList())
           ..sort(),
-        ['image-0', 'image-1', 'image-14', 'image-2'],
+        ['image-0', 'image-1', 'image-2', 'image-78'],
       );
     },
   );
 
+  test('eviction counts each file once even with legacy aliases', () async {
+    final f = fixture();
+    final db = sqlite3.open('${f.root.path}/cache.db');
+    addTearDown(db.dispose);
+    final folder = Directory('${f.root.path}/cache/7')..createSync();
+    final expiry = DateTime.now()
+        .add(const Duration(days: 1))
+        .millisecondsSinceEpoch;
+    for (final name in ['old', 'next', 'keep']) {
+      File('${folder.path}/$name').writeAsBytesSync(Uint8List(256 * 1024));
+    }
+    for (final key in ['missing', 'old', 'alias', 'next', 'keep']) {
+      db.execute(
+        'INSERT INTO cache (key, dir, name, expires) VALUES (?, ?, ?, ?)',
+        [key, '7', key == 'alias' ? 'old' : key, expiry],
+      );
+    }
+    await f.manager.start();
+    f.manager.setLimitSize(1);
+    await f.manager.writeCache('visible', Uint8List(768 * 1024));
+    expect(f.manager.currentSize, 1024 * 1024);
+    expect(
+      db.select('SELECT key FROM cache ORDER BY rowid').map((r) => r['key']),
+      ['keep', 'visible'],
+    );
+    expect(await File('${folder.path}/keep').exists(), isTrue);
+  });
+
   test('failed eviction persists prior removals and can be retried', () async {
     final f = fixture();
-    final bytes = Uint8List(256 * 1024);
-    for (final key in ['first', 'blocked', 'last']) {
+    final bytes = Uint8List(16 * 1024);
+    for (final key in [
+      for (var i = 0; i < 11; i++) 'before-$i',
+      'blocked',
+      'last',
+    ]) {
       await f.manager.writeCache(key, bytes);
     }
     final db = sqlite3.open('${f.root.path}/cache.db');

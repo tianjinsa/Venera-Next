@@ -397,12 +397,18 @@ class CacheManager {
       );
     }
 
+    // Most writes displace few files. Grow the next batch only when the
+    // first ten were insufficient, keeping the uncommitted prefix bounded.
+    var batchSize = 10;
     while (_currentSize > _limitSize) {
-      var res = _db.select('''
-          SELECT * FROM cache
+      final res = _db.select(
+        '''
+          SELECT key, dir, name FROM cache
           ORDER BY expires ASC, rowid ASC
-          limit 10
-        ''');
+          LIMIT ?
+        ''',
+        [batchSize],
+      );
       if (res.isEmpty) {
         // There are many files unmanaged by the cache manager.
         // Clear all cache.
@@ -414,10 +420,10 @@ class CacheManager {
       try {
         for (final row in res) {
           final file = File('$_cachePath/${row['dir']}/${row['name']}');
-          if (await file.exists()) {
-            final size = await file.length();
+          final stat = await file.stat();
+          if (stat.type == FileSystemEntityType.file) {
             await file.delete();
-            _currentSize -= size;
+            _currentSize -= stat.size;
           }
           removed.add(row['key'] as String);
           if (_currentSize <= _limitSize) break;
@@ -433,6 +439,7 @@ class CacheManager {
           );
         }
       }
+      batchSize = 64;
     }
   }
 
