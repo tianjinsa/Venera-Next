@@ -1,4 +1,4 @@
-# 工具栏翻页与阅读设置玻璃下拉
+# 工具栏翻页、分页连翻与阅读设置玻璃下拉
 
 [月目录](README.md) · R10 R11 R12
 
@@ -48,7 +48,7 @@
 
 关闭工具栏的计时也有变化，主机负载与缓存会影响跨进程的绝对值。分页开栏时，选页后 10 步相对关栏的中位数差由 1.56 缩至 0.36 毫秒。选页本身仍比连续模式耗时，且菜单首步还有挂载成本。连续模式部分 pump 没有新绘制。上述数据仅反映测试进程的工作量，不能换算成手机帧率。真机仍需用同一章节、同一显示设置在 profile 模式分别核对 UI 和 Raster 时长、连续慢帧及横竖屏返回。
 
-## 验证
+## #78 构建前验证
 
 - 两处改动合批运行 48 个 Flutter 测试文件，653 项通过，23 项 Windows 专用用例在 Linux 跳过。覆盖分页滑动和音量翻页、连续滚动、进度条和无障碍、收藏、侧栏生命周期、TV 输入及设置保存。
 - 两入口新增回归使用 Android 平台样式、412 × 800 视口。断言下拉有连续的玻璃形变，背景快照为 1 到 6 次，展开时表单不重建。首页取消后不改值，齿轮选择暖色只写当前漫画。等待真实保存和关闭完成后，仍是原画廊、第 3 页，工具栏仍打开。
@@ -71,4 +71,71 @@ python3 .github/scripts/check_architecture_dependencies.py
 (cd tool/code_audit && dart analyze --fatal-infos)
 flutter analyze --no-pub --fatal-infos --fatal-warnings
 git diff --check cde41433 HEAD
+```
+
+## #78 真机复测后的分页连翻
+
+用户确认 #78 的阅读设置页已流畅，分页显示工具栏时快速连翻仍卡。保留设置页改动。以下复测从 `e96b384823b5c910c3dc87ed5876533dc4a43e19` 开始，代码与回归提交为 `a543fa53796dc595309f910aea89255dcb6eeed4`。连续阅读模式与这里的分页连翻分开处理。
+
+### 同章对照
+
+- 沿用上面的 Linux Flutter 环境和本地夹具，12 张 600 × 900 PNG，390 × 800、DPR 2，加载 Roboto 与 Material Icons。手机外观，ultra，页码和线条增强开启，调光关闭，开启翻页动画，预加载 3 张。预先走过第 1 至 11 页并等待图像就绪，回到第 1 页，等工具栏落定。模拟普通触摸阅读，不启用辅助语义。另测动态打开语义、键盘和手动拖动进度。
+- 每步 8333 微秒。10 次接连滑动，每次从 (360, 400) 开始，10 步各向左移动 34 逻辑像素，松手推进 10 步，下一次触摸会打断吸附。末尾留 100 步给收尾，检查页面落定、滚动停止并记录实际请求的帧。两种工具栏状态下都是第 1 页到第 9 页，8 次选页。另测每隔 20 步发出一次 `reader.toPage(reader.page + 1)`，10 次命令均到第 11 页，包含动画中断后跳转。
+- 计时与构建、绘制计数分开运行。用 Stopwatch 从派发当步输入前计到 `tester.pump` 返回，保留完整输入窗口并计入最后一段实际调度的收尾帧。每 12 步给文件读写留出 2 毫秒，单独等待的时间不计入。不同进程之间宿主负载波动明显，因此另外在同一进程用临时开关同时切换三项优化，交错测量原逻辑与新逻辑、开栏与关栏四种组合。每轮循环移位改变顺序，共九轮，去掉预热轮。开关已移除。
+- 表中每轮耗时是各段累计工作时间在八轮中的中位数，各段的中位数不宜直接相加。P95、P99 和慢步次数合并八轮样本，时间单位为毫秒。滑动各组每轮均有 258 次帧请求，含拖动 100 步、松手后 100 步和最后仍在吸附的 58 步。命令组保留 200 步输入窗口，包含没有帧请求的空步。8.33 和 16.67 毫秒仅用于对比工作量，不计为设备掉帧。
+
+| 场景 | 每轮请求帧数 | 每轮耗时 | 步耗时 P95 | P99 | 超 8.33 ms 步数 | 超 16.67 ms 步数 | 最长连续超 8.33 ms 步数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 滑动关栏 | 258 | 192.1 → 198.2 | 3.60 → 3.75 | 6.17 → 6.89 | 3 → 5 | 1 → 0 | 1 |
+| 滑动开栏 | 258 | 255.6 → 192.3 | 3.67 → 3.73 | 8.36 → 6.73 | 22 → 5 | 1 → 0 | 1 |
+| 滑动开栏 · 拖动 | 100 | 186.0 → 142.8 | 7.38 → 5.75 | 9.06 → 7.55 | 20 → 5 | 0 | 1 |
+| 滑动开栏 · 松手 | 100 | 48.2 → 31.1 | 0.81 → 0.61 | 2.81 → 1.02 | 2 → 0 | 1 → 0 | 1 → 0 |
+| 滑动开栏 · 末次收尾 | 58 | 16.0 → 16.8 | 0.55 → 0.53 | 2.67 → 2.64 | 0 | 0 | 0 |
+| 命令关栏 | 110 | 144.5 → 133.4 | 6.17 → 5.99 | 8.36 → 8.10 | 17 → 12 | 1 → 2 | 1 |
+| 命令开栏 | 155 → 110 | 176.2 → 124.5 | 5.58 → 4.95 | 9.34 → 8.20 | 33 → 15 | 0 → 1 | 1 |
+
+开栏时滑动整段的高耗时步骤主要集中在拖动阶段，松手后也少了重复工作。滑动整段的 P95 基本持平，改善集中在 P99。最后一次吸附的耗时没有明显下降。关栏滑动整段从 192.1 到 198.2 毫秒，不能据此认为所有场景都提速。命令开栏组每 10 次输入少请求 45 帧，回到关栏时的请求数量。个别超过 16.67 毫秒的样本仍然存在。
+
+### 离屏输出
+
+另用独立进程分别测 #78 和最终实现。相同滑动路径，每组交替测三轮，去掉预热轮。在已请求绘制的步骤中每四步取第 1 和第 4 步，根图层构建场景后，计 `Scene.toImage(780, 1600)` 等待图像返回的时间，包含软件栅格、合成和读回，每组共 258 个样本。单位为毫秒。
+
+| 工具栏 | 全部采样步中位数 | 全部采样步 P95 | 拖动 P95 | 松手 P95 | 末次收尾 P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 关 | 25.12 → 20.43 | 42.61 → 39.29 | 45.20 → 38.49 | 40.17 → 41.94 | 42.61 → 39.13 |
+| 开 | 26.27 → 20.60 | 44.81 → 36.39 | 42.18 → 34.97 | 44.05 → 36.61 | 51.16 → 35.54 |
+
+独立进程的开栏与关栏计时一起下降，无法把离屏耗时变化全部归因于工具栏。保留图标阴影与画面颜色处理，未改动真机渲染后端。
+
+### 验证过的重复工作
+
+- 上一轮隔离了进度条绘制，离散滑块仍然为每次选页启动 75 毫秒的补间。现在手机分页下，未直接操作的滑块不显示分段刻度，随选页立即到位。直接拖动、键盘焦点及辅助功能开启时保留原生逐页分段。开启的工具栏全程可见，用户仍能手动关闭，无自动隐藏和定时恢复。
+- 在画廊报告选页时开始读当前页的收藏状态。能在下一次构建前完成的读取直接显示结果，避免先禁用收藏键再启用。构建时仍按原有身份绑定和校验，慢读仍显示加载状态，失效与重试路径保持不变。
+- 新手势打断上次吸附时，滚动状态可能在同一帧内先停再动。画廊按同一图片和控制器复用当前采样质量的 PhotoView 配置。持续移动用双线性采样，真正停稳后恢复原质量。没有增加位图缓存。
+- 以下计数来自 #78 和最终实现各自独立运行的整段对照。临时探针分别使用 `debugOnRebuildDirtyWidget` 和 `debugOnProfilePaint`。底栏整体绘制在 #78 已为零。逐步开启优化时，仅改变进度条与收藏读取就能消除大部分工具栏重复工作，图片控件构建仍为 30 次，复用图片配置后才减少。
+
+| 场景 | 全树构建 | 全树绘制 | PhotoView 构建 | 进度条绘制 | 收藏按钮构建 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 滑动关栏 | 1120 → 958 | 2528 → 2294 | 30 → 12 | 0 | 0 |
+| 滑动开栏 | 1824 → 982 | 3760 → 2286 | 30 → 12 | 80 → 8 | 16 → 0 |
+| 命令关栏 | 2075 → 2034 | 2055 | 25 | 0 | 10 → 9 |
+| 命令开栏 | 2550 → 1700 | 3535 → 1985 | 25 | 100 → 10 | 20 → 0 |
+
+本轮没有 Android 设备。Flutter 测试绑定的 FrameTiming 回调数量与推进的帧数不匹配，存在大量空白时长，无法据此报告 UI 或 Raster 线程帧时长。上述 Linux 调试计时与离屏采样受宿主负载、缓存和软件渲染影响，不能换算为 Android 帧率。仍需在同一台手机、同一章节核对快速拖动、命令连翻和最后一次吸附时的慢帧，尤其是未预热的大图及启用辅助功能的场景。
+
+### 合批检查
+
+- Flutter 58 个定向文件合批，789 项通过，23 项 Windows 专用用例跳过。覆盖画廊预取、快速翻页与缩放、收藏、触摸与键盘、辅助功能、TV 输入、连续模式和 #78 设置页两入口回归。
+- 新增手机连续手势用例逐步断言工具栏显示与透明度、页码、滑块值和最终位置，检查滑块绘制次数、未变化的收藏按钮和 PhotoView 构建次数。初版在末尾只推进模拟时钟，真实图片读取尚未结束导致超时。已改为等待图片就绪后单独检查手动收栏。300 页用例核对键盘、动态启用语义和直接拖动。
+- Python 脚本测试 359 项通过，7 项缺少 PowerShell 跳过。7 个 Dart 文件格式、Git 依赖、版本、导入结构、架构依赖、工具分析、Flutter 严格分析和 Git 空白检查通过。未在 Cloud 运行全量 Flutter 测试或本地打包。手机和 TV 共用 Android 构建，指定 `skip_tests=true`，工作流仍执行强制静态检查和产物校验。
+
+复跑合批测试时使用仓库指定的 Flutter SDK 和 Bash。静态检查沿用本篇上半部分的命令，把差异起点换成 `e96b3848`。
+
+```bash
+flutter test --no-pub --concurrency=3 -r expanded \
+  test/features/reader/{reader_exit_integration,automatic_reader_mode,auto_reading_viewport,bottom_actions,brightness,chapter_navigation_button,continuous_input,continuous_owner,current_image_viewport,display_image_provider,eink_refresh,gallery_input,gallery_page_continuity,gallery_precache,gallery_rotation,gesture_lifecycle,history_progress,image_cache_policy,image_favorite,image_favorite_actions,image_favorite_controller,image_favorite_swipe,image_precache,image_precache_pressure,image_selection,mobile_reader_chrome,mobile_reader_picture_sheet,page_layout,page_layout_settings,page_navigation,page_raster_cache,progress_accessibility,progress_navigation,reader_controller,reader_menu_lock,reader_menu_lock_position,scroll_aware_display_image,settings_effects,shell_favorite_notifications,shell_presentation,sidebar_binding,sidebar_disposal,slider_navigation,tv_input,viewport_binding,volume_controller}_test.dart \
+  test/foundation/{image_work,photo_view_controller_lifecycle,photo_view_image_ownership,read_image_provider,reader_image_provider,reader_diagnostics}_test.dart \
+  test/features/settings/{reader_settings_persistence,reader_side_margin}_test.dart \
+  test/components/{mobile_choice,sidebar_presentation,settings_save_host}_test.dart \
+  test/prime_migration/reader_color_effects_test.dart
 ```
