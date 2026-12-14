@@ -46,6 +46,11 @@ class ReaderPageRasterCache extends ChangeNotifier {
     }
   }
 
+  bool isDisplayedBy(Object owner) {
+    final entry = _displayed[owner];
+    return entry != null && _ready.containsKey(entry.$2);
+  }
+
   bool showing(int page) => _displayed.values.any(
     (entry) => entry.$1 == page && _ready.containsKey(entry.$2),
   );

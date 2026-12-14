@@ -83,9 +83,9 @@ class _RenderGalleryImage extends RenderProxyBox {
     _cache?.displayed(this, page, null);
     _page = page;
     if (_cache != cache) {
-      if (attached) _cache?.removeListener(markNeedsPaint);
+      if (attached) _cache?.removeListener(_cacheChanged);
       _cache = cache;
-      if (attached) cache.addListener(markNeedsPaint);
+      if (attached) cache.addListener(_cacheChanged);
     }
     if ((_filter == null) != (filter == null)) markNeedsCompositingBitsUpdate();
     _filter = filter;
@@ -95,16 +95,22 @@ class _RenderGalleryImage extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  void _cacheChanged() {
+    // A speculative raster may finish mid-drag. A still-resident fitted
+    // image cannot improve until its configuration or layout changes.
+    if (!_cache!.isDisplayedBy(this)) markNeedsPaint();
+  }
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _cache!.addListener(markNeedsPaint);
+    _cache!.addListener(_cacheChanged);
   }
 
   @override
   void detach() {
     _cache!.displayed(this, _page, null);
-    _cache!.removeListener(markNeedsPaint);
+    _cache!.removeListener(_cacheChanged);
     super.detach();
   }
 

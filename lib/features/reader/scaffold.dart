@@ -144,6 +144,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   var _colorPreview = ReaderColorPreview();
   final _chapterCover = ValueNotifier<Object?>(null);
   final _favoriteChanges = ValueNotifier(0);
+  late final _progress = ValueNotifier(widget.progress);
+  late final _animating = ValueNotifier(widget.data.animating);
 
   T _readBrightness<T extends Object>(Preference<T> field) =>
       widget.brightnessSettings?.read<T>(field) ??
@@ -220,6 +222,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     _menuMotion.dispose();
     _chapterCover.dispose();
     _favoriteChanges.dispose();
+    _progress.dispose();
+    _animating.dispose();
     widget.favoriteChanges.removeListener(_imageFavoritesChanged);
     unawaited(_favorites.dispose());
     _sidebarBinding.dispose();
@@ -235,6 +239,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   @override
   void didUpdateWidget(ReaderScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _progress.value = widget.progress;
+    _animating.value = widget.data.animating;
     if (!identical(oldWidget.favoriteChanges, widget.favoriteChanges)) {
       oldWidget.favoriteChanges.removeListener(_imageFavoritesChanged);
       widget.favoriteChanges.addListener(_imageFavoritesChanged);
@@ -387,8 +393,10 @@ class ReaderScaffoldState extends State<ReaderScaffold>
       child: Stack(
         children: [
           Positioned.fill(
-            child: AbsorbPointer(
-              absorbing: widget.data.animating,
+            child: ValueListenableBuilder(
+              valueListenable: _animating,
+              builder: (_, active, child) =>
+                  AbsorbPointer(absorbing: active, child: child),
               child: ExcludeFocus(
                 excluding:
                     !preparing && _isOpen && TvNavigation.enabledOf(context),
@@ -441,7 +449,11 @@ class ReaderScaffoldState extends State<ReaderScaffold>
                   opacity: _menuMotion,
                   child: _menuRegion(
                     visible: _isOpen,
-                    child: _bindBottom(usePrism),
+                    child: ValueListenableBuilder(
+                      valueListenable: _progress,
+                      builder: (_, progress, _) =>
+                          _bindBottom(usePrism, progress),
+                    ),
                   ),
                 ),
               ),
@@ -666,21 +678,40 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         : null;
   }
 
-  // PageView reports the new selection before the next shell build. Start
-  // the read here so a quick result can skip the transient loading icon.
-  // Binding again during build still covers invalidations and late arrivals.
-  void onGalleryPageChanged() {
-    if (_isOpen && _usesMobileChrome) {
-      _favorites.bind(widget.createFavoriteQuery());
+  // Within a phone gallery only the information, bottom controls and pointer
+  // gate depend on a turn. Ownership changes still require the full shell.
+  bool updateGalleryNavigation({
+    required int page,
+    required bool animating,
+    required bool onCommentsPage,
+    required ReaderProgressRequest Function() readProgress,
+  }) {
+    if (!mounted ||
+        !widget.data.gallery ||
+        !_usesMobileChrome ||
+        widget.data.onCommentsPage ||
+        onCommentsPage ||
+        _progress.value.maxPage == 0) {
+      return false;
     }
+    if (_progress.value.page != page) {
+      final next = readProgress();
+      if (next.identity != _progress.value.identity) return false;
+      // Begin early so a fast read can skip the transient loading icon.
+      if (_isOpen) _favorites.bind(widget.createFavoriteQuery());
+      _progress.value = next;
+    }
+    _animating.value = animating;
+    return true;
   }
 
-  Widget _bindBottom(bool usePrism) {
+  Widget _bindBottom(bool usePrism, ReaderProgressRequest progress) {
     _favorites.bind(widget.createFavoriteQuery());
     // ModalRoute lookups for the shortcut must not subscribe the whole reader
     // shell to the covering route. Keep the anchor above the buttons.
     return Builder(
-      builder: (origin) => _buildBottom(usePrism, usePrism ? origin : context),
+      builder: (origin) =>
+          _buildBottom(usePrism, usePrism ? origin : context, progress),
     );
   }
 
@@ -706,8 +737,11 @@ class ReaderScaffoldState extends State<ReaderScaffold>
     return _favoriteAction!;
   }
 
-  Widget _buildBottom(bool usePrism, BuildContext origin) {
-    final progress = widget.progress;
+  Widget _buildBottom(
+    bool usePrism,
+    BuildContext origin,
+    ReaderProgressRequest progress,
+  ) {
     final toggleAutomaticReading = widget.onToggleAutomaticReading;
     final work = widget.imageWork;
     final displayPage = progress.maxPage > 0
@@ -874,12 +908,15 @@ class ReaderScaffoldState extends State<ReaderScaffold>
           overflowAlignment: OverflowBarAlignment.end,
           children: [
             if (showPage)
-              ReaderPageInfo(
-                page: progress.page,
-                maxPage: progress.maxPage,
-                chapterTitle: widget.data.hasChapters
-                    ? widget.data.chapterTitle ?? 'E${progress.chapter}'
-                    : null,
+              ValueListenableBuilder(
+                valueListenable: _progress,
+                builder: (_, current, _) => ReaderPageInfo(
+                  page: current.page,
+                  maxPage: current.maxPage,
+                  chapterTitle: widget.data.hasChapters
+                      ? widget.data.chapterTitle ?? 'E${current.chapter}'
+                      : null,
+                ),
               ),
             if (showStatus)
               const ReaderStatusInfo(

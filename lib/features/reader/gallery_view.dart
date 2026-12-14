@@ -350,6 +350,21 @@ class GalleryModeState extends State<ReaderGalleryView>
     if (value == null) return;
     final delta = value - (_lastScrollPage ?? page.toDouble());
     _lastScrollPage = value;
+    // A released drag can spring back towards the selected page. Reversing
+    // the window here would evict the next fitted page just before another
+    // forward drag. Keep both visible pages and the user's look-ahead until
+    // the snap finishes. A finger, a command or a crossing still takes over.
+    final offset = (value - page) * _precacheDirection;
+    if (preCacheCount > 0 &&
+        fingers == 0 &&
+        navigation.state.pendingPage == null &&
+        _requestedPrecachePage == page + _precacheDirection &&
+        delta * _precacheDirection < 0 &&
+        offset >= 0 &&
+        offset < 1) {
+      if (value == page) _notePageRequest(page, _precacheDirection);
+      return;
+    }
     if (delta.abs() < .0001) return;
     // Page coordinates already account for horizontal RTL and vertical mode.
     _notePageRequest(

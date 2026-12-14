@@ -10,7 +10,7 @@ import 'scaffold.dart';
 import 'shell_data.dart';
 
 /// Widget composition is the only shell layer that knows the reader State.
-/// Page reports rebuild the shell while retaining the content subtree.
+/// Structural changes rebuild the shell while retaining the content subtree.
 class ReaderShellHost extends StatelessWidget {
   const ReaderShellHost({super.key, required this.reader, required this.child});
   final ReaderState reader;
@@ -18,7 +18,7 @@ class ReaderShellHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: reader.shellChanges,
+    listenable: reader.shellLayoutChanges,
     child: child,
     builder: (context, child) => ReaderScaffold(
       key: reader.scaffoldKey,

@@ -147,10 +147,12 @@ class ReaderState extends State<Reader>
   late final imageFavorites = HistoryScope.readImages(context);
   final _targetValidity = ValueNotifier(0);
   final _shellChanges = ValueNotifier(0);
+  final _shellLayoutChanges = ValueNotifier(0);
   ReaderImageViewController? _publishedViewport;
   bool _viewportPublicationPending = false;
   int _diagnosticsRequest = 0;
   Listenable get shellChanges => _shellChanges;
+  Listenable get shellLayoutChanges => _shellLayoutChanges;
 
   bool _allowsMobileDialogSurface() =>
       !scopedPreferences.read(ReaderPreferences.eInkRefreshEnabled);
@@ -214,7 +216,26 @@ class ReaderState extends State<Reader>
   }
 
   void updateShell() {
-    if (!_stateDisposed && mounted) _shellChanges.value++;
+    if (_stateDisposed || !mounted) return;
+    _shellLayoutChanges.value++;
+    _shellChanges.value++;
+  }
+
+  void updateGalleryShell() {
+    if (_stateDisposed || !mounted) return;
+    final shell = scaffoldKey.currentState;
+    if (shell == null ||
+        !shell.updateGalleryNavigation(
+          page: page,
+          animating: isPageAnimating,
+          onCommentsPage: isOnChapterCommentsPage,
+          readProgress: createProgressRequest,
+        )) {
+      updateShell();
+      return;
+    }
+    // Revalidate pending taps and gestures even when the layout stays put.
+    _shellChanges.value++;
   }
 
   void onViewportChanged(ReaderImageViewController viewport, bool attached) {
@@ -988,10 +1009,7 @@ class ReaderState extends State<Reader>
     if (_sessionClosing != null || _sessionFrozen) return;
     _updateScreenAwake();
     _cancelOutdatedLayout();
-    // PageController and the gallery's active-page notifier own page motion.
-    // Page/animation changes only refresh shell input and presentation; chapter,
-    // layout and settings changes still rebuild the content through update().
-    updateShell();
+    updateGalleryShell();
   }
 
   void update() {
@@ -2043,6 +2061,7 @@ class ReaderState extends State<Reader>
     _imageCachePolicy.dispose();
     disposeReaderWindow();
     _targetValidity.dispose();
+    _shellLayoutChanges.dispose();
     _shellChanges.dispose();
     super.dispose();
   }

@@ -155,6 +155,74 @@ void main() {
       },
     );
 
+    testWidgets(
+      'interrupted $direction snap back keeps the same look-ahead load',
+      (tester) async {
+        final fixture = _Fixture(cache, direction, initialPage: 3);
+        try {
+          await fixture.mount(tester);
+          for (final page in [2, 3, 4]) {
+            fixture.read(page).complete();
+          }
+          await fixture.flush(tester, () => fixture.gallery.autoReadingReady);
+          final position = fixture.gallery.controller.position;
+          final origin = position.pixels;
+          Future<void> move(double pages) async {
+            position.jumpTo(origin + position.viewportDimension * pages);
+            await tester.pump();
+          }
+
+          await move(.30);
+          final ahead = fixture.provider(5);
+          expect(cache.statusForKey(ahead).pending, isTrue);
+          final original = cache.putIfAbsent(
+            ahead,
+            () => throw StateError('pending'),
+          );
+          // A small step back towards 3 without a finger isn't a reverse
+          // turn. Interrupt the return and continue towards 4.
+          await move(.20);
+          expect(cache.statusForKey(ahead).pending, isTrue);
+          await move(.35);
+          expect(
+            cache.putIfAbsent(ahead, () => throw StateError('pending')),
+            same(original),
+          );
+          expect(fixture.read(5).loads, 1);
+
+          // Settling must release the speculative job. Moving across the
+          // selected page must immediately warm the opposite window.
+          await move(0);
+          await fixture.flush(tester, () => !cache.statusForKey(ahead).pending);
+          await move(-.20);
+          final behind = fixture.provider(1);
+          expect(cache.statusForKey(behind).pending, isTrue);
+
+          // A real drag back towards 3 must reverse immediately, even
+          // before it reaches 3, unlike the unassisted return above.
+          final gesture = await tester.startGesture(
+            tester.getCenter(find.byType(PageView)),
+          );
+          final forward = direction == 'vertical'
+              ? const Offset(0, -21)
+              : Offset(direction == 'rtl' ? 21 : -21, 0);
+          await gesture.moveBy(forward);
+          await tester.pump();
+          await gesture.moveBy(forward);
+          await tester.pump();
+          expect(
+            position.pixels,
+            inExclusiveRange(origin - position.viewportDimension * .20, origin),
+          );
+          expect(cache.statusForKey(behind).pending, isFalse);
+          await gesture.up();
+          expect(fixture.navigation.state.page, 3);
+        } finally {
+          await fixture.dispose(tester);
+        }
+      },
+    );
+
     testWidgets('an animated $direction command warms before selected', (
       tester,
     ) async {

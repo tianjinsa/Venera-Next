@@ -857,8 +857,8 @@ void main() {
         final edgeFinder = find.byWidgetPredicate(isEdge);
         var edges = <RenderObject>{};
         void expectWork(int pageUpdates) {
-          expect(builds['shell'], pageUpdates);
-          expect(builds['brightness'], pageUpdates);
+          expect(builds['shell'] ?? 0, 0);
+          expect(builds['brightness'] ?? 0, 0);
           expect(builds['progress'], pageUpdates);
           // Page number changes can repaint the shell once. Neither the
           // thumb's follow-up frames nor the heart should repaint its peers.
@@ -927,8 +927,28 @@ void main() {
           );
           expect(shell.isOpen, open);
           expect(reader.preferenceSnapshots, lessThanOrEqualTo(6));
-          expectWork(6);
+          expectWork(3);
         }
+        bool artworkBlocked() => tester
+            .widgetList<AbsorbPointer>(
+              find.ancestor(
+                of: find.byType(ReaderColorEffects),
+                matching: find.byType(AbsorbPointer),
+              ),
+            )
+            .any((gate) => gate.absorbing);
+        builds.clear();
+        expect(artworkBlocked(), isFalse);
+        expect(reader.toPage(6), isTrue);
+        await tester.pump();
+        expect(reader.isPageAnimating, isTrue);
+        expect(artworkBlocked(), isTrue);
+        await frames(60);
+        expect(reader.isPageAnimating, isFalse);
+        expect(artworkBlocked(), isFalse);
+        expect(reader.page, 6);
+        expectProgress();
+        expectWork(1);
         await tester.tap(edgeFinder.first);
         await frames(60);
         expect(reader.page, 1);
@@ -4522,6 +4542,60 @@ void main() {
       );
     }
   }
+
+  testWidgets('new look-ahead raster leaves resident artwork untouched', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    final fixture = await _ReaderFixture.create(
+      tester,
+      largeImages: true,
+      imageCount: 4,
+    );
+    try {
+      appdata.settings['readerLineEnhancement'] = true;
+      appdata.settings['preloadImageCount'] = 2;
+      await fixture.mount(
+        tester,
+        pushed: false,
+        withWindow: false,
+        mobile: true,
+      );
+      final reader = fixture.readerKey.currentState!;
+      final gallery = reader.imageViewController! as GalleryModeState;
+      final cache = gallery.pageRasters;
+      await _pumpUntil(
+        tester,
+        () => cache.showing(1) && cache.count == 2 && !cache.busy,
+      );
+      await tester.pumpAndSettle();
+      final image = tester.renderObject(
+        _paintedImages(find.byType(ReaderScaffold)).first,
+      );
+      final presentation = image.parent!;
+      var paints = 0;
+      debugProfilePaintsEnabled = true;
+      debugOnProfilePaint = (object) {
+        if (object == presentation) paints++;
+      };
+      gallery.cache(2);
+      await _pumpUntil(tester, () => cache.count == 3 && !cache.busy);
+      await tester.pump();
+      expect(cache.showing(1), isTrue);
+      expect(cache.showing(3), isFalse);
+      expect(paints, 0);
+      final photo = gallery.photoViewControllers[1]!;
+      photo.scale = photo.scale! * 2;
+      await _pumpUntil(tester, () => !cache.showing(1));
+      expect(paints, greaterThan(0));
+    } finally {
+      debugOnProfilePaint = null;
+      debugProfilePaintsEnabled = false;
+      await fixture.dispose(tester);
+    }
+  });
 
   testWidgets('prepared gallery slides directly while progress drains', (
     tester,
