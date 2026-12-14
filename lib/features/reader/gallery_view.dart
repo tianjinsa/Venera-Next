@@ -694,13 +694,12 @@ class GalleryModeState extends State<ReaderGalleryView>
           final colors = ReaderPageColors.maybeOf(context);
           Widget status(Widget child) =>
               prepared ? ReaderPageColors.apply(context, child) : child;
-          Widget photo([VoidCallback? reload]) => ValueListenableBuilder(
-            valueListenable: scrolling,
-            builder: (_, moving, _) => PhotoView(
+          Widget photo([VoidCallback? reload]) {
+            PhotoView view(FilterQuality quality) => PhotoView(
               backgroundDecoration: prepared && colors != null
                   ? BoxDecoration(color: colors.background(decoration.color!))
                   : decoration,
-              filterQuality: moving ? FilterQuality.low : FilterQuality.medium,
+              filterQuality: quality,
               controller: controller,
               imageProvider: image,
               fit: BoxFit.contain,
@@ -721,8 +720,18 @@ class GalleryModeState extends State<ReaderGalleryView>
                   ),
                 ),
               ),
-            ),
-          );
+            );
+            // A new drag can interrupt the previous snap and report idle
+            // and moving before the same frame. Reuse the configuration
+            // when the effective sampling quality did not change.
+            late final moving = view(FilterQuality.low);
+            late final still = view(FilterQuality.medium);
+            return ValueListenableBuilder(
+              valueListenable: scrolling,
+              builder: (_, inMotion, _) => inMotion ? moving : still,
+            );
+          }
+
           return data.showImageDimensions || data.observeImageReadiness
               ? ReaderImageDimensions(
                   image: image,

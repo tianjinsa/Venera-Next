@@ -76,7 +76,7 @@ class ReaderImageFavoriteController {
           status == ReaderImageFavoriteStatus.uncollected ||
           status == ReaderImageFavoriteStatus.selectImage);
 
-  /// Called while building; the synchronous state change needs no notification.
+  /// Called before or during a shell build that will show the new status.
   void bind(ReaderImageFavoriteQuery? query) {
     if (_disposed ||
         (_query?.key == query?.key &&

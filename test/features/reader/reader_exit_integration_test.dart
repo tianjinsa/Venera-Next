@@ -683,6 +683,115 @@ void main() {
   }
 
   testWidgets(
+    'phone gallery keeps its toolbar and live progress through rapid swipes',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 2
+        ..physicalSize = const Size(780, 1600);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(tester, imageCount: 12);
+      try {
+        appdata.settings['showPageNumberInReader'] = true;
+        appdata.settings['enablePageAnimation'] = true;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          withWindow: false,
+          mobile: true,
+        );
+        final reader = fixture.readerKey.currentState!;
+        final gallery = reader.imageViewController! as GalleryModeState;
+        final shell = reader.scaffoldKey.currentState!;
+        shell.openOrClose();
+        await tester.pumpAndSettle();
+        final gear = tester.element(find.byIcon(Icons.settings));
+        final slider = find.descendant(
+          of: find.byType(ReaderBottomBar),
+          matching: find.byType(Slider),
+        );
+        final track = tester.renderObject(find.byType(ReaderProgressSlider));
+        final bars = tester
+            .widgetList<FadeTransition>(
+              find.ancestor(
+                of: find.byType(ReaderBottomBar),
+                matching: find.byType(FadeTransition),
+              ),
+            )
+            .map((bar) => bar.opacity)
+            .toList();
+        expect(bars, isNotEmpty);
+        var trackPaints = 0, actions = 0, photos = 0;
+        debugProfilePaintsEnabled = true;
+        debugOnProfilePaint = (object) {
+          if (object == track) trackPaints++;
+        };
+        debugOnRebuildDirtyWidget = (element, _) {
+          if (element.widget is ReaderChromeAction) actions++;
+          if (element.widget is PhotoView) photos++;
+        };
+        var page = reader.page, changes = 0;
+        Future<void> step() async {
+          await tester.pump(const Duration(microseconds: 8333));
+          expect(shell.isOpen, isTrue);
+          expect(bars.map((animation) => animation.value), everyElement(1.0));
+          if (reader.page == page) return;
+          page = reader.page;
+          changes++;
+          expect(tester.widget<Slider>(slider).value, page.toDouble());
+          expect(
+            tester.widget<ReaderPageInfo>(find.byType(ReaderPageInfo)).page,
+            page,
+          );
+        }
+
+        // Interrupt each snap with the next drag, including a pointer down
+        // and a move before the same frame. Only the final turn settles.
+        for (var turn = 0; turn < 10; turn++) {
+          final pointer = await tester.startGesture(const Offset(360, 400));
+          for (var i = 0; i < 10; i++) {
+            await pointer.moveBy(const Offset(-34, 0));
+            await step();
+          }
+          await pointer.up();
+          for (var i = 0; i < 10; i++) {
+            await step();
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 4)),
+          );
+        }
+        for (var i = 0; i < 100; i++) {
+          await step();
+        }
+        expect(changes, greaterThanOrEqualTo(7));
+        expect(gallery.controller.page, closeTo(page, .001));
+        expect(gallery.controller.position.isScrollingNotifier.value, isFalse);
+        expect(tester.element(find.byIcon(Icons.settings)), same(gear));
+        expect(trackPaints, changes);
+        expect(
+          actions,
+          0,
+          reason: 'Unchanged local favorites should not flash loading icons',
+        );
+        expect(photos, lessThanOrEqualTo(changes + 6));
+        // Allow actual file reads to finish outside the fake frame clock.
+        await _pumpUntil(tester, () => gallery.autoReadingReady);
+        shell.openOrClose();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(shell.isOpen, isFalse);
+        expect(bars.first.value, 0);
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+        debugOnProfilePaint = null;
+        debugProfilePaintsEnabled = false;
+        await fixture.dispose(tester);
+      }
+    },
+    semanticsEnabled: false,
+  );
+
+  testWidgets(
     'phone gallery reports progress without rebuilding unrelated chrome',
     (tester) async {
       tester.view

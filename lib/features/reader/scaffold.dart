@@ -666,6 +666,15 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         : null;
   }
 
+  // PageView reports the new selection before the next shell build. Start
+  // the read here so a quick result can skip the transient loading icon.
+  // Binding again during build still covers invalidations and late arrivals.
+  void onGalleryPageChanged() {
+    if (_isOpen && _usesMobileChrome) {
+      _favorites.bind(widget.createFavoriteQuery());
+    }
+  }
+
   Widget _bindBottom(bool usePrism) {
     _favorites.bind(widget.createFavoriteQuery());
     // ModalRoute lookups for the shortcut must not subscribe the whole reader
@@ -787,6 +796,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         if (usePrism) RepaintBoundary(child: favorite) else favorite,
         ..._bottomActions!,
       ],
+      followPage: usePrism && widget.data.gallery,
       page: progress.page,
       maxPage: progress.maxPage,
       reversed: progress.reversed,

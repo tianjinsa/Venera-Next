@@ -6,8 +6,12 @@ import 'package:venera_next/features/reader/progress_bar.dart';
 import 'package:venera_next/foundation/appdata.dart';
 
 class _Fixture {
-  _Fixture({this.reversed = false, this.textDirection = TextDirection.ltr});
-  final bool reversed;
+  _Fixture({
+    this.followPage = false,
+    this.reversed = false,
+    this.textDirection = TextDirection.ltr,
+  });
+  final bool followPage, reversed;
   final TextDirection textDirection;
   final before = FocusNode(), after = FocusNode();
   final calls = <int>[];
@@ -34,6 +38,7 @@ class _Fixture {
                       page: page,
                       maxPage: count,
                       reversed: reversed,
+                      followPage: followPage,
                       onChanged: (value) => setState(() {
                         calls.add(value);
                         page = value;
@@ -174,6 +179,65 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'a following gallery slider restores single-page focus and accessibility steps',
+    (tester) async {
+      final f = _Fixture(followPage: true)..count = 300;
+      await f.mount(tester);
+      Slider track() => tester.widget<Slider>(find.byType(Slider));
+      expect(track().divisions, isNull);
+      f.rebuild(() => f.page = 80);
+      await tester.pump();
+      expect(track().value, 80);
+      expect(tester.binding.transientCallbackCount, 0);
+      await f.focusSlider(tester);
+      await tester.pump();
+      expect(track().divisions, 299);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(f.page, 81);
+      f.after.requestFocus();
+      await tester.pumpAndSettle();
+      expect(track().divisions, isNull);
+      final semantics = tester.ensureSemantics();
+      try {
+        await tester.pump();
+        expect(track().divisions, 299);
+        final node = tester.getSemantics(
+          find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.label == 'Page',
+          ),
+        );
+        expect(node.getSemanticsData().increasedValue, 'Page 82 / 300');
+        tester.binding.performSemanticsAction(
+          SemanticsActionEvent(
+            type: SemanticsAction.decrease,
+            viewId: tester.view.viewId,
+            nodeId: node.id,
+          ),
+        );
+        await tester.pump();
+        expect(f.page, 80);
+      } finally {
+        semantics.dispose();
+      }
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(find.byType(ReaderProgressSlider));
+      final pointer = await tester.startGesture(rect.center);
+      await pointer.moveBy(const Offset(32, 0));
+      await tester.pump();
+      expect(track().divisions, 299);
+      await pointer.moveTo(Offset(rect.right - 24, rect.center.dy));
+      await tester.pump();
+      expect(f.page, 300);
+      await pointer.up();
+      await tester.pumpAndSettle();
+      expect(track().divisions, isNull);
+      await f.dispose(tester);
+    },
+    semanticsEnabled: false,
+  );
+
   testWidgets('two-page slider selects page two past its midpoint', (
     tester,
   ) async {

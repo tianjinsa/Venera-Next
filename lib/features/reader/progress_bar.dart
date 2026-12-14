@@ -22,6 +22,7 @@ class ReaderBottomBar extends StatefulWidget {
     required this.onPrevious,
     required this.onNext,
     this.progressIdentity,
+    this.followPage = false,
     this.usePrism = false,
     this.previousTooltip,
     this.nextTooltip,
@@ -38,6 +39,7 @@ class ReaderBottomBar extends StatefulWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final Object? progressIdentity;
+  final bool followPage;
   final String? previousTooltip, nextTooltip;
 
   @override
@@ -118,8 +120,7 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                 const SizedBox(width: 8),
                 previous,
                 Expanded(
-                  // The discrete thumb animates on each selected page.
-                  // Keep those ticks local to the track.
+                  // Keep press, focus and slider animations local to the track.
                   child: RepaintBoundary(
                     child: ReaderProgressSlider(
                       key: ValueKey((bar.progressIdentity, bar.isOpen)),
@@ -127,6 +128,7 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
                       maxPage: bar.maxPage,
                       reversed: bar.reversed,
                       enabled: bar.isOpen,
+                      followPage: bar.followPage,
                       onChanged: bar.onPageChanged,
                     ),
                   ),
@@ -224,7 +226,7 @@ class _ReaderBottomBarState extends State<ReaderBottomBar> {
   }
 }
 
-class ReaderProgressSlider extends StatelessWidget {
+class ReaderProgressSlider extends StatefulWidget {
   const ReaderProgressSlider({
     super.key,
     required this.page,
@@ -232,24 +234,67 @@ class ReaderProgressSlider extends StatelessWidget {
     required this.reversed,
     required this.onChanged,
     this.enabled = true,
+    this.followPage = false,
   });
   final int page;
   final int maxPage;
   final bool reversed;
   final ValueChanged<int> onChanged;
   final bool enabled;
+  final bool followPage;
+
+  @override
+  State<ReaderProgressSlider> createState() => _ReaderProgressSliderState();
+}
+
+class _ReaderProgressSliderState extends State<ReaderProgressSlider> {
+  final _focus = FocusNode();
+  bool _scrubbing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_inputChanged);
+    WidgetsBinding.instance.addSemanticsEnabledListener(_inputChanged);
+  }
+
+  void _inputChanged() {
+    if (widget.followPage) setState(() {});
+  }
+
+  void _setScrubbing(bool active) {
+    if (_scrubbing != active) setState(() => _scrubbing = active);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeSemanticsEnabledListener(_inputChanged);
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final count = maxPage < 1 ? 1 : maxPage;
-    final displayPage = page.clamp(1, count);
-    final interactive = enabled && count > 1;
+    final count = widget.maxPage < 1 ? 1 : widget.maxPage;
+    final displayPage = widget.page.clamp(1, count);
+    final interactive = widget.enabled && count > 1;
+    final onChanged = widget.onChanged;
+    // Material animates a discrete thumb for another 75 ms on each
+    // selection. A passive track can follow the page immediately. Preserve
+    // discrete steps for keyboard, accessibility and direct scrubbing.
+    final steps =
+        !widget.followPage ||
+        _scrubbing ||
+        _focus.hasFocus ||
+        WidgetsBinding.instance.semanticsEnabled;
     return MergeSemantics(
       child: Semantics(
         label: 'Page'.tl,
         child: Directionality(
           // Reading direction is independent of the interface language.
-          textDirection: reversed ? TextDirection.rtl : TextDirection.ltr,
+          textDirection: widget.reversed
+              ? TextDirection.rtl
+              : TextDirection.ltr,
           child: CallbackShortcuts(
             bindings: interactive
                 ? {
@@ -280,7 +325,14 @@ class ReaderProgressSlider extends StatelessWidget {
                   value: displayPage.toDouble(),
                   min: 1,
                   max: count.toDouble(),
-                  divisions: count > 1 ? count - 1 : null,
+                  divisions: steps && count > 1 ? count - 1 : null,
+                  focusNode: _focus,
+                  onChangeStart: widget.followPage
+                      ? (_) => _setScrubbing(true)
+                      : null,
+                  onChangeEnd: widget.followPage
+                      ? (_) => _setScrubbing(false)
+                      : null,
                   onChanged: interactive
                       ? (value) => onChanged(value.round())
                       : null,

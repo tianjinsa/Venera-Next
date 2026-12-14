@@ -175,6 +175,7 @@ class ReaderImagesHost extends StatelessWidget {
           if (!canAct() || !identical(reader.controller.content, content)) {
             return;
           }
+          shell.onGalleryPageChanged();
           reader.updateShell();
           if (comments && shell.isOpen) shell.openOrClose();
           if (refreshEInk) shell.requestEInkRefresh();
