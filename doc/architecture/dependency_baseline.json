@@ -641,6 +641,7 @@
     "features/agent/agent_tools_code.dart",
     "features/agent/agent_tools_cover.dart",
     "features/agent/agent_tools_library.dart",
+    "features/agent/agent_turn_list.dart",
     "features/agent/agent_turn_view.dart",
     "features/agent/agent_web_readability.dart",
     "features/agent/agent_web_reader.dart",

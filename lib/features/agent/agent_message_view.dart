@@ -15,6 +15,7 @@ import 'agent_image_view.dart';
 import 'agent_models.dart';
 import 'agent_markdown.dart';
 import 'agent_text_view.dart';
+import 'agent_turn_list.dart';
 import 'agent_stream_tail.dart';
 
 class AgentUserMessageView extends StatelessWidget {
@@ -614,24 +615,28 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
 
   void _ready(AgentDocument chunks) {
     if (!mounted) return;
+    final history = widget.livePart == null && !_finishing;
+    if (history) {
+      _fromTop = AgentTurnList.prepareMarkdown(context) == AxisDirection.down;
+    }
     setState(() => _prepared = chunks);
-    // One long answer may itself contain many Markdown blocks. Mount the
-    // bottom first, preserving both selection and keys as the column grows.
+    // Stage from the edge nearest the reader so already visible paragraphs
+    // stay put even when the reply spans several viewports.
     if (_queue!.frameBatched &&
         !_queue!.restoring &&
-        widget.livePart == null &&
-        !_finishing &&
+        history &&
         chunks.length > 2) {
-      _firstChunk = chunks.length - 2;
+      _hiddenChunks = chunks.length - 2;
       void extend(Duration _) {
-        if (!mounted || !identical(_prepared, chunks) || _firstChunk == 0) {
+        if (!mounted || !identical(_prepared, chunks) || _hiddenChunks == 0) {
           return;
         }
+        AgentTurnList.prepareMarkdown(context);
         setState(() {
-          _firstChunk = math.max(0, _firstChunk - 2);
+          _hiddenChunks = math.max(0, _hiddenChunks - 2);
           _presentation = null;
         });
-        if (_firstChunk > 0) {
+        if (_hiddenChunks > 0) {
           WidgetsBinding.instance.addPostFrameCallback(extend);
         }
       }
@@ -640,7 +645,8 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     }
   }
 
-  int _firstChunk = 0;
+  int _hiddenChunks = 0;
+  bool _fromTop = false;
   final _chunkKeys = <int, GlobalKey>{};
 
   static final _seen = Expando<bool>();
@@ -838,7 +844,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     }
     if (_requested != _visible) {
       _requested = _visible;
-      _firstChunk = 0;
+      _hiddenChunks = 0;
       _prepared = _queue!.request(
         this,
         widget.versionKey,
@@ -850,7 +856,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
     final chunks = _prepared;
     _queue!.setLayoutPending(
       this,
-      widget.livePart == null && (chunks == null || _firstChunk > 0),
+      widget.livePart == null && (chunks == null || _hiddenChunks > 0),
     );
     if (chunks == null) {
       // Preserve the last laid-out prefix while the next slice is in flight.
@@ -858,8 +864,14 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       if (_previous != null && _visible.startsWith(_rendered)) {
         return _previous!;
       }
+      // During a drag, reserve room for the incoming response. Otherwise a
+      // short placeholder can expose the turn beyond it for just one frame.
+      final list = context.findAncestorWidgetOfExactType<AgentTurnList>();
       return SizedBox(
-        height: 56,
+        height:
+            widget.livePart == null && !_finishing && list?.reading() == true
+            ? MediaQuery.sizeOf(context).height / 2
+            : 56,
         child: Center(
           child: SizedBox(
             width: 48,
@@ -898,6 +910,8 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       );
     }
 
+    final start = _fromTop ? 0 : _hiddenChunks;
+    final end = _fromTop ? chunks.length - _hiddenChunks : chunks.length;
     final region = SelectionArea(
       onSelectionChanged: widget.livePart == null
           ? null
@@ -908,7 +922,7 @@ class _CachedMarkdownState extends State<_CachedMarkdown> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = _firstChunk; i < chunks.length; i++)
+          for (var i = start; i < end; i++)
             Padding(
               key: ValueKey(i),
               padding: EdgeInsets.only(top: i == 0 ? 0 : 14),

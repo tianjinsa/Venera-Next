@@ -39,6 +39,7 @@ import 'agent_queue_view.dart';
 import 'agent_session.dart';
 import 'agent_settings_page.dart';
 import 'agent_showcase_view.dart';
+import 'agent_turn_list.dart';
 import 'agent_turn_view.dart';
 
 enum _AgentAttachmentType { images, files }
@@ -1061,6 +1062,8 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback(grow);
   }
 
+  bool _readingHistory() => !_followOutput && !_preparing;
+
   Widget _timeline(AgentController controller, double bottomClearance) {
     if (_timelineConversation != controller.conversation.id &&
         (_deferred || _selectedTail) &&
@@ -1077,57 +1080,65 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       index: earlier - i - 1,
       child: _turn(controller, center - i - 1),
     );
-    return CustomScrollView(
-      key: const ValueKey('agent-messages'),
-      controller: _scroll,
-      center: _tail,
-      scrollCacheExtent: const ScrollCacheExtent.pixels(100),
-      anchor: center == 0 ? 0 : 1,
-      semanticChildCount: earlier + _turnStarts.length - center,
-      slivers: [
-        if (center > earlier)
-          SliverToBoxAdapter(
-            child: Center(
-              child: TextButton(
-                onPressed: () => setState(() => _earlier += _batch),
-                child: const Text('加载更早的消息'),
-              ),
-            ),
-          ),
-        if (earlier > 0)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            sliver: ValueListenableBuilder<int>(
-              valueListenable: _initialRows,
-              builder: (_, limit, _) => SliverList.builder(
-                key: _historyList,
-                itemCount: limit < _batch ? math.min(limit, earlier) : earlier,
-                addSemanticIndexes: false,
-                itemBuilder: (_, i) => i < _batch
-                    ? mountedTurns.putIfAbsent(i, () => earlierTurn(i))
-                    : earlierTurn(i),
-              ),
-            ),
-          ),
-        SliverPadding(
-          key: _tail,
-          padding: EdgeInsets.fromLTRB(
-            20,
-            center == 0 ? 12 : 0,
-            20,
-            bottomClearance + 4,
-          ),
-          sliver: SliverList.builder(
-            key: _recentList,
-            itemCount: _turnStarts.length - center,
-            addSemanticIndexes: false,
-            itemBuilder: (_, i) => IndexedSemantics(
-              index: earlier + i,
-              child: _turn(controller, center + i),
+    final slivers = <Widget>[
+      if (center > earlier)
+        SliverToBoxAdapter(
+          child: Center(
+            child: TextButton(
+              onPressed: () => setState(() => _earlier += _batch),
+              child: const Text('加载更早的消息'),
             ),
           ),
         ),
-      ],
+      if (earlier > 0)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          sliver: ValueListenableBuilder<int>(
+            valueListenable: _initialRows,
+            builder: (_, limit, _) => AgentTurnList(
+              key: _historyList,
+              itemCount: limit < _batch ? math.min(limit, earlier) : earlier,
+              reading: _readingHistory,
+              itemBuilder: (_, i) => i < _batch
+                  ? mountedTurns.putIfAbsent(i, () => earlierTurn(i))
+                  : earlierTurn(i),
+            ),
+          ),
+        ),
+      SliverPadding(
+        key: _tail,
+        padding: EdgeInsets.fromLTRB(
+          20,
+          center == 0 ? 12 : 0,
+          20,
+          bottomClearance + 4,
+        ),
+        sliver: AgentTurnList(
+          key: _recentList,
+          itemCount: _turnStarts.length - center,
+          reading: _readingHistory,
+          itemBuilder: (_, i) => IndexedSemantics(
+            index: earlier + i,
+            child: _turn(controller, center + i),
+          ),
+        ),
+      ),
+    ];
+    return ValueListenableBuilder<bool>(
+      valueListenable: _belowBottom,
+      builder: (_, away, _) => CustomScrollView(
+        key: const ValueKey('agent-messages'),
+        controller: _scroll,
+        center: _tail,
+        // Leave entry and streaming cheap. While browsing, give the worker
+        // a head start before showing the next turn beyond a placeholder.
+        scrollCacheExtent: away && _readingHistory()
+            ? const ScrollCacheExtent.viewport(1)
+            : const ScrollCacheExtent.pixels(100),
+        anchor: center == 0 ? 0 : 1,
+        semanticChildCount: earlier + _turnStarts.length - center,
+        slivers: slivers,
+      ),
     );
   }
 

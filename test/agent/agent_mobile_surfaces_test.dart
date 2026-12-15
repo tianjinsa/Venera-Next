@@ -159,15 +159,19 @@ void main() {
       final list = find.byKey(const ValueKey('agent-messages'));
       ScrollPosition position() =>
           tester.widget<ScrollView>(list).controller!.position;
+      Future<void> nextFrame() async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 2)),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
       Future<void> observe(AgentConversation target) async {
         final tail = find.text('tail ${target.title}', findRichText: true);
         var visible = 0;
         Rect? first;
         for (var i = 0; i < 300; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 2)),
-          );
-          await tester.pump(const Duration(milliseconds: 16));
+          await nextFrame();
           if (controller.conversation.id != target.id ||
               list.evaluate().isEmpty) {
             continue;
@@ -189,7 +193,13 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(position().extentAfter, greaterThan(100));
         await tester.tap(_toolbarButton('历史对话'));
-        await tester.pumpAndSettle();
+        // The drag can start parsing offscreen replies. Let the worker port
+        // deliver them during the sheet animation, just as in observe().
+        for (var i = 0; i < 300; i++) {
+          await nextFrame();
+          if (!tester.binding.hasScheduledFrame) break;
+        }
+        expect(tester.binding.hasScheduledFrame, isFalse);
         await tester.tap(find.byKey(ValueKey('history-${target.id}')));
         await observe(target);
       }
