@@ -3,11 +3,35 @@ import 'dart:io';
 
 import 'package:dio/io.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/foundation/operation_failure.dart';
 import 'package:venera_next/network/app_dio.dart';
 import 'package:venera_next/network/request_scope.dart';
 import 'package:venera_next/network/shared_request_stream.dart';
 
 void main() {
+  test('source cancellation only ignores expected stop signals', () async {
+    final deadline = DioException.requestCancelled(
+      requestOptions: RequestOptions(),
+      reason: TimeoutException('cleanup deadline'),
+    );
+    const retired = OperationFailure(
+      message: 'retired',
+      kind: FailureKind.cancelled,
+    );
+    for (final error in [retired, deadline]) {
+      final source = StreamController<int>(
+        onCancel: () => Future<void>.error(error),
+      );
+      final shared = SharedRequestStream<int>((_) => source.stream, (_) {});
+      final subscription = shared.stream.listen((_) {});
+      await expectLater(
+        subscription.cancel(),
+        error == retired ? completes : throwsA(same(error)),
+      );
+      await source.close();
+    }
+  });
+
   test(
     'starts only on listen and unlistened handles do not retain work',
     () async {

@@ -8,8 +8,9 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:venera_next/foundation/cache_manager.dart';
+import 'package:venera_next/foundation/js_engine.dart'
+    show isJsResourceReleaseFailure;
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/network/request_scope.dart';
 import 'package:venera_next/network/image_loading_config.dart';
@@ -75,11 +76,10 @@ abstract class BaseImageProvider<T extends BaseImageProvider<T>>
   static int get debugActiveLoadCount => _lifecycle.activeCount;
 
   static bool isCancellation(Object error) =>
-      error is ImageProviderLoadCancelled ||
-      error is RequestCancelled ||
-      (error is DioException && CancelToken.isCancel(error));
+      error is ImageProviderLoadCancelled || isRequestCancellation(error);
 
   static bool isCleanupFailure(Object error) =>
+      isJsResourceReleaseFailure(error) ||
       error is ImageLoadingConfigFailure ||
       error is ImageLoadingConfigCleanupFailure ||
       error is ImageHttpCleanupFailure ||

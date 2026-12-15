@@ -5,6 +5,28 @@ import 'package:venera_next/features/comic_source/source_failure.dart';
 import 'package:venera_next/network/request_scope.dart';
 
 void main() {
+  test('reporting once preserves the original failure for later owners', () {
+    final cause = StateError('original failure');
+    final stack = StackTrace.fromString('original stack');
+    final original = OperationFailure(
+      message: 'source failed',
+      cause: cause,
+      stackTrace: stack,
+    );
+    expect(shouldReportRequestFailure(original), isTrue);
+    final reported = Res<int>.fromException(
+      original,
+      StackTrace.current,
+      reported: true,
+    );
+    final forwarded = Res<String>.fromErrorRes(reported);
+    expect(forwarded.failure!.cause, same(cause));
+    expect(forwarded.failure!.stackTrace, same(stack));
+    expect(shouldReportRequestFailure(forwarded.failure!), isFalse);
+    expect(forwarded.throwIfError, throwsA(same(reported.failure)));
+    expect(shouldReportRequestFailure(original), isTrue);
+  });
+
   test(
     'request cancellation survives result forwarding with its stack',
     () async {

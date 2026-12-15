@@ -8,6 +8,21 @@ class RequestCancelled extends OperationFailure {
     : super(message: 'Request cancelled', kind: FailureKind.cancelled);
 }
 
+/// A cancellation signal may have crossed a source result or a Dio adapter.
+/// A timeout or a real error used as the cancellation reason still matters.
+bool isRequestCancellation(Object error) {
+  if (error is FailureDetails) return error.kind == FailureKind.cancelled;
+  if (error is! DioException || !CancelToken.isCancel(error)) return false;
+  final reason = error.error;
+  return reason == null ||
+      reason is String ||
+      (reason is FailureDetails && reason.kind == FailureKind.cancelled);
+}
+
+bool shouldReportRequestFailure(Object error) =>
+    !isRequestCancellation(error) &&
+    !(error is OperationFailure && error.reported);
+
 /// Cooperative lifetime for a source call, its retries and HTTP requests.
 class RequestScope {
   RequestScope({
@@ -37,6 +52,7 @@ class RequestScope {
   Timer? _timer;
   Object _reason = const RequestCancelled();
   bool get isCancelled => _cancelled.isCompleted;
+  bool get timedOut => isCancelled && _reason is TimeoutException;
   Future<void> get whenCancelled => _cancelled.future;
 
   void cancel([Object? reason]) {

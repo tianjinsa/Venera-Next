@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
-
 import 'request_scope.dart';
 
 /// One independent request shared by active stream subscribers.
@@ -97,10 +95,9 @@ class SharedRequestStream<T> {
   Future<void> _cancelSource(StreamSubscription<T>? subscription) async {
     try {
       await subscription?.cancel();
-    } on RequestCancelled {
+    } catch (error) {
       // The source may surface the cooperative stop while unwinding.
-    } on DioException catch (error) {
-      if (!CancelToken.isCancel(error)) rethrow;
+      if (!isRequestCancellation(error)) rethrow;
     }
   }
 }

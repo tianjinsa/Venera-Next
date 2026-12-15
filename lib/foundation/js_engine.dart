@@ -123,6 +123,11 @@ class JsResourceReleaseFailure implements Exception {
       'JS resource release failed: ${failures.map((e) => '${e.resource}: ${e.error}').join('; ')}';
 }
 
+/// A source result can carry cleanup diagnostics through a typed failure.
+bool isJsResourceReleaseFailure(Object error) =>
+    error is JsResourceReleaseFailure ||
+    (error is FailureDetails && error.cause is JsResourceReleaseFailure);
+
 class JsEngineInitializationFailure implements Exception {
   JsEngineInitializationFailure(this.cause, this.cleanupError);
   final Object cause;
@@ -898,7 +903,10 @@ class JsEngine with _JSEngineApi, Init {
 
   dynamic runCode(String js, [String? name]) {
     _checkActive();
-    return _trackResult(_engine!.evaluate(js, name: name), _pendingResults);
+    return _trackResult(
+      _invokeJs(() => _engine!.evaluate(js, name: name)),
+      _pendingResults,
+    );
   }
 
   /// Transfers every result reference to this runtime while preserving the
@@ -912,7 +920,7 @@ class JsEngine with _JSEngineApi, Init {
     }
     final dynamic result;
     try {
-      result = nativeEngine.evaluate(js, name: name);
+      result = _invokeJs(() => nativeEngine.evaluate(js, name: name));
     } catch (error, stack) {
       Error.throwWithStackTrace(
         _ownResult(error, _pendingResults, nativeEngine) as Object,
@@ -1090,9 +1098,85 @@ class JsEngine with _JSEngineApi, Init {
     return completion.future;
   }
 
+  // flutter_qjs forwards the initial rejection, but drops QuickJS's later
+  // is_handled notification and the Promise identity. During a synchronous
+  // invocation this can fire *before* the bridge attaches its result handler.
+  // Keep only detached diagnostics, isolated even across reentrant calls.
+  List<(Type, String)>? _earlyRejections;
+
+  dynamic _invokeJs(dynamic Function() invoke) {
+    final outer = _earlyRejections;
+    // No allocation on ordinary evaluations (including identity checks).
+    _earlyRejections = const [];
+    dynamic result;
+    try {
+      result = invoke();
+      return result;
+    } finally {
+      final early = _earlyRejections!;
+      _earlyRejections = outer;
+      if (early.isNotEmpty) _resolveRejections(early, result);
+    }
+  }
+
+  void _resolveRejections(List<(Type, String)> early, dynamic result) {
+    Timer? nextTurn;
+    void flush() {
+      nextTurn?.cancel();
+      for (final (_, message) in early) {
+        _logRejection(message);
+      }
+      early.clear();
+    }
+
+    if (result is! Future) {
+      flush();
+      return;
+    }
+    // The bridge queued the current JS jobs before returning the Future.
+    // Never hold unrelated reports behind a pending network call.
+    nextTurn = Timer(Duration.zero, flush);
+    // Observe the raw bridge Future before references are adopted/released.
+    // Match at most one returned rejection. Even an identical second reason
+    // from a detached Promise in this very call still needs a diagnostic.
+    unawaited(
+      result.then<void>(
+        (_) => flush(),
+        onError: (Object error, StackTrace _) {
+          if (early.isEmpty) return;
+          try {
+            early.remove((error.runtimeType, error.toString()));
+          } catch (error, stack) {
+            _reportBridgeDiagnostic(
+              error,
+              stack,
+              'JavaScript rejection matching',
+            );
+          }
+          flush();
+        },
+      ),
+    );
+  }
+
+  void _logRejection(String message) {
+    try {
+      Log.error('JS Engine', 'Unhandled promise rejection: $message');
+    } catch (error, stack) {
+      _reportBridgeDiagnostic(error, stack, 'JavaScript rejection logging');
+    }
+  }
+
   void _handleUnhandledPromiseRejection(dynamic reason) {
     try {
-      Log.error('JS Engine', 'Unhandled promise rejection: $reason');
+      final early = _earlyRejections;
+      if (early == null) {
+        _logRejection('$reason');
+      } else {
+        // The bridge represents a null rejection as the string "null".
+        final reports = early.isEmpty ? _earlyRejections = [] : early;
+        reports.add(((reason ?? 'null').runtimeType, '$reason'));
+      }
     } catch (error, stack) {
       _reportBridgeDiagnostic(error, stack, 'JavaScript rejection logging');
     } finally {
@@ -1189,7 +1273,7 @@ class JsEngine with _JSEngineApi, Init {
         lease = raw;
         // Invoke the original function directly. Calling an owned wrapper here
         // would add a logical cancellation waiter ahead of actual completion.
-        result = raw.invoke(call[1] as List);
+        result = _invokeJs(() => raw.invoke(call[1] as List));
       } catch (error, stack) {
         result = error;
         rejectionStack = stack;
@@ -1728,9 +1812,11 @@ class _OwnedJsInvokable extends _OwnedJsReference implements JSInvokable {
         owner._unwrapInvocationGraph([args, thisVal], nativeEngine) as List;
     final dynamic result;
     try {
-      result = (_reference! as JSInvokable).invoke(
-        invocation[0] as List,
-        invocation[1],
+      result = owner._invokeJs(
+        () => (_reference! as JSInvokable).invoke(
+          invocation[0] as List,
+          invocation[1],
+        ),
       );
     } catch (error, stack) {
       Error.throwWithStackTrace(
@@ -1746,7 +1832,13 @@ class _OwnedJsInvokable extends _OwnedJsReference implements JSInvokable {
 }
 
 bool _isRetryableReadError(Object error) {
-  final message = error.toString().toLowerCase();
+  if (isJsResourceReleaseFailure(error) || isRequestCancellation(error)) {
+    return false;
+  }
+  if (error is FailureDetails && error.kind != FailureKind.failed) return false;
+  // File names and frames can contain protocol names such as "http2".
+  final message = (error is JSError ? error.message : error.toString())
+      .toLowerCase();
   final isJsonParseFailure =
       (message.contains('syntaxerror') || message.contains('syntax error')) &&
       (message.contains('json') ||
@@ -2236,7 +2328,10 @@ class JsCallbackScope {
       if (consume != null) {
         return _engine._consumeCallbackResult(function, args, consume);
       }
-      return _engine._trackResult(function(args), _pendingResults);
+      return _engine._trackResult(
+        _engine._invokeJs(() => function(args)),
+        _pendingResults,
+      );
     };
   }
 

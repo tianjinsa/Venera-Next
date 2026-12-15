@@ -1,5 +1,7 @@
+import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/foundation/js_engine.dart';
+import 'package:venera_next/foundation/operation_failure.dart';
 
 void main() {
   test('read-only source retry recognizes malformed JSON responses', () {
@@ -30,6 +32,38 @@ void main() {
   });
 
   test('read-only source retry ignores unrelated failures', () {
+    final cleanup = JsResourceReleaseFailure([
+      (
+        resource: 'response',
+        error: StateError('connection reset'),
+        stack: StackTrace.current,
+      ),
+    ]);
+    expect(JsEngine.debugIsRetryableReadError(cleanup), isFalse);
+    expect(
+      JsEngine.debugIsRetryableReadError(
+        OperationFailure(message: cleanup.toString(), cause: cleanup),
+      ),
+      isFalse,
+    );
+    expect(
+      JsEngine.debugIsRetryableReadError(
+        const OperationFailure(
+          message: 'connection timeout',
+          kind: FailureKind.cancelled,
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      JsEngine.debugIsRetryableReadError(
+        JSError(
+          "TypeError: cannot read property 'length' of undefined",
+          'at get baseUrl (/http2.js:42:39)',
+        ),
+      ),
+      isFalse,
+    );
     expect(
       JsEngine.debugIsRetryableReadError(
         Exception('SyntaxError: missing ) after argument list'),

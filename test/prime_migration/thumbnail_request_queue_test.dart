@@ -1,11 +1,34 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'package:venera_next/foundation/operation_failure.dart';
 import 'package:venera_next/network/request_scope.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/network/thumbnail_request_queue.dart';
 
 void main() {
+  test('a retired source never cools down a new thumbnail request', () async {
+    final queue = ThumbnailRequestQueue();
+    final scope = RequestScope();
+    addTearDown(scope.dispose);
+    const cancelled = OperationFailure(
+      message: 'old source',
+      kind: FailureKind.cancelled,
+    );
+    await expectLater(
+      queue
+          .stream('a', () => Stream<int>.error(cancelled), scope)
+          .drain<void>(),
+      throwsA(same(cancelled)),
+    );
+    expect(await queue.stream('a', () => Stream.value(42), scope).single, 42);
+    await expectLater(
+      queue.load('b', () async => throw const RequestCancelled()),
+      throwsA(isA<RequestCancelled>()),
+    );
+    expect(await queue.load('b', () async => Uint8List(1)), [0]);
+  });
+
   test('simultaneous callers share a cover download', () async {
     final queue = ThumbnailRequestQueue();
     final response = Completer<Uint8List>();

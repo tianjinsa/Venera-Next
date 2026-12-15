@@ -15,6 +15,7 @@ import '../foundation/app.dart';
 import 'cloudflare.dart';
 import 'cookie_jar.dart';
 import 'image_http3_fallback.dart';
+import 'request_scope.dart';
 import 'rhttp_stream_request.dart';
 
 export 'rhttp_stream_request.dart' show RHttpCleanupFailure, RHttpCleanupError;
@@ -24,6 +25,10 @@ export 'package:dio/dio.dart';
 class MyLogInterceptor extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    if (isRequestCancellation(err)) {
+      handler.next(err);
+      return;
+    }
     Log.error(
       "Network",
       "${err.requestOptions.method} ${err.requestOptions.path}\n$err\n${err.response?.data.toString()}",

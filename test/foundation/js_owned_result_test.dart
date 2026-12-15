@@ -331,6 +331,7 @@ void main() {
   });
 
   group(
+    // Only the native bridge produces synchronous rejection notifications.
     'native owned result lifecycle',
     () {
       test(
@@ -648,7 +649,7 @@ void main() {
       );
 
       test(
-        'host Promise rejection keeps its diagnostic while freeing diagnostic refs',
+        'a returned rejection keeps its owned error without a second host error',
         () async {
           final engine = await _nativeEngine();
           Log.isMuted = false;
@@ -663,18 +664,86 @@ void main() {
           } catch (error) {
             caught = error;
           }
+          await pumpEventQueue();
           expect(
             Log.logs.skip(previousLogs).map((entry) => entry.content),
-            contains(
-              allOf(
-                contains('Unhandled promise rejection:'),
-                contains('owned rejection diagnostic'),
-              ),
-            ),
+            isNot(contains(contains('Unhandled promise rejection:'))),
           );
-          ((caught as Map)['callback'] as JSRef).free();
+          expect((caught as Map)['kind'], 'owned rejection diagnostic');
+          expect((caught['callback'] as JSInvokable)([]), 42);
+          (caught['callback'] as JSRef).free();
           expect(engine.debugOwnedReferenceCount, 0);
           engine.dispose();
+        },
+      );
+
+      test(
+        'unreturned rejections survive concurrent handled calls and release refs',
+        () async {
+          final engine = await _nativeEngine();
+          Log.isMuted = false;
+          final before = Log.logs.length;
+          final handled = engine.runCode(
+            "Promise.reject(new Error('returned'))",
+          );
+          final other = engine.runOwnedCode('''
+          (() => {
+            void Promise.reject({kind: 'orphan', callback: () => 42});
+            void Promise.reject('same message');
+            return Promise.reject('same message');
+          })()
+        ''');
+          await expectLater(handled, throwsA(anything));
+          await expectLater(other, throwsA('same message'));
+          engine.runCode("void Promise.reject('detached')");
+          engine.runCode('''
+          void Promise.reject('beside pending');
+          new Promise(() => {})
+        ''');
+          await pumpEventQueue();
+          final reports = Log.logs
+              .skip(before)
+              .where((item) => item.title == 'JS Engine')
+              .map((item) => item.content);
+          expect(
+            reports,
+            unorderedEquals([
+              contains('Unhandled promise rejection: {kind: orphan'),
+              'Unhandled promise rejection: same message',
+              'Unhandled promise rejection: detached',
+              'Unhandled promise rejection: beside pending',
+            ]),
+          );
+          expect(engine.debugOwnedReferenceCount, 0);
+          await engine.closeAndWait();
+        },
+      );
+
+      test(
+        'owned and retained callbacks report only unrelated rejections',
+        () async {
+          final engine = await _nativeEngine();
+          final owned =
+              engine.runOwnedCode("() => Promise.reject('owned')")
+                  as JSInvokable;
+          final raw =
+              engine.runCode("() => Promise.reject('retained')") as JSInvokable;
+          final scope = JsCallbackScope(engine: engine);
+          final invoke = scope.retain(raw);
+          raw.free();
+          Log.isMuted = false;
+          final before = Log.logs.length;
+          await expectLater(owned([]), throwsA('owned'));
+          await expectLater(invoke([]), throwsA('retained'));
+          await expectLater(invoke([], consume: (_) {}), throwsA('retained'));
+          await pumpEventQueue();
+          expect(
+            Log.logs.skip(before).where((item) => item.title == 'JS Engine'),
+            isEmpty,
+          );
+          scope.dispose();
+          owned.free();
+          expect(engine.debugOwnedReferenceCount, 0);
         },
       );
     },

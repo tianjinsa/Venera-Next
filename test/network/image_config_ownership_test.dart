@@ -302,6 +302,38 @@ void main() {
     },
   );
 
+  test('thumbnail recovery cannot hide a source JS release failure', () async {
+    final cleanup = JsResourceReleaseFailure([
+      (
+        resource: 'callback',
+        error: StateError('release'),
+        stack: StackTrace.current,
+      ),
+    ]);
+    final failure = OperationFailure(
+      message: cleanup.toString(),
+      cause: cleanup,
+      stackTrace: StackTrace.current,
+      reported: true,
+    );
+    final recover = _Callback((_) => {'url': url('/cover')});
+    ImageDownloader.configureSourceImageLoading(
+      thumbnailLoadingConfig: (_, _) => {'onLoadFailed': recover},
+      thumbnailCover: (_, _) async => throw failure,
+    );
+    await expectLater(
+      ImageDownloader.loadThumbnail(
+        'cover.cleanup',
+        'source',
+        'comic',
+      ).toList(),
+      throwsA(same(failure)),
+    );
+    expect(recover.calls, 0);
+    expect(recover.releases, 1);
+    expect(requests, isEmpty);
+  });
+
   test(
     'thumbnail recovery cannot hide a configuration cleanup failure',
     () async {

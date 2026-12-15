@@ -64,18 +64,30 @@ class Res<T> {
       subData = null,
       errorMessage = details.message;
 
-  factory Res.fromException(Object error, StackTrace stack) => Res.failure(
-    error is FailureDetails && error.stackTrace != null
-        ? error
-        : OperationFailure(
-            message: error is FailureDetails ? error.message : error.toString(),
-            kind: error is FailureDetails
-                ? error.kind
-                : error is UnsupportedError
+  factory Res.fromException(
+    Object error,
+    StackTrace stack, {
+    bool reported = false,
+  }) {
+    final details = error is FailureDetails ? error : null;
+    final alreadyReported = error is OperationFailure && error.reported;
+    if (details != null &&
+        details.stackTrace != null &&
+        (!reported || alreadyReported || details is! OperationFailure)) {
+      return Res.failure(details);
+    }
+    return Res.failure(
+      OperationFailure(
+        message: details?.message ?? error.toString(),
+        kind:
+            details?.kind ??
+            (error is UnsupportedError
                 ? FailureKind.unsupported
-                : FailureKind.failed,
-            cause: error,
-            stackTrace: stack,
-          ),
-  );
+                : FailureKind.failed),
+        cause: details?.stackTrace == null ? error : details?.cause ?? error,
+        stackTrace: details?.stackTrace ?? stack,
+        reported: reported || alreadyReported,
+      ),
+    );
+  }
 }

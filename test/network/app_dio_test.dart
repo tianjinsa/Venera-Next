@@ -10,8 +10,44 @@ import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/network/app_dio.dart';
 import 'package:venera_next/network/json_response.dart';
 import 'package:venera_next/network/cookie_jar.dart';
+import 'package:venera_next/network/request_scope.dart';
 
 void main() {
+  test(
+    'expected Dio cancellations pass through without hiding failures',
+    () async {
+      final dio = Dio();
+      addTearDown(() => dio.close(force: true));
+      late DioException failure;
+      dio.interceptors.addAll([
+        InterceptorsWrapper(
+          onRequest: (options, handler) => handler.reject(failure, true),
+        ),
+        MyLogInterceptor(),
+      ]);
+      const url = 'https://example.invalid/cover';
+      for (final (type, cause, shouldLog) in [
+        (DioExceptionType.cancel, const RequestCancelled(), false),
+        (DioExceptionType.cancel, 'HTTP request cancelled', false),
+        (DioExceptionType.cancel, TimeoutException('deadline'), true),
+        (DioExceptionType.cancel, StateError('cleanup failed'), true),
+        (DioExceptionType.connectionError, 'Request cancelled', true),
+      ]) {
+        failure = DioException(
+          requestOptions: RequestOptions(path: url),
+          type: type,
+          error: cause,
+        );
+        final before = Log.logs.length;
+        await expectLater(dio.get(url), throwsA(same(failure)));
+        final logs = Log.logs
+            .skip(before)
+            .where((entry) => entry.title == 'Network');
+        expect(logs, hasLength(shouldLog ? 1 : 0), reason: cause.toString());
+      }
+    },
+  );
+
   group('JSON response validation', () {
     Response<dynamic> response({
       required Object? data,

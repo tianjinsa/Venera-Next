@@ -55,7 +55,9 @@ class ThumbnailRequestQueue {
         yield event;
       }
     } catch (error, stack) {
-      if (useFailureCooldown && !scope.isCancelled) {
+      if (useFailureCooldown &&
+          !scope.isCancelled &&
+          !isRequestCancellation(error)) {
         _failures[key] = (_now(), error, stack);
         while (_failures.length > 256) {
           _failures.remove(_failures.keys.first);
@@ -121,6 +123,7 @@ class ThumbnailRequestQueue {
     } on ThumbnailRequestCancelled {
       rethrow;
     } catch (error, stack) {
+      if (isRequestCancellation(error)) rethrow;
       _failures[key] = (_now(), error, stack);
       // Failed URLs must not accumulate for an entire browsing session.
       while (_failures.length > 256) {

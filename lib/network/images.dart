@@ -16,6 +16,8 @@ import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/consts.dart';
 import 'package:venera_next/foundation/image_processing.dart';
+import 'package:venera_next/foundation/js_engine.dart'
+    show isJsResourceReleaseFailure;
 import 'package:venera_next/foundation/log.dart';
 
 import 'app_dio.dart';
@@ -227,6 +229,8 @@ abstract class ImageDownloader {
     StackTrace stack,
   ) async {
     if (scope.isCancelled ||
+        isRequestCancellation(error) ||
+        isJsResourceReleaseFailure(error) ||
         error is ImageLoadingConfigFailure ||
         error is ImageLoadingConfigCleanupFailure ||
         error is ImageHttpCleanupFailure ||
@@ -267,6 +271,7 @@ abstract class ImageDownloader {
       return (error: error, stack: stack);
     }
     if (scope?.isCancelled == true &&
+        !isJsResourceReleaseFailure(error) &&
         error is! ImageLoadingConfigFailure &&
         error is! ImageLoadingConfigCleanupFailure) {
       try {
@@ -864,7 +869,9 @@ abstract class ImageDownloader {
         } catch (error, stack) {
           // Retrying a request cannot repair a failed reference release. Keep
           // that failure observable even if a fallback download would succeed.
-          if (error is ImageLoadingConfigFailure ||
+          if (isRequestCancellation(error) ||
+              isJsResourceReleaseFailure(error) ||
+              error is ImageLoadingConfigFailure ||
               error is ImageLoadingConfigCleanupFailure ||
               error is ImageHttpCleanupFailure ||
               error is UnsupportedError ||
@@ -925,7 +932,8 @@ abstract class ImageDownloader {
           // of the actual configuration Promise until its result is released.
           discarded = await resolving;
         } catch (error, stack) {
-          if (error is ImageLoadingConfigFailure ||
+          if (isJsResourceReleaseFailure(error) ||
+              error is ImageLoadingConfigFailure ||
               error is ImageLoadingConfigCleanupFailure) {
             // The parser already released its rejected graph. Its cleanup
             // diagnostics must remain visible to the cancellation waiter.
