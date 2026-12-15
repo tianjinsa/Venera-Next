@@ -61,6 +61,7 @@ void main() {
   tearDown(() => diagnostics.dispose());
 
   test('disabled capture registers no callbacks and reads no clock', () {
+    diagnostics.recordToolbar(true);
     expect(
       diagnostics.beginImageSpan(42, ReaderDiagnosticStage.localRead),
       isNull,
@@ -88,6 +89,41 @@ void main() {
     expect(attaches, 0);
     expect(detaches, 0);
     expect(clockReads, 0);
+  });
+
+  test('toolbar samples use scroll vsync, not batch delivery or idle time', () {
+    start();
+    diagnostics.recordToolbar(false);
+    diagnostics.recordScrollPhase(ReaderDiagnosticScrollPhase.drag);
+    now = 20000;
+    diagnostics.recordToolbar(true);
+    diagnostics.recordToolbar(true);
+    now = 40000;
+    diagnostics.recordScrollPhase(ReaderDiagnosticScrollPhase.settle);
+    now = 60000;
+    diagnostics.recordScrollPhase(ReaderDiagnosticScrollPhase.idle);
+    now = 80000;
+    diagnostics.recordToolbar(false);
+    frames!([
+      _frame(1100, 900, start: 8000),
+      _frame(3500, 9400, start: 20000),
+      _frame(2100, 6000, start: 48000),
+      _frame(9000, 13000, start: 68000),
+    ]);
+    final scroll = report()['scrollFrameSamples'];
+    expect(scroll['toolbarChanges'], hasLength(3));
+    expect(scroll['byToolbar']['closed']['ui']['count'], 1);
+    expect(scroll['byToolbar']['closed']['ui']['maxUs'], 1100);
+    expect(scroll['byToolbar']['open']['raster']['count'], 2);
+    expect(scroll['byToolbar']['open']['raster']['p95Us'], 9400);
+    expect(report()['retainedFrameSamples']['raster']['count'], 4);
+    for (var i = 0; i < ReaderDiagnostics.maxToolbarChanges; i++) {
+      diagnostics.recordToolbar(i.isEven);
+    }
+    expect(report()['scrollFrameSamples']['droppedToolbarChanges'], 3);
+    expect(report()['scrollFrameSamples']['byToolbar'], isEmpty);
+    start();
+    expect(report()['scrollFrameSamples']['toolbarChanges'], isEmpty);
   });
 
   test('navigation positions are relative and reset for each capture', () {

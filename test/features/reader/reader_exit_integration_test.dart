@@ -774,7 +774,7 @@ void main() {
           0,
           reason: 'Unchanged local favorites should not flash loading icons',
         );
-        expect(photos, lessThanOrEqualTo(changes + 6));
+        expect(photos, 0, reason: 'The strip keeps a single zoom surface');
         // Allow actual file reads to finish outside the fake frame clock.
         await _pumpUntil(tester, () => gallery.autoReadingReady);
         shell.openOrClose();
@@ -980,6 +980,7 @@ void main() {
         'gallery navigation retains content ${mode.key} x$imagesPerPage',
         (tester) async {
           final fixture = await _ReaderFixture.create(tester, imageCount: 6);
+          final native = imagesPerPage == 1 ? _NativeFrameGate() : null;
           try {
             appdata.settings['readerMode'] = mode.key;
             appdata.settings['readerScreenPicNumberForLandscape'] =
@@ -1001,6 +1002,24 @@ void main() {
             final view = tester.widget<ReaderGalleryView>(
               find.byType(ReaderGalleryView),
             );
+            if (native != null) {
+              // The reader preloads at least one neighbour. Evict only the
+              // incoming page so a warm hit can't bypass the decode gate.
+              final target = ReaderImageProvider(
+                gallery.data.images[1],
+                gallery.data.sourceKey,
+                gallery.data.comicId,
+                gallery.data.chapterId,
+                1,
+              );
+              final cache = PaintingBinding.instance.imageCache;
+              await _pumpUntil(
+                tester,
+                () => !cache.statusForKey(target).pending,
+              );
+              cache.evict(target);
+              binding.nativeGate = native;
+            }
             expect(reader.toPage(2), isTrue);
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 16));
@@ -1014,6 +1033,21 @@ void main() {
               same(view),
             );
             expect(reader.toPage(2), isTrue);
+            if (native != null) {
+              // An interrupted turn must land independently of file I/O.
+              // The progress spinner keeps scheduling frames until decode.
+              await _pumpUntil(tester, () => native.pendingFrames > 0);
+              expect(gallery.controller.page, closeTo(2, .001));
+              expect(reader.isPageAnimating, isFalse);
+              expect(gallery.autoReadingReady, isFalse);
+              expect(
+                find.byKey(const ValueKey('reader-image-progress')),
+                findsOneWidget,
+              );
+              native.release();
+              binding.nativeGate = null;
+            }
+            await _pumpUntil(tester, () => gallery.autoReadingReady);
             await tester.pumpAndSettle();
             expect(reader.page, 2);
             expect(reader.isPageAnimating, isFalse);
@@ -1032,6 +1066,7 @@ void main() {
             reader.scaffoldKey.currentState!.openOrClose();
             await tester.pumpAndSettle();
             expect(reader.toPage(1, animated: false), isTrue);
+            await _pumpUntil(tester, () => gallery.autoReadingReady);
             await tester.pumpAndSettle();
             expect(
               tester
@@ -1051,6 +1086,8 @@ void main() {
             expect(identical(reader.imageViewController, gallery), isFalse);
             expect(tester.takeException(), isNull);
           } finally {
+            native?.release();
+            binding.nativeGate = null;
             await fixture.dispose(tester);
           }
         },
@@ -2217,6 +2254,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         expect(reader.readerDiagnostics.isRecording, isTrue);
         expect(find.byTooltip('Stop and review'), findsOneWidget);
+        final initial = scaffold.isOpen;
+        scaffold.openOrClose();
+        await tester.pumpAndSettle();
+        final samples = jsonDecode(
+          reader.readerDiagnostics.exportJson(),
+        )['scrollFrameSamples'];
+        expect(
+          (samples['toolbarChanges'] as List).map((change) => change['open']),
+          [initial, !initial],
+        );
         reader.didChangeAppLifecycleState(AppLifecycleState.inactive);
         reader.didChangeAppLifecycleState(AppLifecycleState.resumed);
         await tester.pump();
@@ -3927,8 +3974,7 @@ void main() {
         await tester.pumpAndSettle();
         final gallery = reader.imageViewController! as GalleryModeState;
         final visible =
-            gallery.imageStates.keys
-                .whereType<ComicImageState>()
+            gallery.imageStates.values
                 .where((image) => image.visibleInReader)
                 .toList()
               ..sort(
@@ -4551,6 +4597,115 @@ void main() {
   }
 
   testWidgets(
+    'phone page strip leaves the raster queue idle through key repeats and touch',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 800);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(
+        tester,
+        largeImages: true,
+        imageCount: 9,
+      );
+      late _VolumeLease volume;
+      try {
+        appdata.settings['readerLineEnhancement'] = true;
+        appdata.settings['preloadImageCount'] = 3;
+        appdata.settings['showPageNumberInReader'] = true;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          withWindow: false,
+          mobile: true,
+          volumeConnect: (send) => volume = _VolumeLease(send),
+        );
+        appdata.settings['enablePageAnimation'] = true;
+        final reader = fixture.readerKey.currentState!;
+        final shell = reader.scaffoldKey.currentState!;
+        final gallery = reader.imageViewController! as GalleryModeState;
+        final cache = gallery.pageRasters;
+        // Use actual decoded frames. A warm cache used to cause an extra
+        // screen-size raster on every selection even when pages were skipped.
+        for (final key in gallery.data.images) {
+          final provider = ReaderImageProvider(
+            key,
+            gallery.data.sourceKey,
+            gallery.data.comicId,
+            gallery.data.chapterId,
+            1,
+          );
+          await tester.runAsync(() => precacheImage(provider, gallery.context));
+          await tester.pump();
+        }
+        final zoom = tester.element(find.byType(PhotoView));
+        final slider = find.descendant(
+          of: find.byType(ReaderBottomBar),
+          matching: find.byType(Slider),
+        );
+        for (final open in [false, true]) {
+          if (shell.isOpen != open) shell.openOrClose();
+          reader.toPage(1, animated: false);
+          await tester.pumpAndSettle();
+          await _pumpUntil(
+            tester,
+            () =>
+                !cache.moving.value &&
+                cache.showing(1) &&
+                cache.count >= 2 &&
+                !cache.busy,
+          );
+          final initial = cache.count;
+          void checkTurn() {
+            expect(cache.moving.value, isTrue);
+            expect(cache.busy, isFalse);
+            expect(cache.count, initial);
+            expect(tester.element(find.byType(PhotoView)), same(zoom));
+            expect(shell.isOpen, open);
+            expect(tester.widget<Slider>(slider).value, reader.page.toDouble());
+          }
+
+          // Each pair starts and then interrupts the same 200 ms transition.
+          for (var repeat = 0; repeat < 8; repeat++) {
+            volume.send(2);
+            for (var tick = 0; tick < 6; tick++) {
+              await tester.pump(const Duration(microseconds: 8333));
+              checkTurn();
+            }
+          }
+          expect(reader.page, 5);
+          expect(gallery.controller.page, 5);
+          // Continue with a real drag, holding past the gap between repeats.
+          final drag = await tester.startGesture(const Offset(355, 400));
+          for (var i = 0; i < 9; i++) {
+            await drag.moveBy(const Offset(-34, 0));
+            await tester.pump(const Duration(milliseconds: 30));
+            checkTurn();
+          }
+          await drag.up();
+          await tester.pumpAndSettle(const Duration(milliseconds: 16));
+          expect(reader.page, 6);
+          expect(gallery.controller.page, 6);
+          expect(reader.history!.page, 6);
+          await _pumpUntil(
+            tester,
+            () =>
+                !cache.moving.value &&
+                gallery.displayingPreparedPage &&
+                cache.count == 3 &&
+                !cache.busy,
+          );
+          expect(shell.isOpen, open);
+          expect(tester.takeException(), isNull);
+        }
+      } finally {
+        await fixture.dispose(tester);
+      }
+    },
+    semanticsEnabled: false,
+  );
+
+  testWidgets(
     'a page command shows motion before rasterizing the next look-ahead',
     (tester) async {
       tester.view
@@ -4657,7 +4812,7 @@ void main() {
       expect(cache.showing(1), isTrue);
       expect(cache.showing(3), isFalse);
       expect(paints, 0);
-      final photo = gallery.photoViewControllers[1]!;
+      final photo = gallery.photoViewController;
       photo.scale = photo.scale! * 2;
       await _pumpUntil(tester, () => !cache.showing(1));
       expect(paints, greaterThan(0));
@@ -4692,7 +4847,7 @@ void main() {
         tester,
         () => gallery.displayingPreparedPage && gallery.pageRasters.count == 2,
       );
-      final original = gallery.photoViewControllers[reader.page]!;
+      final original = gallery.photoViewController;
       final decoded = tester
           .widget<RawImage>(_paintedImages(find.byType(ReaderScaffold)).first)
           .image!;
@@ -4711,7 +4866,7 @@ void main() {
         tester,
         () => gallery.displayingPreparedPage && gallery.pageRasters.count == 2,
       );
-      expect(gallery.photoViewControllers[reader.page], same(original));
+      expect(gallery.photoViewController, same(original));
       original.scale = original.scale! * 2;
       await _pumpUntil(tester, () => !gallery.displayingPreparedPage);
       expect(gallery.pageRasters.count, 2);
@@ -6247,7 +6402,7 @@ void main() {
   for (final nativeFrame in [false, true]) {
     for (final detachReader in [false, true]) {
       testWidgets(
-        'visible PhotoView ${nativeFrame ? 'native frame' : 'file read'} blocks ${detachReader ? 'window exit after forced unmount' : 'reader back'}',
+        'visible paged image ${nativeFrame ? 'native frame' : 'file read'} blocks ${detachReader ? 'window exit after forced unmount' : 'reader back'}',
         (tester) async {
           final fixture = await _ReaderFixture.create(tester);
           final native = _NativeFrameGate();
@@ -6275,13 +6430,13 @@ void main() {
             expect(gallery.imageWork, same(originalWork));
             final photoFinder = find.byWidgetPredicate(
               (widget) =>
-                  widget is PhotoView &&
-                  widget.imageProvider is ReaderDisplayImageProvider,
+                  widget is ComicImage &&
+                  widget.image is ReaderDisplayImageProvider,
             );
             expect(photoFinder, findsWidgets);
-            final photo = tester.widget<PhotoView>(photoFinder.first);
+            final photo = tester.widget<ComicImage>(photoFinder.first);
             expect(
-              (photo.imageProvider! as ReaderDisplayImageProvider).work,
+              (photo.image as ReaderDisplayImageProvider).work,
               same(originalWork),
             );
             final photoElement = tester.element(photoFinder.first);
@@ -6363,7 +6518,7 @@ void main() {
 
   for (final continuous in [false, true]) {
     testWidgets(
-      'mounted ${continuous ? 'continuous ComicImage' : 'single PhotoView'} resumes after later window exit failure',
+      'mounted ${continuous ? 'continuous ComicImage' : 'paged ComicImage'} resumes after later window exit failure',
       (tester) async {
         final fixture = await _ReaderFixture.create(tester);
         final native = _NativeFrameGate();
@@ -6387,19 +6542,9 @@ void main() {
           await _pumpUntil(tester, () => native.pendingFrames > 0);
           final reader = fixture.readerKey.currentState!;
           final originalWork = reader.imageWork;
-          final consumerFinder = continuous
-              ? find.byType(ComicImage).first
-              : find
-                    .byWidgetPredicate(
-                      (widget) =>
-                          widget is PhotoView &&
-                          widget.imageProvider is ReaderDisplayImageProvider,
-                    )
-                    .first;
+          final consumerFinder = find.byType(ComicImage).first;
           final consumer = tester.element(consumerFinder);
-          final provider = continuous
-              ? tester.widget<ComicImage>(consumerFinder).image
-              : tester.widget<PhotoView>(consumerFinder).imageProvider!;
+          final provider = tester.widget<ComicImage>(consumerFinder).image;
           expect(
             (provider as ReaderDisplayImageProvider).work,
             same(originalWork),

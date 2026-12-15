@@ -9,7 +9,6 @@ import 'package:image/image.dart' as img;
 import 'package:photo_view/photo_view.dart';
 import 'package:venera_next/features/reader/gallery_data.dart';
 import 'package:venera_next/features/reader/gallery_view.dart';
-import 'package:venera_next/features/reader/comic_image.dart';
 import 'package:venera_next/features/reader/image_picker.dart';
 import 'package:venera_next/features/reader/image_position.dart';
 import 'package:venera_next/foundation/image_work.dart';
@@ -179,7 +178,12 @@ void main() {
                   reads.add(address);
                   return file.readAsBytesSync();
                 },
-                commentsBuilder: (_) => const Text('Injected comments'),
+                commentsBuilder: (_) => ListView(
+                  children: const [
+                    Text('Injected comments'),
+                    SizedBox(height: 2500),
+                  ],
+                ),
               ),
             ),
           ),
@@ -192,16 +196,19 @@ void main() {
             find.byType(ReaderGalleryView),
           );
           final pages = state.controller;
-          final closed = <PhotoViewController, bool>{};
-          void observeControllers() {
-            for (final controller in state.photoViewControllers.values) {
-              if (closed.containsKey(controller)) continue;
-              closed[controller] = false;
-              controller.outputStateStream.listen(
-                (_) {},
-                onDone: () => closed[controller] = true,
-              );
-            }
+          final controller = state.photoViewController;
+          var closed = false;
+          controller.outputStateStream.listen(
+            (_) {},
+            onDone: () => closed = true,
+          );
+          void checkFlow() {
+            expect(find.byType(PhotoView), findsOneWidget);
+            expect(
+              tester.widget<PhotoView>(find.byType(PhotoView)).controller,
+              same(controller),
+            );
+            expect(closed, isFalse);
           }
 
           Future<void> readyImage() async {
@@ -236,8 +243,7 @@ void main() {
 
           Future<void> checkSelection(int count) async {
             final visible =
-                state.imageStates.keys
-                    .whereType<ComicImageState>()
+                state.imageStates.values
                     .where((image) => image.visibleInReader)
                     .toList()
                   ..sort((a, b) {
@@ -274,7 +280,7 @@ void main() {
             }
           }
 
-          observeControllers();
+          checkFlow();
           expect(gallery.reverse, direction == 'rtl');
           expect(
             gallery.scrollDirection,
@@ -283,44 +289,37 @@ void main() {
           expect(binding.current!.currentImageRange, (0, 1));
           await readyImage();
           await capture(1);
-          final firstPhoto = state.photoViewControllers[1]!;
+          final firstPhoto = state.photoViewController;
           final originalScale = firstPhoto.getInitialScale!()!;
           firstPhoto.scale = originalScale * 1.5;
           final turning = state.animateToPage(2);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 30));
-          expect(closed[firstPhoto], false);
+          expect(closed, isFalse);
           await tester.pumpAndSettle();
           await turning;
           navigation.toPage(1, animated: false);
           await tester.pump();
           await readyImage();
-          expect(state.photoViewControllers[1], isNot(same(firstPhoto)));
-          expect(
-            state.photoViewControllers[1]!.scale,
-            closeTo(originalScale, .01),
-          );
-          observeControllers();
+          expect(state.photoViewController, same(firstPhoto));
+          expect(state.photoViewController.scale, closeTo(originalScale, .01));
+          checkFlow();
 
           navigation.toPage(2, animated: false);
           await tester.pump();
-          observeControllers();
+          checkFlow();
           expect(binding.current!.currentImageRange, (1, 2));
           expect(binding.current!.getImageIndexByOffset(Offset.zero), 1);
           for (var index = 3; index <= 20; index++) {
             navigation.toPage(index, animated: false);
             await tester.pump();
             await tester.pump();
-            observeControllers();
-            expect(state.photoViewControllers.length, lessThanOrEqualTo(3));
-            expect(
-              closed.values.where((done) => !done).length,
-              lessThanOrEqualTo(3),
-            );
+            checkFlow();
+            expect(state.imageStates.length, lessThanOrEqualTo(3));
           }
           navigation.toPage(2, animated: false);
           await tester.pump();
-          observeControllers();
+          checkFlow();
 
           final previousOwner = binding;
           final retained = binding.current;
@@ -331,7 +330,7 @@ void main() {
           data = inputs(imagesPerPage: 2, collect: true);
           await tester.pumpWidget(build());
           expect(binding.current!.currentImageRange, (2, 4));
-          observeControllers();
+          checkFlow();
           binding.current!.handleDoubleTap(Offset.zero);
           expect(collected, 1);
           await readyImage();
@@ -339,7 +338,7 @@ void main() {
           await checkSelection(2);
           data = inputs(imagesPerPage: 3, collect: true);
           await tester.pumpWidget(build());
-          observeControllers();
+          checkFlow();
           await readyImage();
           await capture(3);
           await checkSelection(3);
@@ -355,15 +354,29 @@ void main() {
           await tester.pump();
           expect(find.text('Injected comments'), findsOneWidget);
           expect(reports.last, (true, false));
+          await tester.pump(const Duration(milliseconds: 210));
+          final comments = find.byType(ListView);
+          final scroll = tester.state<ScrollableState>(
+            find.descendant(of: comments, matching: find.byType(Scrollable)),
+          );
+          final drag = await tester.startGesture(tester.getCenter(comments));
+          await drag.moveBy(const Offset(0, -45));
+          await drag.moveBy(const Offset(0, -100));
+          await tester.pump();
+          expect(scroll.position.pixels, greaterThan(0));
+          expect(state.pageRasters.moving.value, isFalse);
+          expect(navigation.state.page, data.totalPages);
+          await drag.up();
+          await tester.pumpAndSettle();
           state.fingers = 1;
           state.handleLongPressDown(Offset.zero);
+          expect(state.isLongPressing, isFalse);
           state.handleLongPressUp(Offset.zero);
 
           await tester.pumpWidget(const SizedBox());
           await tester.pump();
           expect(binding.current, isNull);
-          expect(state.photoViewControllers, isEmpty);
-          expect(closed.values, everyElement(true));
+          expect(closed, isTrue);
           expect(() => pages.addListener(() {}), throwsFlutterError);
           state.handleDoubleTap(Offset.zero);
           expect(collected, 1);

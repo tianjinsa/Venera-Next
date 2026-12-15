@@ -213,6 +213,7 @@ class ReaderState extends State<Reader>
       appVersion: App.buildVersion,
       refreshRate: View.of(context).display.refreshRate,
     );
+    readerDiagnostics.recordToolbar(scaffoldKey.currentState?.isOpen ?? false);
   }
 
   void updateShell() {

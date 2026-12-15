@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'auto_reading.dart';
 import 'package:venera_next/foundation/image_provider/base_image_provider.dart';
 import 'package:venera_next/foundation/translations.dart';
 
@@ -8,101 +7,6 @@ Size decodedOriginalSize(ImageStream? stream, ImageInfo info) =>
         ? (stream!.completer as OriginalImageSize).originalImageSize
         : null) ??
     Size(info.image.width.toDouble(), info.image.height.toDouble());
-
-/// Observes the same provider used by PhotoView, sharing its load and decode.
-class ReaderImageDimensions extends StatefulWidget {
-  const ReaderImageDimensions({
-    super.key,
-    required this.image,
-    this.child,
-    this.builder,
-    this.showDimensions = true,
-    this.onLoadState,
-  }) : assert((child == null) != (builder == null));
-  final ImageProvider image;
-  final bool showDimensions;
-  final ValueChanged<AutoReadingImageState>? onLoadState;
-  final Widget? child;
-  final Widget Function(VoidCallback reload)? builder;
-
-  @override
-  State<ReaderImageDimensions> createState() => _ReaderImageDimensionsState();
-}
-
-class _ReaderImageDimensionsState extends State<ReaderImageDimensions> {
-  ImageStream? _stream;
-  ImageStreamListener? _listener;
-  Size? _size;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _resolve();
-  }
-
-  @override
-  void didUpdateWidget(ReaderImageDimensions oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.image != widget.image) _resolve();
-  }
-
-  void _resolve() {
-    final stream = widget.image.resolve(createLocalImageConfiguration(context));
-    if (stream.key == _stream?.key) return;
-    _detach();
-    _size = null;
-    _stream = stream;
-    widget.onLoadState?.call(AutoReadingImageState.loading);
-    _listener = ImageStreamListener(
-      (info, synchronous) {
-        try {
-          if (!mounted || !identical(_stream, stream)) return;
-          widget.onLoadState?.call(AutoReadingImageState.ready);
-          final size = decodedOriginalSize(stream, info);
-          if (_size == size || !mounted) return;
-          if (synchronous) {
-            _size = size;
-          } else {
-            setState(() => _size = size);
-          }
-        } finally {
-          info.dispose();
-        }
-      },
-      onError: (Object error, StackTrace? stack) {
-        if (!mounted || !identical(_stream, stream)) return;
-        widget.onLoadState?.call(AutoReadingImageState.failed);
-        if (_size != null) setState(() => _size = null);
-      },
-    );
-    stream.addListener(_listener!);
-  }
-
-  void _detach() {
-    if (_listener != null) _stream?.removeListener(_listener!);
-    _listener = null;
-    _stream = null;
-  }
-
-  void _reload() {
-    setState(() {
-      _detach();
-      _resolve();
-    });
-  }
-
-  @override
-  void dispose() {
-    _detach();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ImageDimensionsOverlay(
-    size: widget.showDimensions ? _size : null,
-    child: widget.builder?.call(_reload) ?? widget.child!,
-  );
-}
 
 class ImageDimensionsOverlay extends StatelessWidget {
   const ImageDimensionsOverlay({

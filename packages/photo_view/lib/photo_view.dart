@@ -14,7 +14,6 @@ import 'package:photo_view/src/utils/photo_view_hero_attributes.dart';
 
 export 'src/controller/photo_view_controller.dart';
 export 'src/controller/photo_view_scalestate_controller.dart';
-export 'src/core/image.dart' show PhotoViewImagePresentation;
 export 'src/core/photo_view_gesture_detector.dart'
     show PhotoViewGestureDetectorScope;
 export 'src/photo_view_computed_scale.dart';
@@ -270,6 +269,7 @@ class PhotoView extends StatefulWidget {
     this.fit = BoxFit.contain,
   })  : child = null,
         childSize = null,
+        containedImageSize = null,
         super(key: key);
 
   /// Creates a widget that displays a zoomable child.
@@ -282,6 +282,7 @@ class PhotoView extends StatefulWidget {
     Key? key,
     required this.child,
     this.childSize,
+    this.containedImageSize,
     this.backgroundDecoration,
     this.wantKeepAlive = false,
     this.heroAttributes,
@@ -361,6 +362,11 @@ class PhotoView extends StatefulWidget {
 
   /// The size of the custom [child]. [PhotoView] uses this value to compute the relation between the child and the container's size to calculate the scale value.
   final Size? childSize;
+
+  /// If the child is a viewport containing a centred, fitted image, read the
+  /// current source size for pan limits and double tap. The child keeps its
+  /// own layout size as the image changes. Null uses the entire child.
+  final Size? Function()? containedImageSize;
 
   /// Defines the maximum size in which the image will be allowed to assume, it
   /// is proportional to the original image size. Can be either a double (absolute value) or a
@@ -571,6 +577,7 @@ class _PhotoViewState extends State<PhotoView>
               ? CustomChildWrapper(
                   child: widget.child,
                   childSize: widget.childSize,
+                  containedImageSize: widget.containedImageSize,
                   backgroundDecoration: backgroundDecoration,
                   heroAttributes: widget.heroAttributes,
                   scaleStateChangedCallback: widget.scaleStateChangedCallback,

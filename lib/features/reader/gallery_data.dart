@@ -20,7 +20,6 @@ class ReaderGalleryData {
     required this.comicId,
     required this.chapterId,
     this.showImageDimensions = false,
-    this.observeImageReadiness = false,
     this.decodePixelBudget,
   });
 
@@ -39,7 +38,6 @@ class ReaderGalleryData {
   final String comicId;
   final String chapterId;
   final bool showImageDimensions;
-  final bool observeImageReadiness;
   final int? decodePixelBudget;
 
   List<String> get images => content.images ?? const [];

@@ -69,10 +69,9 @@ The 2026-10-07 patch changes four retained files:
   gesture. Controller replacement stops the original animations.
 
 The existing public PhotoViewGestureDetectorScope export is unchanged. There
-is no dependency, SDK constraint or package version change. The application
-gallery owns each page controller in the State of that page's PhotoView
-subtree; retained neighbours stay valid until unmount. The original re-entry
-subtree replacement is superseded by the in-place reset described below.
+is no dependency, SDK constraint or package version change. At that point the
+application gallery owned one controller per page. The shared strip described
+below now owns a single controller and retains the in-place reset on selection.
 
 `test/controller_lifecycle_test.dart` adds ten package-local widget regressions
 for subscriptions, borrowed/owned replacement, offstage disposal, callback
@@ -120,6 +119,25 @@ pixels in all three directions, forward and backward, with and without the
 global image cache. Interrupted turns also verify retained-page zoom reset;
 existing tests continue to bound live controllers and verify unmount cleanup.
 These widget tests do not replace iPad or Android physical-device acceptance.
+
+## Shared reader strip (2026-12-15)
+
+The application uses one `PhotoView.customChild` around the scrollable in
+both reading modes. The optional `containedImageSize` callback supplies the
+decoded dimensions of the selected image when the child has already fitted
+it to the viewport. Pan limits, covering and original-size zoom use the
+occupied area and native scale. Spreads and other custom children fall back
+to the child's dimensions. Image presentation and ownership now live in
+the application's `ComicImage`. The local `PhotoViewImagePresentation` hook
+has no remaining users and was removed.
+
+`PhotoViewGestureDetectorScope.childIsScrollable` opts the snapping strip
+into hit testing zoom before its scrollable child. A pinch or a pan inside
+the fitted image can win a fast initial movement. A swipe at the edge still
+reaches the scrollable. Normal parent scrollables keep the default behavior.
+The application's `gallery_rotation_test.dart` and
+`gallery_page_continuity_test.dart` exercise both orientations, reversed
+reading, RTL interfaces, covers, zoom and the page handoff.
 
 ## Validation and dependency resolution
 

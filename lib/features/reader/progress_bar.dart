@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:flutter/services.dart';
 import 'package:venera_next/components/effects.dart';
 import 'package:venera_next/foundation/context.dart';
@@ -284,28 +285,61 @@ class _ReaderProgressSliderState extends State<ReaderProgressSlider> {
     final count = widget.maxPage < 1 ? 1 : widget.maxPage;
     final interactive = widget.enabled && count > 1;
     final onChanged = widget.onChanged;
-    // Material animates a discrete thumb for another 75 ms on each
-    // selection. A passive track can follow the page immediately. Preserve
-    // discrete steps for keyboard, accessibility and direct scrubbing.
-    final steps =
-        !widget.followPage ||
-        _scrubbing ||
-        _focus.hasFocus ||
-        WidgetsBinding.instance.semanticsEnabled;
+    // A discrete Material thumb animates for another 75 ms on every page.
+    // Only use it while the user is actually controlling the track.
+    final steps = !widget.followPage || _scrubbing || _focus.hasFocus;
+    final readPage = !steps && WidgetsBinding.instance.semanticsEnabled;
+    String describe(int page) =>
+        'Page @page'.tlParams({'page': '$page / $count'});
     // Keep shortcut bindings, focus and theme mounted across page changes.
-    Widget track(int page) => Slider(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      value: page.clamp(1, count).toDouble(),
-      min: 1,
-      max: count.toDouble(),
-      divisions: steps && count > 1 ? count - 1 : null,
-      focusNode: _focus,
-      onChangeStart: widget.followPage ? (_) => _setScrubbing(true) : null,
-      onChangeEnd: widget.followPage ? (_) => _setScrubbing(false) : null,
-      onChanged: interactive ? (value) => onChanged(value.round()) : null,
-      semanticFormatterCallback: (value) =>
-          'Page @page'.tlParams({'page': '${value.round()} / $count'}),
-    );
+    Widget track(int page) {
+      final current = page.clamp(1, count);
+      final slider = Slider(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        value: current.toDouble(),
+        min: 1,
+        max: count.toDouble(),
+        divisions: steps && count > 1 ? count - 1 : null,
+        focusNode: _focus,
+        onChangeStart: widget.followPage ? (_) => _setScrubbing(true) : null,
+        onChangeEnd: widget.followPage ? (_) => _setScrubbing(false) : null,
+        onChanged: interactive ? (value) => onChanged(value.round()) : null,
+        semanticFormatterCallback: (value) => describe(value.round()),
+      );
+      if (!widget.followPage) return slider;
+      // Continuous sliders normally step by a percentage. Expose exactly one
+      // page to assistive technology without starting a second animation.
+      // Keep the slider mounted across pointer and keyboard focus changes.
+      final next = (current + 1).clamp(1, count);
+      final previous = (current - 1).clamp(1, count);
+      void adjust(int target) {
+        if (current != target) onChanged(target);
+      }
+
+      return Semantics.fromProperties(
+        excludeSemantics: readPage,
+        properties: readPage
+            ? SemanticsProperties(
+                slider: true,
+                enabled: interactive,
+                focused: interactive ? false : null,
+                value: describe(current),
+                increasedValue: describe(next),
+                decreasedValue: describe(previous),
+                onIncrease: interactive ? () => adjust(next) : null,
+                onDecrease: interactive ? () => adjust(previous) : null,
+                onFocus: interactive ? _focus.requestFocus : null,
+                onDidGainAccessibilityFocus:
+                    interactive &&
+                        Theme.of(context).platform == TargetPlatform.windows
+                    ? _focus.requestFocus
+                    : null,
+              )
+            : const SemanticsProperties(),
+        child: slider,
+      );
+    }
+
     return MergeSemantics(
       child: Semantics(
         label: 'Page'.tl,

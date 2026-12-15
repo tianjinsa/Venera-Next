@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:photo_view/photo_view.dart';
+import 'package:venera_next/features/reader/comic_image.dart';
 import 'package:venera_next/features/reader/display_image_provider.dart';
 import 'package:venera_next/features/reader/gallery_data.dart';
 import 'package:venera_next/features/reader/gallery_view.dart';
@@ -321,7 +322,7 @@ void main() {
     );
 
     testWidgets(
-      'selection retains existing $direction photo widgets and controllers',
+      'selection retains the $direction image and shared zoom surface',
       (tester) async {
         final fixture = _Fixture(cache, direction);
         try {
@@ -331,12 +332,14 @@ void main() {
           final turning = fixture.gallery.animateToPage(2);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 20));
-          final photo = tester.widget<PhotoView>(fixture.photo(1));
-          final controller = fixture.gallery.photoViewControllers[1];
+          final photo = tester.widget<ComicImage>(fixture.photo(1));
+          final zoom = tester.widget<PhotoView>(find.byType(PhotoView));
+          final controller = fixture.gallery.photoViewController;
           await tester.pump(const Duration(milliseconds: 95));
           expect(fixture.navigation.state.page, 2);
-          expect(tester.widget<PhotoView>(fixture.photo(1)), same(photo));
-          expect(fixture.gallery.photoViewControllers[1], same(controller));
+          expect(tester.widget<ComicImage>(fixture.photo(1)), same(photo));
+          expect(tester.widget<PhotoView>(find.byType(PhotoView)), same(zoom));
+          expect(fixture.gallery.photoViewController, same(controller));
           // The animation can finish while the incoming image still loads.
           await tester.pump(const Duration(milliseconds: 200));
           expect(
@@ -374,7 +377,15 @@ void main() {
             ? const Offset(0, -20)
             : Offset(direction == 'rtl' ? 20 : -20, 0);
         final original = tester.element(fixture.photo(1));
-        final settled = tester.widget<PhotoView>(fixture.photo(1));
+        RawImage frame(int page) => tester.widget<RawImage>(
+          find.descendant(
+            of: fixture.photo(page),
+            matching: find.byType(RawImage),
+          ),
+        );
+        final settled = frame(1);
+        final consumer = tester.widget<ComicImage>(fixture.photo(1));
+        final zoom = tester.widget<PhotoView>(find.byType(PhotoView));
         expect(settled.filterQuality, FilterQuality.medium);
         final gesture = await tester.startGesture(
           tester.getCenter(find.byType(PageView)),
@@ -383,20 +394,19 @@ void main() {
         await tester.pump();
         await gesture.moveBy(delta - slop);
         await tester.pump(const Duration(milliseconds: 200));
-        final moving = tester.widget<PhotoView>(fixture.photo(1));
+        final moving = frame(1);
         expect(moving.filterQuality, FilterQuality.low);
-        expect(moving.imageProvider, same(settled.imageProvider));
-        expect(moving.controller, same(settled.controller));
+        expect(moving.image, same(settled.image));
+        expect(tester.widget<ComicImage>(fixture.photo(1)), same(consumer));
+        expect(tester.widget<PhotoView>(find.byType(PhotoView)), same(zoom));
         await gesture.moveBy(Offset.zero);
         await tester.pump(const Duration(milliseconds: 200));
         await gesture.up();
         await tester.pumpAndSettle();
         expect(fixture.navigation.state.page, 1);
         expect(tester.element(fixture.photo(1)), same(original));
-        expect(
-          tester.widget<PhotoView>(fixture.photo(1)).filterQuality,
-          FilterQuality.medium,
-        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(frame(1).filterQuality, FilterQuality.medium);
         final completing = await tester.startGesture(
           tester.getCenter(find.byType(PageView)),
         );
@@ -408,10 +418,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
         await completing.up();
         await tester.pumpAndSettle();
-        expect(
-          tester.widget<PhotoView>(fixture.photo(2)).filterQuality,
-          FilterQuality.medium,
-        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(frame(2).filterQuality, FilterQuality.medium);
         expect(fixture.navigation.state.page, 2);
         expect(fixture.read(2).loads, 1);
         expect(tester.takeException(), isNull);
@@ -700,9 +708,9 @@ class _Fixture {
 
   Finder photo(int page) => find.byWidgetPredicate(
     (widget) =>
-        widget is PhotoView &&
-        widget.imageProvider is ReaderDisplayImageProvider &&
-        (widget.imageProvider as ReaderDisplayImageProvider).imageKey ==
+        widget is ComicImage &&
+        widget.image is ReaderDisplayImageProvider &&
+        (widget.image as ReaderDisplayImageProvider).imageKey ==
             '$_prefix-$page',
   );
 

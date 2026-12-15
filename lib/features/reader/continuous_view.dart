@@ -27,20 +27,13 @@ import 'continuous_data.dart';
 import 'continuous_scroll.dart';
 import 'current_image.dart';
 import 'display_image_provider.dart';
+import 'image_flow.dart';
 import 'image_precache.dart';
 import 'image_read.dart';
 import 'reader_controller.dart';
 import 'reader_viewport.dart';
 import 'package:venera_next/network/request_scope.dart';
 import 'chapter_swipe_indicator.dart';
-
-const Set<PointerDeviceKind> _kTouchLikeDeviceTypes = <PointerDeviceKind>{
-  PointerDeviceKind.touch,
-  PointerDeviceKind.mouse,
-  PointerDeviceKind.stylus,
-  PointerDeviceKind.invertedStylus,
-  PointerDeviceKind.unknown,
-};
 
 class ReaderContinuousView extends StatefulWidget {
   const ReaderContinuousView({
@@ -170,7 +163,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
   /// To handle the tap event, we need to know if the user was scrolling before the delay.
   bool delayedIsScrolling = false;
 
-  var imageStates = <State<ComicImage>>{};
+  final imageStates = <ComicImageState>{};
 
   void delayedSetIsScrolling(bool value) {
     _scrollActivityTimer?.cancel();
@@ -439,7 +432,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
         ref.position.imageNumber != currentPage) {
       return false;
     }
-    for (final state in imageStates.whereType<ComicImageState>()) {
+    for (final state in imageStates) {
       if (!state.mounted || !state.readyForAutoReading) continue;
       final provider = state.widget.image;
       if (provider is! ReaderDisplayImageProvider ||
@@ -587,9 +580,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
         index: index,
         image: image,
         bounds: bounds,
-        loading:
-            state is ComicImageState &&
-            state.autoReadingImageState == AutoReadingImageState.loading,
+        loading: state.autoReadingImageState == AutoReadingImageState.loading,
         fullyVisible:
             fullBounds.isFinite &&
             !fullBounds.isEmpty &&
@@ -711,7 +702,6 @@ class ContinuousModeState extends State<ReaderContinuousView>
       );
     }
     final visible = imageStates
-        .whereType<ComicImageState>()
         .where((image) => image.visibleInReader)
         .toList();
     final state = combineAutoReadingImageStates(
@@ -1093,15 +1083,10 @@ class ContinuousModeState extends State<ReaderContinuousView>
 
   @override
   Widget build(BuildContext context) {
-    final list = ScrollConfiguration(
-      behavior: const MaterialScrollBehavior().copyWith(
-        scrollbars: false,
-        dragDevices: _kTouchLikeDeviceTypes,
-      ),
-      child: LayoutBuilder(builder: _buildFlowList),
+    return _buildReaderGestures(
+      context,
+      LayoutBuilder(builder: _buildFlowList),
     );
-
-    return _buildReaderGestures(context, list);
   }
 
   Widget _buildFlowItem(BuildContext context, int index, double viewportWidth) {
@@ -1340,15 +1325,11 @@ class ContinuousModeState extends State<ReaderContinuousView>
           smoothTo(0 - event.panDelta.dy);
         }
       },
-      child: PhotoView.customChild(
-        backgroundDecoration: BoxDecoration(color: context.colorScheme.surface),
-        childSize: Size(width, height),
-        minScale: 1.0,
-        maxScale: 2.5,
-        strictScale: true,
+      child: ReaderImageFlow(
+        size: Size(width, height),
         controller: photoViewController,
         onScaleUpdate: onScaleUpdate,
-        child: SizedBox(width: width, height: height, child: widget),
+        child: widget,
       ),
     );
   }

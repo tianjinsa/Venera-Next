@@ -188,7 +188,7 @@ Future<Map<String, Object>> _measure(
                   child: ComicImage(
                     image: display,
                     fit: BoxFit.contain,
-                    onInit: (state) => consumer = state as ComicImageState,
+                    onInit: (state) => consumer = state,
                   ),
                 ),
               ),
@@ -251,80 +251,74 @@ Future<Map<String, Object>> _measure(
 }
 
 void main() {
-  testWidgets(
-    'encoded-only versus one decoded neighbour, A/B/A',
-    (tester) async {
-      expect(_width, inInclusiveRange(1, 4096));
-      expect(_height, inInclusiveRange(1, 4096));
-      expect(_runs, inInclusiveRange(1, 12));
-      expect(_delayMs, inInclusiveRange(1, 1000));
-      final pixels = img.Image(width: _width, height: _height);
-      for (var y = 0; y < _height; y++) {
-        for (var x = 0; x < _width; x++) {
-          pixels.setPixelRgb(
-            x,
-            y,
-            (x * 3 + y * 5) & 255,
-            (x ~/ 3 + y * 7) & 255,
-            (x * 11 + y ~/ 5) & 255,
-          );
-        }
-      }
-      final groups = <Map<String, Object>>[];
-      for (final input in {
-        'png': img.encodePng(pixels),
-        'jpeg': img.encodeJpg(pixels, quality: 90),
-      }.entries) {
-        final digest = sha256.convert(input.value).toString();
-        final samples = <Map<String, Object>>[];
-        for (var run = 0; run <= _runs; run++) {
-          for (final mode in [
-            'encodedOnlyA1',
-            'decodedNext',
-            'encodedOnlyA2',
-          ]) {
-            final result = await _measure(tester, input.value, mode);
-            if (run != 0) samples.add({'round': run, ...result});
-          }
-        }
-        expect(sha256.convert(input.value).toString(), digest);
-        groups.add({
-          'format': input.key,
-          'encodedBytes': input.value.length,
-          'sha256': digest,
-          'samples': samples,
-        });
-      }
-      final report = {
-        'schema': 1,
-        'revision': const String.fromEnvironment(
-          'READER_FIRST_VIEW_REVISION',
-          defaultValue: 'working-tree',
-        ),
-        'platform': Platform.operatingSystem,
-        'dartVersion': Platform.version,
-        'width': _width,
-        'height': _height,
-        'controlledScrollDeferralMs': _delayMs,
-        'runsAfterWarmup': _runs,
-        'limitations': [
-          'Synthetic encoded memory, no private content, file or network I/O.',
-          'One predecoded image; no production settings, scheduling or cache-limit changes.',
-          'Paint submission is a UI paint traversal, not GPU completion or screen presentation.',
-          'Pump wall times include the widget-test harness and are not device frame timings.',
-          'RSS and decoded bytes are sampled, not a continuous process-memory peak.',
-          'Controlled deferral demonstrates scheduling, not the cause or improvement on Android.',
-        ],
-        'groups': groups,
-      };
-      await tester.runAsync(() async {
-        final file = File(_output);
-        await file.parent.create(recursive: true);
-        await file.writeAsString(
-          '${const JsonEncoder.withIndent('  ').convert(report)}\n',
+  testWidgets('encoded-only versus one decoded neighbour, A/B/A', (
+    tester,
+  ) async {
+    expect(_width, inInclusiveRange(1, 4096));
+    expect(_height, inInclusiveRange(1, 4096));
+    expect(_runs, inInclusiveRange(1, 12));
+    expect(_delayMs, inInclusiveRange(1, 1000));
+    final pixels = img.Image(width: _width, height: _height);
+    for (var y = 0; y < _height; y++) {
+      for (var x = 0; x < _width; x++) {
+        pixels.setPixelRgb(
+          x,
+          y,
+          (x * 3 + y * 5) & 255,
+          (x ~/ 3 + y * 7) & 255,
+          (x * 11 + y ~/ 5) & 255,
         );
+      }
+    }
+    final groups = <Map<String, Object>>[];
+    for (final input in {
+      'png': img.encodePng(pixels),
+      'jpeg': img.encodeJpg(pixels, quality: 90),
+    }.entries) {
+      final digest = sha256.convert(input.value).toString();
+      final samples = <Map<String, Object>>[];
+      for (var run = 0; run <= _runs; run++) {
+        for (final mode in ['encodedOnlyA1', 'decodedNext', 'encodedOnlyA2']) {
+          final result = await _measure(tester, input.value, mode);
+          if (run != 0) samples.add({'round': run, ...result});
+        }
+      }
+      expect(sha256.convert(input.value).toString(), digest);
+      groups.add({
+        'format': input.key,
+        'encodedBytes': input.value.length,
+        'sha256': digest,
+        'samples': samples,
       });
-    },
-    timeout: const Timeout(Duration(minutes: 5)),
-  );
+    }
+    final report = {
+      'schema': 1,
+      'revision': const String.fromEnvironment(
+        'READER_FIRST_VIEW_REVISION',
+        defaultValue: 'working-tree',
+      ),
+      'platform': Platform.operatingSystem,
+      'dartVersion': Platform.version,
+      'width': _width,
+      'height': _height,
+      'controlledScrollDeferralMs': _delayMs,
+      'runsAfterWarmup': _runs,
+      'limitations': [
+        'Synthetic encoded memory, no private content, file or network I/O.',
+        'One predecoded image; no production settings, scheduling or cache-limit changes.',
+        'Paint submission is a UI paint traversal, not GPU completion or screen presentation.',
+        'Pump wall times include the widget-test harness and are not device frame timings.',
+        'RSS and decoded bytes are sampled, not a continuous process-memory peak.',
+        'Controlled deferral demonstrates scheduling, not the cause or improvement on Android.',
+      ],
+      'groups': groups,
+    };
+    await tester.runAsync(() async {
+      final file = File(_output);
+      await file.parent.create(recursive: true);
+      await file.writeAsString(
+        '${const JsonEncoder.withIndent('  ').convert(report)}\n',
+      );
+    });
+  }, timeout: const Timeout(Duration(minutes: 5)));
 }

@@ -280,6 +280,7 @@ class ReaderScaffoldState extends State<ReaderScaffold>
   }
 
   void _applySystemUiMode() {
+    widget.imageWork.diagnostics?.recordToolbar(_isOpen);
     widget.onSystemUiChanged(_isOpen);
   }
 

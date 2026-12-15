@@ -81,9 +81,10 @@ void main() {
           child: SizedBox(
             width: 120,
             height: 180,
-            child: ReaderImageDimensions(
+            child: ComicImage(
               image: image,
-              child: Image(image: image),
+              fillViewport: true,
+              showImageDimensions: true,
             ),
           ),
         ),
@@ -216,61 +217,63 @@ void main() {
     },
   );
 
-  testWidgets('dimension observer joins the replacement stream after retry', (
-    tester,
-  ) async {
-    final provider = _RetryProvider();
-    final states = <AutoReadingImageState>[];
-    final work = ImageWork();
-    final image = ReaderDisplayImageProvider(provider, work);
-    try {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SizedBox(
-            width: 120,
-            height: 120,
-            child: ReaderImageDimensions(
-              image: image,
-              onLoadState: states.add,
-              builder: (reload) =>
-                  TextButton(onPressed: reload, child: const Text('Retry')),
+  testWidgets(
+    'paged image retries and reports the new size from the same consumer',
+    (tester) async {
+      final provider = _RetryProvider();
+      final key = GlobalKey<ComicImageState>();
+      final work = ImageWork();
+      final image = ReaderDisplayImageProvider(provider, work);
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              width: 120,
+              height: 120,
+              child: ComicImage(
+                key: key,
+                image: image,
+                showImageDimensions: true,
+                fillViewport: true,
+                errorBuilder: (error, reload) =>
+                    TextButton(onPressed: reload, child: const Text('Retry')),
+              ),
             ),
           ),
-        ),
-      );
-      for (var i = 0; i < 10; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
+        for (var i = 0; i < 10; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        expect(find.text('24 × 48'), findsNothing);
+        final consumer = key.currentState!;
+        expect(consumer.autoReadingImageState, AutoReadingImageState.failed);
+        await tester.tap(find.text('Retry'));
+        expect(consumer.autoReadingImageState, AutoReadingImageState.loading);
+        for (
+          var i = 0;
+          i < 80 && find.text('24 × 48').evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        expect(find.text('24 × 48'), findsOneWidget);
+        expect(provider.loads, 2);
+        expect(key.currentState, same(consumer));
+        expect(consumer.autoReadingImageState, AutoReadingImageState.ready);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        final closed = work.dispose();
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
         await tester.pump();
+        await tester.runAsync(() => closed);
       }
-      expect(find.text('24 × 48'), findsNothing);
-      expect(states, [
-        AutoReadingImageState.loading,
-        AutoReadingImageState.failed,
-      ]);
-      await tester.tap(find.text('Retry'));
-      for (var i = 0; i < 80 && find.text('24 × 48').evaluate().isEmpty; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
-        );
-        await tester.pump();
-      }
-      expect(find.text('24 × 48'), findsOneWidget);
-      expect(provider.loads, 2);
-      expect(states, [
-        AutoReadingImageState.loading,
-        AutoReadingImageState.failed,
-        AutoReadingImageState.loading,
-        AutoReadingImageState.ready,
-      ]);
-    } finally {
-      await tester.pumpWidget(const SizedBox());
-      final closed = work.dispose();
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
-      await tester.pump();
-      await tester.runAsync(() => closed);
-    }
-  });
+    },
+  );
 }

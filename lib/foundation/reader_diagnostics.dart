@@ -107,18 +107,21 @@ class ReaderDiagnostics extends ChangeNotifier {
   static const captureDuration = Duration(seconds: 45);
   static const maxReportCharacters = 60000;
   static const maxScrollPhases = 96;
+  static const maxToolbarChanges = 32;
   final int maxEvents, maxFrames, maxImages;
   final int Function() _nowMicros;
   final void Function(TimingsCallback) _attachTimings, _detachTimings;
   final _events = ListQueue<Map<String, Object>>();
   final _frames = ListQueue<List<int>>();
   final _scrollPhases = ListQueue<(int, ReaderDiagnosticScrollPhase)>();
+  final _toolbarChanges = ListQueue<(int, bool)>();
   final _imageIds = <int, int>{};
   Timer? _timer;
   int _generation = 0, _startedAt = 0, _duration = 0;
   int? _pageOrigin;
   int _droppedEvents = 0, _droppedFrames = 0, _ignoredImages = 0;
   int _droppedScrollPhases = 0;
+  int _droppedToolbarChanges = 0;
   ReaderDiagnosticScrollPhase? _lastScrollPhase;
   int _inFlight = 0, _inFlightAtStop = 0;
   bool _recording = false, _hasCapture = false, _disposed = false;
@@ -228,9 +231,11 @@ class ReaderDiagnostics extends ChangeNotifier {
     _events.clear();
     _frames.clear();
     _scrollPhases.clear();
+    _toolbarChanges.clear();
     _lastScrollPhase = null;
     _pageOrigin = null;
     _droppedScrollPhases = 0;
+    _droppedToolbarChanges = 0;
     _imageIds.clear();
     _droppedEvents = _droppedFrames = _ignoredImages = _inFlight =
         _inFlightAtStop = 0;
@@ -361,6 +366,18 @@ class ReaderDiagnostics extends ChangeNotifier {
     _scrollPhases.add((_elapsed, phase));
   }
 
+  /// Track the requested toolbar state without sampling the widget tree on
+  /// every frame. The fade itself can still be in progress after a change.
+  void recordToolbar(bool open) {
+    if (!_recording || _toolbarChanges.lastOrNull?.$2 == open) return;
+    if (!_acceptSample()) return;
+    if (_toolbarChanges.length == maxToolbarChanges) {
+      _toolbarChanges.removeFirst();
+      _droppedToolbarChanges++;
+    }
+    _toolbarChanges.add((_elapsed, open));
+  }
+
   void _append(Map<String, Object> event) {
     if (_events.length == maxEvents) {
       _events.removeFirst();
@@ -415,6 +432,8 @@ class ReaderDiagnostics extends ChangeNotifier {
     final until = _recording ? _elapsed : _duration;
     final largestGaps = <Map<String, Object>>[];
     final summaries = <String, Object>{};
+    final byToolbar = <bool, List<List<int>>>{};
+    final changes = _toolbarChanges.toList();
     for (final phase in [
       ReaderDiagnosticScrollPhase.drag,
       ReaderDiagnosticScrollPhase.settle,
@@ -430,6 +449,13 @@ class ReaderDiagnostics extends ChangeNotifier {
         for (final frame in frames) {
           final at = frame[4];
           if (at < from || at >= to) continue;
+          // FrameTiming can arrive in a batch after the next toolbar change.
+          // Only attribute frames with a known state at their own vsync.
+          for (final (since, open) in changes.reversed) {
+            if (since > at) continue;
+            (byToolbar[open] ??= []).add(frame);
+            break;
+          }
           ui.add(frame[1]);
           raster.add(frame[2]);
           final slowUI = frame[1] > _frameBudgetUs;
@@ -470,6 +496,17 @@ class ReaderDiagnostics extends ChangeNotifier {
       'phases': [
         for (final (at, phase) in phases) {'atUs': at, 'phase': phase.name},
       ],
+      'toolbarChanges': [
+        for (final (at, open) in changes) {'atUs': at, 'open': open},
+      ],
+      'droppedToolbarChanges': _droppedToolbarChanges,
+      'byToolbar': {
+        for (final entry in byToolbar.entries)
+          (entry.key ? 'open' : 'closed'): {
+            'ui': _summary(entry.value.map((frame) => frame[1])),
+            'raster': _summary(entry.value.map((frame) => frame[2])),
+          },
+      },
       ...summaries,
       'largestVsyncGaps': largestGaps.take(12).toList(),
     };

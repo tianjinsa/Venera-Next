@@ -1,47 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:photo_view/photo_view.dart';
 import 'package:venera_next/foundation/image_provider/base_image_provider.dart';
 
-import 'display_image_provider.dart';
 import 'page_raster_cache.dart';
 import 'reader_appearance.dart';
 
-/// Only the gallery's fitted single-image path opts in. Keep the same
-/// underlying stream and RawImage, including its original dimensions.
-class GalleryDisplayImage extends ReaderDisplayImageProvider
-    implements PhotoViewImagePresentation {
-  GalleryDisplayImage(super.image, super.work, this.cache, this.page);
-  final ReaderPageRasterCache cache;
-  final int page;
-
-  @override
-  Widget presentImage(RawImage child, ImageStreamCompleter? stream) =>
-      _GalleryImage(
-        cache: cache,
-        page: page,
-        frame: switch (stream) {
-          StaticImageFrame(:final staticFrame) => staticFrame,
-          _ => null,
-        },
-        child: child,
-      );
-}
-
-class _GalleryImage extends SingleChildRenderObjectWidget {
-  const _GalleryImage({
+/// Optional presentation for a single static page. ComicImage owns the only
+/// stream subscription, including loading, animated frames and retries.
+class GalleryDisplayImage extends SingleChildRenderObjectWidget {
+  GalleryDisplayImage({
+    super.key,
     required this.cache,
     required this.page,
-    required this.frame,
+    required this.viewport,
+    required ImageStreamCompleter? stream,
     required RawImage super.child,
-  });
+  }) : frame = switch (stream) {
+         StaticImageFrame(:final staticFrame) => staticFrame,
+         _ => null,
+       };
   final ReaderPageRasterCache cache;
   final int page;
+  final Size viewport;
   final Object? frame;
 
   @override
-  _RenderGalleryImage createRenderObject(BuildContext context) {
-    final render = _RenderGalleryImage();
+  RenderGalleryImage createRenderObject(BuildContext context) {
+    final render = RenderGalleryImage();
     updateRenderObject(context, render);
     return render;
   }
@@ -49,22 +34,21 @@ class _GalleryImage extends SingleChildRenderObjectWidget {
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderGalleryImage renderObject,
+    RenderGalleryImage renderObject,
   ) {
     final colors = ReaderPageColors.maybeOf(context);
-    final raw = child! as RawImage;
     renderObject.configure(
       cache,
       page,
-      colors?.previewing == true || raw.invertColors ? null : frame,
+      colors?.previewing == true ? null : frame,
       colors?.filter,
-      MediaQuery.sizeOf(context),
+      viewport,
       MediaQuery.devicePixelRatioOf(context),
     );
   }
 }
 
-class _RenderGalleryImage extends RenderProxyBox {
+class RenderGalleryImage extends RenderProxyBox {
   ReaderPageRasterCache? _cache;
   late int _page;
   Object? _frame;
@@ -87,7 +71,6 @@ class _RenderGalleryImage extends RenderProxyBox {
       _cache = cache;
       if (attached) cache.addListener(_cacheChanged);
     }
-    if ((_filter == null) != (filter == null)) markNeedsCompositingBitsUpdate();
     _filter = filter;
     _frame = frame;
     _viewport = viewport;
@@ -98,7 +81,7 @@ class _RenderGalleryImage extends RenderProxyBox {
   void _cacheChanged() {
     // A speculative raster may finish mid-drag. A still-resident fitted
     // image cannot improve until its configuration or layout changes.
-    if (!_cache!.isDisplayedBy(this)) markNeedsPaint();
+    if (_cache!.zoomed || !_cache!.isDisplayedBy(this)) markNeedsPaint();
   }
 
   @override
@@ -115,28 +98,23 @@ class _RenderGalleryImage extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => _filter != null;
-
-  @override
   void paint(PaintingContext context, Offset offset) {
-    final image = (child! as RenderImage).image;
+    final raw = child! as RenderImage;
+    final image = raw.image;
     final cache = _cache!;
     final frame = _frame;
-    if (frame != null && image != null) {
-      final key = cache.keyFor(frame, image, _viewport, _dpr, _filter);
-      // PhotoView lays out the original at its zoomed width. Never stretch a
-      // fitted raster into a zoom, or build a new entry per pinch step.
-      if (key != null &&
-          (size.width * _dpr).round() == key.width &&
-          (size.height * _dpr).round() == key.height) {
+    if (frame != null && image != null && !cache.zoomed && size == _viewport) {
+      final key = cache.keyFor(frame, image, size, _dpr, _filter);
+      if (key != null) {
         final fitted = cache.lookup(key);
         if (fitted != null) {
           cache.displayed(this, _page, key);
-          layer = null;
+          final source = Size(image.width.toDouble(), image.height.toDouble());
+          final target = applyBoxFit(BoxFit.contain, source, size).destination;
           context.canvas.drawImageRect(
             fitted,
             Rect.fromLTWH(0, 0, key.width.toDouble(), key.height.toDouble()),
-            offset & size,
+            Alignment.center.inscribe(target, offset & size),
             Paint()..filterQuality = FilterQuality.none,
           );
           return;
@@ -145,16 +123,22 @@ class _RenderGalleryImage extends RenderProxyBox {
       }
     }
     cache.displayed(this, _page, null);
-    if (_filter == null) {
-      layer = null;
+    if (_filter == null || image == null) {
       super.paint(context, offset);
-    } else {
-      layer = context.pushColorFilter(
-        offset,
-        _filter!,
-        super.paint,
-        oldLayer: layer as ColorFilterLayer?,
-      );
+      return;
     }
+    // The fixed-size item is always centred, untinted and contained. Apply
+    // the matrix on the image draw, without a viewport-sized filter layer
+    // for each partially visible page. The paper is tinted separately.
+    paintImage(
+      canvas: context.canvas,
+      rect: offset & size,
+      image: image,
+      scale: raw.scale,
+      fit: BoxFit.contain,
+      filterQuality: raw.filterQuality,
+      invertColors: raw.invertColors,
+      colorFilter: _filter,
+    );
   }
 }

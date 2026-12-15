@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -51,6 +52,11 @@ class ComicImage extends StatefulWidget {
     this.onImageReady,
     this.onLoadSettled,
     this.verticalOverflowBuilder,
+    this.fillViewport = false,
+    this.moving,
+    this.frameBuilder,
+    this.loadingBuilder,
+    this.errorBuilder,
   }) : image = ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, image),
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
@@ -93,9 +99,9 @@ class ComicImage extends StatefulWidget {
   final bool showImageDimensions;
   final ReaderBorderInsets? manualBorderCrop;
 
-  final void Function(State<ComicImage> state)? onInit;
+  final void Function(ComicImageState state)? onInit;
 
-  final void Function(State<ComicImage> state)? onDispose;
+  final void Function(ComicImageState state)? onDispose;
 
   /// First-frame readiness can change without changing the cached layout size.
   final VoidCallback? onImageReady;
@@ -105,6 +111,15 @@ class ComicImage extends StatefulWidget {
 
   /// Allows a width-fitted page to remain readable beyond the viewport.
   final Widget Function(Widget image)? verticalOverflowBuilder;
+
+  /// Fixed-size items do not need a placeholder aspect ratio or a layout
+  /// pass to measure their neighbours. Their image still uses [fit].
+  final bool fillViewport;
+  final ValueListenable<bool>? moving;
+  final Widget Function(RawImage image, ImageStreamCompleter? stream)?
+  frameBuilder;
+  final Widget Function(ImageChunkEvent? progress)? loadingBuilder;
+  final Widget Function(Object error, VoidCallback retry)? errorBuilder;
 
   static void clear() => ComicImageState.clear();
 
@@ -155,6 +170,13 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
       : _imageInfo != null && _frameNumber != null
       ? AutoReadingImageState.ready
       : AutoReadingImageState.loading;
+
+  Size? get decodedSize {
+    final image = _imageInfo?.image;
+    return image == null
+        ? null
+        : Size(image.width.toDouble(), image.height.toDouble());
+  }
 
   bool get readyForAutoReading =>
       autoReadingImageState == AutoReadingImageState.ready;
@@ -408,9 +430,66 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
     return Offset.zero & imageSize;
   }
 
+  Widget _semantics(Widget child) => widget.excludeFromSemantics
+      ? child
+      : Semantics(
+          container: widget.semanticLabel != null,
+          image: true,
+          label: widget.semanticLabel ?? '',
+          child: child,
+        );
+
+  Widget _rawImage(double? width, double? height) {
+    Widget frame(bool moving) {
+      final raw = RawImage(
+        // Do not clone the image, because RawImage is a stateless wrapper.
+        // The image will be disposed by this state object when it is not needed
+        // anymore, such as when it is unmounted or when the image stream pushes
+        // a new image.
+        image: _imageInfo?.image,
+        debugImageLabel: _imageInfo?.debugLabel,
+        width: width,
+        height: height,
+        scale: _imageInfo?.scale ?? 1.0,
+        color: widget.color,
+        opacity: widget.opacity,
+        colorBlendMode: widget.colorBlendMode,
+        fit: widget.fit,
+        alignment: widget.alignment,
+        repeat: widget.repeat,
+        centerSlice: widget.centerSlice,
+        matchTextDirection: widget.matchTextDirection,
+        invertColors: _invertColors,
+        isAntiAlias: widget.isAntiAlias,
+        filterQuality: moving ? FilterQuality.low : widget.filterQuality,
+      );
+      return widget.frameBuilder?.call(raw, _imageStream?.completer) ?? raw;
+    }
+
+    final moving = widget.moving;
+    return moving == null
+        ? frame(false)
+        : ValueListenableBuilder(
+            valueListenable: moving,
+            builder: (_, active, _) => frame(active),
+          );
+  }
+
+  void _retry() {
+    if (!mounted || _lastException == null) return;
+    setState(() {
+      _loadingProgress = null;
+      _lastException = null;
+    });
+    _resolveImage();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_lastException != null) {
+      if (widget.errorBuilder case final error?) {
+        return error(_lastException!, _retry);
+      }
       // display error and retry button on screen
       return SizedBox(
         height: widget.height == null ? 300 : null,
@@ -431,11 +510,7 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
                   child: Listener(
                     onPointerDown: (details) {
                       ReaderTapScope.maybeOf(context)?.ignoreNextTap();
-                      setState(() {
-                        _loadingProgress = null;
-                        _lastException = null;
-                      });
-                      _resolveImage();
+                      _retry();
                     },
                     child: SizedBox(
                       width: 84,
@@ -455,6 +530,20 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
           ),
         ),
       );
+    }
+
+    if (_imageInfo == null) {
+      if (widget.loadingBuilder case final loading?) {
+        return loading(_loadingProgress);
+      }
+    } else if (widget.fillViewport) {
+      final image = _semantics(_rawImage(double.infinity, double.infinity));
+      return widget.showImageDimensions
+          ? ImageDimensionsOverlay(
+              size: decodedOriginalSize(_imageStream, _imageInfo!),
+              child: image,
+            )
+          : image;
     }
 
     return LayoutBuilder(
@@ -522,41 +611,12 @@ class ComicImageState extends State<ComicImage> with WidgetsBindingObserver {
                   filterQuality: widget.filterQuality,
                   splitInvert: widget.splitWideImageInvert,
                 )
-              : RawImage(
-                  // Do not clone the image, because RawImage is a stateless wrapper.
-                  // The image will be disposed by this state object when it is not needed
-                  // anymore, such as when it is unmounted or when the image stream pushes
-                  // a new image.
-                  image: _imageInfo?.image,
-                  debugImageLabel: _imageInfo?.debugLabel,
-                  width: width,
-                  height: height,
-                  scale: _imageInfo?.scale ?? 1.0,
-                  color: widget.color,
-                  opacity: widget.opacity,
-                  colorBlendMode: widget.colorBlendMode,
-                  fit: widget.fit,
-                  alignment: widget.alignment,
-                  repeat: widget.repeat,
-                  centerSlice: widget.centerSlice,
-                  matchTextDirection: widget.matchTextDirection,
-                  invertColors: _invertColors,
-                  isAntiAlias: widget.isAntiAlias,
-                  filterQuality: widget.filterQuality,
-                );
+              : _rawImage(width, height);
 
-          if (!widget.excludeFromSemantics) {
-            result = Semantics(
-              container: widget.semanticLabel != null,
-              image: true,
-              label: widget.semanticLabel ?? '',
-              child: result,
-            );
-          }
           result = SizedBox(
             width: width,
             height: height,
-            child: Center(child: result),
+            child: Center(child: _semantics(result)),
           );
           final overflow = widget.verticalOverflowBuilder;
           if (overflow != null &&

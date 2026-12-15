@@ -38,6 +38,7 @@ class PhotoViewGestureDetector extends StatelessWidget {
     final scope = PhotoViewGestureDetectorScope.of(context);
 
     final Axis? axis = scope?.axis;
+    final childIsScrollable = scope?.childIsScrollable ?? false;
 
     final Map<Type, GestureRecognizerFactory> gestures =
         <Type, GestureRecognizerFactory>{};
@@ -60,6 +61,8 @@ class PhotoViewGestureDetector extends StatelessWidget {
           hitDetector: hitDetector, debugOwner: this, validateAxis: axis),
       (PhotoViewGestureRecognizer instance) {
         instance
+          ..validateAxis = axis
+          ..childIsScrollable = childIsScrollable
           ..dragStartBehavior = DragStartBehavior.start
           ..onStart = onScaleStart
           ..onUpdate = onScaleUpdate
@@ -91,8 +94,21 @@ class PhotoViewGestureDetector extends StatelessWidget {
                 ScaleEndDetails(pointerCount: 2, velocity: Velocity.zero));
           }
         },
-        child: RawGestureDetector(
-            behavior: behavior, child: child, gestures: gestures));
+        // A scrollable normally receives a large first drag before its
+        // parent. Give zoom a chance to claim pans inside the image first.
+        // A translucent, childless detector leaves the strip in the hit path.
+        child: childIsScrollable
+            ? Stack(children: [
+                child!,
+                Positioned.fill(
+                  child: RawGestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    gestures: gestures,
+                  ),
+                ),
+              ])
+            : RawGestureDetector(
+                behavior: behavior, child: child, gestures: gestures));
   }
 }
 
@@ -104,7 +120,9 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
     PointerDeviceKind? kind,
   }) : super(debugOwner: debugOwner);
   final HitCornersDetector? hitDetector;
-  final Axis? validateAxis;
+  Axis? validateAxis;
+  bool childIsScrollable = false;
+  bool _claimed = false;
 
   Map<int, Offset> _pointerLocations = <int, Offset>{};
 
@@ -125,6 +143,7 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
   @override
   void didStopTrackingLastPointer(int pointer) {
     ready = true;
+    _claimed = false;
     super.didStopTrackingLastPointer(pointer);
   }
 
@@ -133,7 +152,9 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
     if (validateAxis != null) {
       _computeEvent(event);
       _updateDistances();
-      _decideIfWeAcceptEvent(event);
+      if (!_shouldHandleEvent(event)) {
+        return;
+      }
     }
     super.handleEvent(event);
   }
@@ -147,6 +168,8 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
       _pointerLocations[event.pointer] = event.position;
     } else if (event is PointerUpEvent || event is PointerCancelEvent) {
       _pointerLocations.remove(event.pointer);
+    } else if (childIsScrollable && event is PointerPanZoomStartEvent) {
+      _pointerLocations[event.pointer] = event.position;
     } else if (event is PointerPanZoomUpdateEvent &&
         event.kind == PointerDeviceKind.trackpad) {
       _pointerLocations[event.pointer] = event.position + event.pan;
@@ -166,19 +189,34 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
         count > 0 ? focalPoint / count.toDouble() : Offset.zero;
   }
 
-  void _decideIfWeAcceptEvent(PointerEvent event) {
+  bool _shouldHandleEvent(PointerEvent event) {
     if (event is! PointerMoveEvent &&
         !(event is PointerPanZoomUpdateEvent &&
             event.kind == PointerDeviceKind.trackpad)) {
-      return;
+      return true;
+    }
+    if (childIsScrollable && _claimed) {
+      return true;
     }
     final move = _initialFocalPoint! - _currentFocalPoint!;
-    final bool shouldMove = hitDetector!.shouldMove(move, validateAxis!);
-    if (shouldMove ||
-        (_pointerLocations.keys.length > 1 &&
-            event.kind != PointerDeviceKind.trackpad)) {
+    final pinch = event.kind == PointerDeviceKind.trackpad
+        ? childIsScrollable &&
+            event is PointerPanZoomUpdateEvent &&
+            event.scale != 1
+        : _pointerLocations.length > 1;
+    // Ignore small diagonal drift when swiping out of a zoomed image.
+    final axis = childIsScrollable
+        ? (move.dx.abs() >= move.dy.abs() ? Axis.horizontal : Axis.vertical)
+        : validateAxis!;
+    if (pinch || hitDetector!.shouldMove(move, axis)) {
+      _claimed = true;
       acceptGesture(event.pointer);
+    } else if (childIsScrollable) {
+      // ScaleGestureRecognizer also accepts large single-pointer movements.
+      // At an image edge allow the strip to scroll, even on a fast swipe.
+      return false;
     }
+    return true;
   }
 }
 
@@ -202,6 +240,7 @@ class PhotoViewGestureRecognizer extends ScaleGestureRecognizer {
 class PhotoViewGestureDetectorScope extends InheritedWidget {
   PhotoViewGestureDetectorScope({
     this.axis,
+    this.childIsScrollable = false,
     required Widget child,
   }) : super(child: child);
 
@@ -213,8 +252,13 @@ class PhotoViewGestureDetectorScope extends InheritedWidget {
 
   final Axis? axis;
 
+  /// Set when the scrollable is inside the zoom surface. The gesture layer
+  /// then lets the child take a swipe when the image has reached its edge.
+  final bool childIsScrollable;
+
   @override
   bool updateShouldNotify(PhotoViewGestureDetectorScope oldWidget) {
-    return axis != oldWidget.axis;
+    return axis != oldWidget.axis ||
+        childIsScrollable != oldWidget.childIsScrollable;
   }
 }

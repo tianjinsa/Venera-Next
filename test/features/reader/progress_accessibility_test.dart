@@ -202,7 +202,7 @@ void main() {
       final semantics = tester.ensureSemantics();
       try {
         await tester.pump();
-        expect(track().divisions, 299);
+        expect(track().divisions, isNull);
         final node = tester.getSemantics(
           find.byWidgetPredicate(
             (w) => w is Semantics && w.properties.label == 'Page',
@@ -218,6 +218,47 @@ void main() {
         );
         await tester.pump();
         expect(f.page, 80);
+        expect(node.getSemanticsData().value, 'Page 80 / 300');
+        expect(tester.binding.transientCallbackCount, 0);
+        f.rebuild(() => f.page = 299);
+        await tester.pump();
+        expect(node.getSemanticsData().increasedValue, 'Page 300 / 300');
+        expect(tester.binding.transientCallbackCount, 0);
+        tester.binding.performSemanticsAction(
+          SemanticsActionEvent(
+            type: SemanticsAction.increase,
+            viewId: tester.view.viewId,
+            nodeId: node.id,
+          ),
+        );
+        await tester.pump();
+        expect(f.page, 300);
+        expect(node.getSemanticsData().increasedValue, 'Page 300 / 300');
+        expect(node.getSemanticsData().decreasedValue, 'Page 299 / 300');
+        expect(tester.binding.transientCallbackCount, 0);
+        final count = f.calls.length;
+        tester.binding.performSemanticsAction(
+          SemanticsActionEvent(
+            type: SemanticsAction.increase,
+            viewId: tester.view.viewId,
+            nodeId: node.id,
+          ),
+        );
+        await tester.pump();
+        expect(f.calls.length, count);
+        tester.binding.performSemanticsAction(
+          SemanticsActionEvent(
+            type: SemanticsAction.focus,
+            viewId: tester.view.viewId,
+            nodeId: node.id,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(track().divisions, 299);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(f.page, 299);
+        f.after.requestFocus();
       } finally {
         semantics.dispose();
       }

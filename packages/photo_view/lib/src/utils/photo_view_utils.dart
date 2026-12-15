@@ -17,10 +17,10 @@ double getScaleForScaleState(
     case PhotoViewScaleState.covering:
       return _clampSize(
           _scaleForCovering(
-              scaleBoundaries.outerSize, scaleBoundaries.childSize),
+              scaleBoundaries.outerSize, scaleBoundaries.contentSize),
           scaleBoundaries);
     case PhotoViewScaleState.originalSize:
-      return _clampSize(1.0, scaleBoundaries);
+      return _clampSize(scaleBoundaries.originalScale, scaleBoundaries);
   }
 }
 
@@ -32,14 +32,34 @@ class ScaleBoundaries {
     this._maxScale,
     this._initialScale,
     this.outerSize,
-    this.childSize,
-  );
+    this.childSize, {
+    this.containedImageSize,
+  });
 
   final dynamic _minScale;
   final dynamic _maxScale;
   final dynamic _initialScale;
   final Size outerSize;
   final Size childSize;
+  final Size? Function()? containedImageSize;
+
+  // Only the part occupied by the image can pan. Its native scale is
+  // relative to the fit already performed inside the custom child.
+  Size get contentSize {
+    final image = containedImageSize?.call();
+    if (image == null || image.isEmpty) {
+      return childSize;
+    }
+    return image * _scaleForContained(childSize, image);
+  }
+
+  double get originalScale {
+    final image = containedImageSize?.call();
+    if (image == null || image.isEmpty) {
+      return 1.0;
+    }
+    return 1.0 / _scaleForContained(childSize, image);
+  }
 
   double get minScale {
     assert(_minScale is double || _minScale is PhotoViewComputedScale);
@@ -96,6 +116,7 @@ class ScaleBoundaries {
           _maxScale == other._maxScale &&
           _initialScale == other._initialScale &&
           outerSize == other.outerSize &&
+          containedImageSize == other.containedImageSize &&
           childSize == other.childSize;
 
   @override
@@ -104,6 +125,7 @@ class ScaleBoundaries {
       _maxScale.hashCode ^
       _initialScale.hashCode ^
       outerSize.hashCode ^
+      containedImageSize.hashCode ^
       childSize.hashCode;
 }
 

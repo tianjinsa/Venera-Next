@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:photo_view/photo_view.dart';
 import 'package:venera_next/features/reader/auto_reading.dart';
 import 'package:venera_next/features/reader/comic_image.dart';
-import 'package:venera_next/features/reader/image_dimensions.dart';
 
 class _PendingImage extends ImageProvider<_PendingImage> {
   final result = Completer<ImageInfo>();
@@ -31,13 +29,12 @@ Future<void> _frames(WidgetTester tester, int count) async {
 }
 
 void main() {
-  for (final photo in [true, false]) {
+  for (final paged in [true, false]) {
     testWidgets(
-      '${photo ? 'PhotoView' : 'ComicImage'} loading waits for active time',
+      '${paged ? 'Paged' : 'Continuous'} image loading waits for active time',
       (tester) async {
         final provider = _PendingImage();
         final key = GlobalKey<ComicImageState>();
-        var observed = AutoReadingImageState.loading;
         var advances = 0;
         final reader = AutoReadingController(
           settings: () => const AutoReadingSettings(
@@ -48,7 +45,7 @@ void main() {
           ),
           canAdvance: () => true,
           imageReadiness: () => AutoReadingImageReadiness(
-            photo ? observed : key.currentState!.autoReadingImageState,
+            key.currentState!.autoReadingImageState,
             provider,
           ),
           advance: (_) {
@@ -62,14 +59,11 @@ void main() {
               home: SizedBox(
                 width: 400,
                 height: 500,
-                child: photo
-                    ? ReaderImageDimensions(
-                        image: provider,
-                        showDimensions: false,
-                        onLoadState: (state) => observed = state,
-                        child: PhotoView(imageProvider: provider),
-                      )
-                    : ComicImage(key: key, image: provider),
+                child: ComicImage(
+                  key: key,
+                  image: provider,
+                  fillViewport: paged,
+                ),
               ),
             ),
           );
@@ -86,7 +80,10 @@ void main() {
           await _frames(tester, 60);
           expect(advances, 1);
           expect(reader.status, AutoReadingStatus.stopped);
-          expect(observed, AutoReadingImageState.loading);
+          expect(
+            key.currentState!.autoReadingImageState,
+            AutoReadingImageState.loading,
+          );
           expect(tester.takeException(), isNull);
         } finally {
           reader.stop();

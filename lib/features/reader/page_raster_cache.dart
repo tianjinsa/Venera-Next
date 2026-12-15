@@ -36,6 +36,29 @@ class ReaderPageRasterCache extends ChangeNotifier {
   bool _scheduled = false;
   int _used = 0;
 
+  final _moving = ValueNotifier(false);
+  ValueListenable<bool> get moving => _moving;
+  bool _zoomed = false;
+  bool get zoomed => _zoomed;
+
+  // A shared zoom surface scales the strip, not each item's layout. Switch
+  // back to the source on the first zoom tick, never on every scale update.
+  set zoomed(bool value) {
+    if (value == _zoomed) return;
+    _zoomed = value;
+    if (value) _cancelPending();
+    _changed();
+  }
+
+  /// Picture.toImage shares the raster thread with the moving strip. Keep
+  /// ready images and the one native job that may already be in flight, but
+  /// don't generate copies of intermediate pages during a gesture or burst.
+  void setMoving(bool value) {
+    if (value == _moving.value) return;
+    if (value) _cancelPending();
+    _moving.value = value;
+  }
+
   // A prefetch hit alone says nothing about the currently painted scale.
   final _displayed = <Object, (int, ReaderRasterKey)>{};
   void displayed(Object owner, int page, ReaderRasterKey? key) {
@@ -102,6 +125,8 @@ class ReaderPageRasterCache extends ChangeNotifier {
   /// only until this bounded job finishes. Never wait for it to show a page.
   void prepare(ReaderRasterKey key, ui.Image source, {bool visible = false}) {
     if (_disposed ||
+        _zoomed ||
+        _moving.value ||
         _ready.containsKey(key) ||
         _running?.key == key ||
         _bytes(key) * 2 > _budget.value) {
@@ -212,10 +237,14 @@ class ReaderPageRasterCache extends ChangeNotifier {
     _changed();
   }
 
-  void _cancelJobs() {
+  void _cancelPending() {
     for (final job in _pending.values.toList()) {
       job.task.cancel();
     }
+  }
+
+  void _cancelJobs() {
+    _cancelPending();
     _running?.task.cancel();
   }
 
@@ -232,6 +261,7 @@ class ReaderPageRasterCache extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _moving.dispose();
     _budget.removeListener(_resize);
     _removeResume();
     clear();

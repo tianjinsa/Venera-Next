@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
-import 'package:photo_view/src/photo_view_wrappers.dart';
 import 'package:venera_next/features/reader/display_image_provider.dart';
 import 'package:venera_next/features/reader/gallery_data.dart';
 import 'package:venera_next/features/reader/gallery_view.dart';
@@ -69,7 +68,7 @@ void main() {
           await fixture.mount(tester);
           final element = tester.element(fixture.wrapper(1));
           final frame = fixture.paintedImage(1)!.image;
-          final controller = fixture.gallery.photoViewControllers[1]!;
+          final controller = fixture.gallery.photoViewController;
           final initial = controller.getInitialScale!()!;
           controller.scale = initial * 1.5;
           final forward = fixture.gallery.animateToPage(2);
@@ -90,7 +89,7 @@ void main() {
             await tester.pump(const Duration(milliseconds: 16));
             expect(tester.element(fixture.wrapper(1)), same(element));
             expect(fixture.paintedImage(1)?.image, same(frame));
-            expect(fixture.gallery.photoViewControllers[1], same(controller));
+            expect(fixture.gallery.photoViewController, same(controller));
           }
           await forward;
           await returning;
@@ -157,14 +156,10 @@ class _Fixture {
 
   Finder wrapper(int page) => find.byWidgetPredicate(
     (widget) =>
-        (widget is ImageWrapper &&
-            widget.imageProvider is ReaderDisplayImageProvider &&
-            (widget.imageProvider as ReaderDisplayImageProvider).imageKey ==
-                data.images[page - 1]) ||
-        (widget is ComicImage &&
-            widget.image is ReaderDisplayImageProvider &&
-            (widget.image as ReaderDisplayImageProvider).imageKey ==
-                data.images[page - 1]),
+        widget is ComicImage &&
+        widget.image is ReaderDisplayImageProvider &&
+        (widget.image as ReaderDisplayImageProvider).imageKey ==
+            data.images[page - 1],
   );
 
   RawImage? paintedImage(int page) {
@@ -215,7 +210,6 @@ class _Fixture {
       sourceKey: null,
       comicId: 'continuity',
       chapterId: 'one',
-      observeImageReadiness: true,
     );
     await tester.binding.setSurfaceSize(size);
     await tester.pumpWidget(
@@ -257,7 +251,7 @@ class _Fixture {
     await decode(tester, () => paintedImage(target)?.image != null);
     final incoming = tester.element(wrapper(target));
     final frame = paintedImage(target)!.image;
-    final controller = gallery.photoViewControllers[target];
+    final controller = gallery.photoViewController;
     expect(navigation.state.page, isNot(target));
     var checkedPaint = false;
     for (var i = 0; i < 14; i++) {
@@ -274,7 +268,7 @@ class _Fixture {
         reason:
             'No background/loading frame may replace an already painted static image',
       );
-      expect(gallery.photoViewControllers[target], same(controller));
+      expect(gallery.photoViewController, same(controller));
       if (!checkedPaint && navigation.state.page == target) {
         await checkPaint(tester, target);
         checkedPaint = true;

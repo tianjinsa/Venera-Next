@@ -5,7 +5,7 @@ import 'package:photo_view/src/controller/photo_view_controller_delegate.dart'
 
 mixin HitCornersDetector on PhotoViewControllerDelegate {
   HitCorners _hitCornersX() {
-    final double childWidth = scaleBoundaries.childSize.width * scale;
+    final double childWidth = scaleBoundaries.contentSize.width * scale;
     final double screenWidth = scaleBoundaries.outerSize.width;
     if (screenWidth - childWidth >= -0.1) {
       return const HitCorners(true, true);
@@ -16,7 +16,7 @@ mixin HitCornersDetector on PhotoViewControllerDelegate {
   }
 
   HitCorners _hitCornersY() {
-    final double childHeight = scaleBoundaries.childSize.height * scale;
+    final double childHeight = scaleBoundaries.contentSize.height * scale;
     final double screenHeight = scaleBoundaries.outerSize.height;
     if (screenHeight >= childHeight) {
       return const HitCorners(true, true);
@@ -59,6 +59,10 @@ mixin HitCornersDetector on PhotoViewControllerDelegate {
   }
 
   bool shouldMove(Offset move, Axis mainAxis) {
+    if (scale <= 1 && scaleBoundaries.childSize == scaleBoundaries.outerSize) {
+      // A contained image cannot extend past the viewport at this scale.
+      return false;
+    }
     if (mainAxis == Axis.vertical) {
       return _shouldMoveY(move);
     }

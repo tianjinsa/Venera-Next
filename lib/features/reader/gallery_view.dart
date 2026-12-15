@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:photo_view/photo_view.dart';
@@ -20,7 +19,7 @@ import 'page_raster_cache.dart';
 import 'reader_appearance.dart';
 import 'image_cache_policy.dart';
 import 'display_image_provider.dart';
-import 'image_dimensions.dart';
+import 'image_flow.dart';
 import 'image_position.dart';
 import 'image_read.dart';
 import 'reader_controller.dart';
@@ -83,23 +82,20 @@ class GalleryModeState extends State<ReaderGalleryView>
       controller.hasClients &&
       !controller.position.isScrollingNotifier.value &&
       controller.page == page &&
+      !_rasters.zoomed &&
       _rasters.showing(page);
 
   void _prepareNeighbor(Object frame, ImageInfo info) {
     if (!mounted ||
         _disposed ||
+        _rasters.zoomed ||
+        _rasters.moving.value ||
         _previewing ||
         data.layout.imagesPerPage != 1 ||
         data.decodePixelBudget != null ||
         data.showImageDimensions) {
       return;
     }
-    // Commands request the look-ahead window before the first animation
-    // tick. Keep decoding, but don't submit a speculative offscreen raster
-    // alongside that first displacement. The accepted selection revisits
-    // cached frames. Visible misses prepare directly in GalleryDisplayImage.
-    final target = navigation.state.pendingPage;
-    if (target != null && target != page) return;
     final key = _rasters.keyFor(
       frame,
       info.image,
@@ -116,7 +112,7 @@ class GalleryModeState extends State<ReaderGalleryView>
   );
   VoidCallback? _removePrecacheResume;
   ImageConfiguration? _precacheConfiguration;
-  late final _activePage = ValueNotifier(page);
+  late int _activePage;
   double? _lastScrollPage;
   int _precacheDirection = 1;
 
@@ -126,7 +122,9 @@ class GalleryModeState extends State<ReaderGalleryView>
   ReaderController get navigation => widget.navigation;
   int get page => navigation.state.page;
   int get preCacheCount => data.preloadCount;
-  final photoViewControllers = <int, PhotoViewController>{};
+  final photoViewController = PhotoViewController();
+  late final StreamSubscription<PhotoViewControllerValue> _zoomSubscription;
+  Timer? _settle;
   int get totalPages => data.totalPages;
   bool isChapterCommentsPage(int pageIndex) => data.isCommentsPage(pageIndex);
 
@@ -145,18 +143,36 @@ class GalleryModeState extends State<ReaderGalleryView>
   ReaderDisplayImageProvider _displayImage(String key) =>
       ReaderDisplayImageProvider(_imageProvider(key), widget.imageWork);
 
-  final imageStates = <State<ComicImage>, int>{};
-  final _singleImageStates = <int, AutoReadingImageState>{};
+  final imageStates = <int, ComicImageState>{};
+
+  Size? _currentImageSize() {
+    if (_disposed || isChapterCommentsPage(page)) return null;
+    final (start, end) = getPageImagesRange(page);
+    if (end - start != 1) return null;
+    return imageStates[start]?.decodedSize;
+  }
+
+  bool get _canZoom {
+    if (_disposed || isChapterCommentsPage(page)) return false;
+    final (start, end) = getPageImagesRange(page);
+    return end - start > 1 || imageStates[start]?.decodedSize != null;
+  }
 
   bool isLongPressing = false;
   bool _disposed = false;
-  PhotoViewController? _longPressController;
 
   int fingers = 0;
 
   @override
   void initState() {
     super.initState();
+    _activePage = page;
+    _zoomSubscription = photoViewController.outputStateStream.listen((value) {
+      final zoomed = (value.scale ?? 1) != 1;
+      if (_rasters.zoomed == zoomed) return;
+      _rasters.zoomed = zoomed;
+      if (!zoomed && !_rasters.moving.value) unawaited(_prepareRestingPages());
+    });
     controller = PageController(initialPage: page);
     controller.addListener(_onScroll);
     _imagePrecache.onStaticFrame = _prepareNeighbor;
@@ -207,7 +223,9 @@ class GalleryModeState extends State<ReaderGalleryView>
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.data.content, data.content) ||
         !identical(oldWidget.imageWork, widget.imageWork)) {
-      _singleImageStates.clear();
+      _resetZoom();
+      _settle?.cancel();
+      _rasters.setMoving(false);
       _rasters.clear();
       _requestedPrecachePage = null;
     }
@@ -236,11 +254,12 @@ class GalleryModeState extends State<ReaderGalleryView>
     _disposed = true;
     _removePrecacheResume?.call();
     ReaderImageCachePolicy.precacheMode.removeListener(_refreshPrecache);
-    _longPressController = null;
+    _settle?.cancel();
+    unawaited(_zoomSubscription.cancel());
+    photoViewController.dispose();
     widget.onViewportChanged(this, false);
     keyRepeatTimer?.cancel();
     controller.dispose();
-    _activePage.dispose();
     _rasters.dispose();
     unawaited(_imagePrecache.dispose());
     unawaited(_imageDownloads.dispose());
@@ -265,33 +284,22 @@ class GalleryModeState extends State<ReaderGalleryView>
       return result(AutoReadingImageState.blocked);
     }
     if (data.isCommentsPage(page)) return result(AutoReadingImageState.ready);
-    final photo = photoViewControllers[page];
-    final initialScale = photo?.getInitialScale?.call();
-    if (initialScale != null &&
-        ((photo?.scale ?? initialScale) - initialScale).abs() > 0.01) {
+    if (((photoViewController.scale ?? 1) - 1).abs() > .01) {
       return result(AutoReadingImageState.blocked);
     }
     final (start, end) = getPageImagesRange(page);
     if (end - start == 1) {
-      final observed = data.showImageDimensions || data.observeImageReadiness;
       return result(
-        observed
-            ? _singleImageStates[page] ?? AutoReadingImageState.loading
-            : initialScale == null
-            ? AutoReadingImageState.loading
-            : AutoReadingImageState.ready,
+        imageStates[start]?.autoReadingImageState ??
+            AutoReadingImageState.loading,
       );
     }
-    final visible = imageStates.entries
-        .where((entry) => entry.value >= start && entry.value < end)
-        .map((entry) => entry.key)
-        .whereType<ComicImageState>()
-        .where((image) => image.visibleInReader)
-        .toList();
     return result(
-      combineAutoReadingImageStates(
-        visible.map((image) => image.autoReadingImageState),
-      ),
+      combineAutoReadingImageStates([
+        for (var i = start; i < end; i++)
+          if (imageStates[i] case final image? when image.visibleInReader)
+            image.autoReadingImageState,
+      ]),
     );
   }
 
@@ -403,7 +411,7 @@ class GalleryModeState extends State<ReaderGalleryView>
     widget.imageWork.diagnostics?.recordPageTurn(
       phase: ReaderDiagnosticPagePhase.requested,
       direction: direction,
-      distance: (target - _activePage.value).abs(),
+      distance: (target - _activePage).abs(),
     );
     _precacheDirection = direction;
     // Schedule from intent, before PageView crosses its selection threshold.
@@ -484,13 +492,7 @@ class GalleryModeState extends State<ReaderGalleryView>
       if (preCacheCount > 0) addPage(startPage - preferredDirection, decoded);
     }
     _imagePrecache.replace(decoded, configuration, retain: retained);
-    // A new matrix or viewport can need a fresh presentation even when the
-    // native decode was already in the Flutter cache before this window.
-    if (!limited &&
-        _usesDisplayImage(startPage) &&
-        ReaderImageCachePolicy.displayLimit.value > 0) {
-      _imagePrecache.visitCachedFrames();
-    }
+    _visitNeighbours(startPage);
     widget.imageWork.diagnostics?.recordPrecacheWindow(
       allowed: true,
       candidates: decoded.length,
@@ -499,6 +501,50 @@ class GalleryModeState extends State<ReaderGalleryView>
     _imageDownloads.replaceWindow(
       limited ? const [] : _encodedWindow(startPage),
     );
+  }
+
+  void _visitNeighbours(int startPage) {
+    if (!_rasters.moving.value &&
+        !_rasters.zoomed &&
+        !_previewing &&
+        ReaderImageCachePolicy.precacheMode.value ==
+            ReaderPrecacheMode.normal &&
+        _usesDisplayImage(startPage) &&
+        ReaderImageCachePolicy.displayLimit.value > 0) {
+      _imagePrecache.visitCachedFrames();
+    }
+  }
+
+  void _onMotion(ScrollNotification notification) {
+    if (notification is ScrollStartNotification) {
+      _settle?.cancel();
+      _rasters.setMoving(true);
+    } else if (notification is ScrollEndNotification) {
+      // jumpToPage also sends start/end back to back. Keep adjacent key
+      // repeats and interrupted gestures in the same sampling interval.
+      _settle?.cancel();
+      _settle = Timer(const Duration(milliseconds: 180), _settled);
+    }
+  }
+
+  void _settled() {
+    _rasters.setMoving(false);
+    unawaited(_prepareRestingPages());
+  }
+
+  Future<void> _prepareRestingPages() async {
+    final cache = _rasters;
+    if (cache.zoomed || !_usesDisplayImage(page)) return;
+    // Let the visible page submit first, leaving both bounded queue slots
+    // available for the final neighbours. Never re-open an old window.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || _disposed || !identical(cache, _rasters)) return;
+    _visitNeighbours(page);
+  }
+
+  void _resetZoom() {
+    isLongPressing = false;
+    photoViewController.reset();
   }
 
   Iterable<ReaderDownloadKey> _encodedWindow(int startPage) sync* {
@@ -521,6 +567,10 @@ class GalleryModeState extends State<ReaderGalleryView>
   Widget build(BuildContext context) {
     final originalContent = data.content;
     final originalNavigation = navigation;
+    // PageView also reverses horizontal coordinates in an RTL interface.
+    // Reading order is a separate preference, just as in the free flow.
+    final rtl =
+        !data.vertical && Directionality.of(context) == TextDirection.rtl;
     return Listener(
       onPointerDown: (event) {
         fingers++;
@@ -532,31 +582,27 @@ class GalleryModeState extends State<ReaderGalleryView>
         fingers--;
       },
       onPointerMove: (event) {
-        if (isLongPressing) {
-          final controller = _longPressController;
-          if (controller == null ||
-              !identical(photoViewControllers[page], controller)) {
-            return;
-          }
-          Offset value = event.delta;
-          if (isLongPressing) {
-            controller.updateMultiple(position: controller.position + value);
-          }
+        if (isLongPressing && fingers == 1) {
+          photoViewController.position += event.delta;
         }
       },
-      child: PhotoViewGestureDetectorScope(
-        axis: data.vertical ? Axis.vertical : Axis.horizontal,
+      child: ReaderImageFlow(
+        controller: photoViewController,
+        snapAxis: data.vertical ? Axis.vertical : Axis.horizontal,
+        minScale: data.layout.imagesPerPage == 1 ? 0 : 1,
+        maxScale: data.layout.imagesPerPage == 1 ? double.infinity : 10,
+        containedImageSize: _currentImageSize,
+        onScaleUpdate: () => !_canZoom,
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            // Ignore nested comments/zoom scrolling. Deduplication and all
-            // clocks are inside opt-in diagnostics; no per-pixel state update.
-            final diagnostics = widget.imageWork.diagnostics;
-            if (diagnostics == null ||
-                !diagnostics.isRecording ||
-                notification.depth != 0 ||
+            // Nested comment scrolling is independent of the page strip.
+            if (notification.depth != 0 ||
                 notification.metrics is! PageMetrics) {
               return false;
             }
+            _onMotion(notification);
+            final diagnostics = widget.imageWork.diagnostics;
+            if (diagnostics == null || !diagnostics.isRecording) return false;
             final phase = switch (notification) {
               ScrollEndNotification() => ReaderDiagnosticScrollPhase.idle,
               ScrollStartNotification(:final dragDetails) =>
@@ -573,15 +619,20 @@ class GalleryModeState extends State<ReaderGalleryView>
             return false;
           },
           child: PageView.builder(
-            reverse: data.reverse,
+            reverse: data.reverse != rtl,
             scrollDirection: data.vertical ? Axis.vertical : Axis.horizontal,
             itemCount: totalPages + 2,
             controller: controller,
-            itemBuilder: (context, index) {
-              final child = _buildPhotoPage(context, index);
-              if (_usesDisplayImage(index)) return child;
-              return ReaderPageColors.apply(context, child);
-            },
+            // Give loading indicators, animated images and sampling changes
+            // a build scope inside the item's repaint boundary. Otherwise a
+            // dirty frame schedules layout on PhotoView above the whole strip.
+            itemBuilder: (_, index) => LayoutBuilder(
+              builder: (context, constraints) {
+                final child = _buildPage(context, index, constraints.biggest);
+                if (_usesDisplayImage(index)) return child;
+                return ReaderPageColors.apply(context, child);
+              },
+            ),
             onPageChanged: (i) {
               if (_disposed ||
                   !mounted ||
@@ -608,16 +659,17 @@ class GalleryModeState extends State<ReaderGalleryView>
                   shouldRefreshEInk = true;
                 }
               } else {
-                final previousActivePage = _activePage.value;
+                final previousActivePage = _activePage;
                 // A command that jumps has already published the logical
                 // page. Still acknowledge the viewport change below.
                 if (page != i) navigation.reportPage(i);
                 // Navigation ignores intermediate pages of a longer command.
                 // Reconcile the window with the accepted selection.
                 if (_disposed || !mounted || page != i) return;
-                _activePage.value = page;
+                _activePage = page;
                 _schedulePrecache(page);
                 if (page != previousActivePage) {
+                  _resetZoom();
                   widget.imageWork.diagnostics?.recordPageTurn(
                     phase: ReaderDiagnosticPagePhase.selected,
                     direction: (page - previousActivePage).sign,
@@ -634,9 +686,6 @@ class GalleryModeState extends State<ReaderGalleryView>
               if (shouldRefreshEInk && (i == 0 || i == totalPages + 1)) {
                 widget.onChapterChanged();
               }
-              // Neighbours reset their zoom in place without discarding images.
-              _longPressController = null;
-              isLongPressing = false;
             },
           ),
         ),
@@ -651,133 +700,85 @@ class GalleryModeState extends State<ReaderGalleryView>
       !data.showImageDimensions &&
       data.decodePixelBudget == null;
 
-  Widget _buildPhotoPage(BuildContext context, int index) {
-    final decoration = BoxDecoration(color: context.colorScheme.surface);
-    if (index == 0 || index == totalPages + 1) {
-      return ClipRect(
-        child: PhotoView.customChild(
-          backgroundDecoration: decoration,
-          child: const SizedBox(),
-        ),
-      );
-    }
+  Widget _buildPage(BuildContext context, int index, Size viewport) {
+    if (index == 0 || index == totalPages + 1) return const SizedBox();
     if (isChapterCommentsPage(index)) {
       return ClipRect(
-        child: PhotoView.customChild(
-          backgroundDecoration: decoration,
-          child: widget.commentsBuilder?.call(context) ?? const SizedBox(),
-        ),
+        child: widget.commentsBuilder?.call(context) ?? const SizedBox(),
       );
     }
-    final originalContent = data.content;
-    final originalWork = widget.imageWork;
     final (start, end) = getPageImagesRange(index);
-    final images = List.generate(end - start, (i) => start + i);
-
-    return _GalleryPhotoPage(
-      key: ValueKey((
-        data.content,
-        widget.imageWork,
-        data.sourceKey,
-        data.comicId,
-        data.chapterId,
-        data.layout.imagesPerPage,
-        data.layout.singleImageOnFirstPage,
-        data.vertical,
-        data.reverse,
-        index,
-      )),
-      activePage: _activePage,
-      index: index,
-      onController: (controller, attached) {
-        if (attached) {
-          photoViewControllers[index] = controller;
-        } else if (identical(photoViewControllers[index], controller)) {
-          photoViewControllers.remove(index);
-        }
-      },
-      builder: (context, controller) {
-        // Only change image sampling when the page viewport starts or stops.
-        // Pan/zoom, stationary reading and cancelled turns keep their original
-        // decoded image, controller and settled sampling quality.
-        final scrolling = Scrollable.of(context).position.isScrollingNotifier;
-        if (data.layout.imagesPerPage == 1 || images.length == 1) {
-          final prepared = _usesDisplayImage(index);
-          final key = data.images[images[0]];
-          final image = prepared
-              ? GalleryDisplayImage(
-                  _imageProvider(key),
-                  widget.imageWork,
-                  _rasters,
-                  index,
-                )
-              : _displayImage(key);
-          final colors = ReaderPageColors.maybeOf(context);
-          Widget status(Widget child) =>
-              prepared ? ReaderPageColors.apply(context, child) : child;
-          Widget photo([VoidCallback? reload]) {
-            PhotoView view(FilterQuality quality) => PhotoView(
-              backgroundDecoration: prepared && colors != null
-                  ? BoxDecoration(color: colors.background(decoration.color!))
-                  : decoration,
-              filterQuality: quality,
-              controller: controller,
-              imageProvider: image,
-              fit: BoxFit.contain,
-              // PhotoView's custom builders replace the decorated image surface.
-              loadingBuilder: (context, event) =>
-                  status(_buildLoading(context, decoration, event)),
-              errorBuilder: (context, error, stack, retry) => status(
+    final single = end - start == 1;
+    final pair = end - start == 2;
+    final prepared = _usesDisplayImage(index);
+    final colors = prepared ? ReaderPageColors.maybeOf(context) : null;
+    final paper = context.colorScheme.surface;
+    final decoration = BoxDecoration(color: paper);
+    Widget status(Widget child) =>
+        prepared ? ReaderPageColors.apply(context, child) : child;
+    Widget imageAt(int slot) {
+      final i = data.reverse ? end - 1 - slot : start + slot;
+      final alignment = switch ((pair, data.vertical, slot)) {
+        (true, true, 0) => Alignment.bottomCenter,
+        (true, true, _) => Alignment.topCenter,
+        (true, false, 0) => Alignment.centerRight,
+        (true, false, _) => Alignment.centerLeft,
+        _ => Alignment.center,
+      };
+      return ComicImage(
+        key: ValueKey((data.content, widget.imageWork, i)),
+        image: _displayImage(data.images[i]),
+        fillViewport: true,
+        moving: _rasters.moving,
+        fit: BoxFit.contain,
+        alignment: alignment,
+        showImageDimensions: data.showImageDimensions,
+        onInit: (state) => imageStates[i] = state,
+        onDispose: (state) {
+          if (identical(imageStates[i], state)) imageStates.remove(i);
+        },
+        frameBuilder: prepared
+            ? (raw, stream) => raw.invertColors
+                  ? status(raw)
+                  : GalleryDisplayImage(
+                      cache: _rasters,
+                      page: index,
+                      viewport: viewport,
+                      stream: stream,
+                      child: raw,
+                    )
+            : null,
+        loadingBuilder: single
+            ? (event) => status(_buildLoading(context, decoration, event))
+            : null,
+        errorBuilder: single
+            ? (error, retry) => status(
                 ReaderLoadStatus(
                   pageBackground: decoration,
                   onBack: widget.onExit ?? () => Navigator.maybePop(context),
                   child: NetworkError(
                     withAppbar: false,
                     message: error.toString(),
-                    retry: () {
-                      retry();
-                      reload?.call();
-                    },
+                    retry: retry,
                   ),
                 ),
-              ),
-            );
-            // A new drag can interrupt the previous snap and report idle
-            // and moving before the same frame. Reuse the configuration
-            // when the effective sampling quality did not change.
-            late final moving = view(FilterQuality.low);
-            late final still = view(FilterQuality.medium);
-            return ValueListenableBuilder(
-              valueListenable: scrolling,
-              builder: (_, inMotion, _) => inMotion ? moving : still,
-            );
-          }
+              )
+            : null,
+      );
+    }
 
-          return data.showImageDimensions || data.observeImageReadiness
-              ? ReaderImageDimensions(
-                  image: image,
-                  showDimensions: data.showImageDimensions,
-                  onLoadState: (state) {
-                    if (mounted &&
-                        !_disposed &&
-                        identical(originalContent, data.content) &&
-                        identical(originalWork, widget.imageWork)) {
-                      _singleImageStates[index] = state;
-                    }
-                  },
-                  builder: photo,
-                )
-              : photo();
-        }
-        return PhotoView.customChild(
-          backgroundDecoration: decoration,
-          childSize: MediaQuery.sizeOf(context),
-          controller: controller,
-          minScale: PhotoViewComputedScale.contained * 1.0,
-          maxScale: PhotoViewComputedScale.covered * 10.0,
-          child: _buildPageImages(images, scrolling),
-        );
-      },
+    return ColoredBox(
+      color: colors?.background(paper) ?? paper,
+      child: single
+          ? imageAt(0)
+          : Flex(
+              direction: data.vertical ? Axis.vertical : Axis.horizontal,
+              textDirection: TextDirection.ltr,
+              children: [
+                for (var slot = 0; slot < end - start; slot++)
+                  Expanded(child: imageAt(slot)),
+              ],
+            ),
     );
   }
 
@@ -802,44 +803,6 @@ class GalleryModeState extends State<ReaderGalleryView>
         ),
       ),
     );
-  }
-
-  Widget _buildPageImages(List<int> images, ValueListenable<bool> scrolling) {
-    final vertical = data.vertical;
-    final pair = images.length == 2;
-    final ordered = data.reverse ? images.reversed : images;
-    final children = <Widget>[];
-    for (final (slot, index) in ordered.indexed) {
-      // Resolve the display stream once per page, even if a new logical page
-      // is selected while this neighbour is still visible.
-      final image = _displayImage(data.images[index]);
-      final alignment = switch ((pair, vertical, slot)) {
-        (true, true, 0) => Alignment.bottomCenter,
-        (true, true, _) => Alignment.topCenter,
-        (true, false, 0) => Alignment.centerRight,
-        (true, false, _) => Alignment.centerLeft,
-        _ => Alignment.center,
-      };
-      children.add(
-        Expanded(
-          child: ValueListenableBuilder(
-            valueListenable: scrolling,
-            builder: (_, moving, _) => ComicImage(
-              width: pair ? double.infinity : null,
-              height: pair ? double.infinity : null,
-              image: image,
-              filterQuality: moving ? FilterQuality.low : FilterQuality.medium,
-              showImageDimensions: data.showImageDimensions,
-              fit: BoxFit.contain,
-              alignment: alignment,
-              onInit: (state) => imageStates[state] = index,
-              onDispose: (state) => imageStates.remove(state),
-            ),
-          ),
-        ),
-      );
-    }
-    return vertical ? Column(children: children) : Row(children: children);
   }
 
   @override
@@ -885,7 +848,8 @@ class GalleryModeState extends State<ReaderGalleryView>
       widget.onCollectImage();
       return;
     }
-    photoViewControllers[page]?.onDoubleClick?.call();
+    if (!_canZoom) return;
+    photoViewController.onDoubleClick?.call();
   }
 
   @override
@@ -893,10 +857,9 @@ class GalleryModeState extends State<ReaderGalleryView>
     if (_disposed || !mounted || fingers != 1) {
       return;
     }
-    final photoViewController = photoViewControllers[page];
-    final initial = photoViewController?.getInitialScale?.call();
-    if (photoViewController == null || initial == null) return;
-    _longPressController = photoViewController;
+    if (!_canZoom) return;
+    final initial = photoViewController.getInitialScale?.call();
+    if (initial == null) return;
     final target = initial * 1.75;
     var size = widget.readerSize();
     Offset zoomPosition;
@@ -917,14 +880,9 @@ class GalleryModeState extends State<ReaderGalleryView>
     if (_disposed || !mounted || !isLongPressing) {
       return;
     }
-    final original = _longPressController;
-    _longPressController = null;
     isLongPressing = false;
-    if (original == null || !identical(photoViewControllers[page], original)) {
-      return;
-    }
-    final target = original.getInitialScale?.call();
-    if (target != null) original.animateScale?.call(target);
+    final target = photoViewController.getInitialScale?.call();
+    if (target != null) photoViewController.animateScale?.call(target);
   }
 
   Timer? keyRepeatTimer;
@@ -1031,67 +989,10 @@ class GalleryModeState extends State<ReaderGalleryView>
       return startIndex;
     }
 
-    for (final entry in imageStates.entries) {
-      if ((entry.key as ComicImageState).containsPoint(offset)) {
-        final index = entry.value;
-        if (index >= startIndex && index < endIndex) {
-          return index;
-        }
-      }
+    for (var index = startIndex; index < endIndex; index++) {
+      if (imageStates[index]?.containsPoint(offset) == true) return index;
     }
 
     return startIndex < endIndex ? startIndex : null;
-  }
-}
-
-/// Keep a loaded neighbour's image mounted when it becomes active. Its zoom
-/// resets in place, and its controller is released only on actual unmount.
-class _GalleryPhotoPage extends StatefulWidget {
-  const _GalleryPhotoPage({
-    super.key,
-    required this.activePage,
-    required this.index,
-    required this.onController,
-    required this.builder,
-  });
-  final ValueListenable<int> activePage;
-  final int index;
-  final void Function(PhotoViewController, bool) onController;
-  final Widget Function(BuildContext, PhotoViewController) builder;
-  @override
-  State<_GalleryPhotoPage> createState() => _GalleryPhotoPageState();
-}
-
-class _GalleryPhotoPageState extends State<_GalleryPhotoPage> {
-  final controller = PhotoViewController();
-  @override
-  void initState() {
-    super.initState();
-    widget.onController(controller, true);
-    widget.activePage.addListener(_onActivePageChanged);
-  }
-
-  void _onActivePageChanged() {
-    if (widget.activePage.value == widget.index) controller.reset();
-  }
-
-  @override
-  void didUpdateWidget(covariant _GalleryPhotoPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.activePage != widget.activePage) {
-      oldWidget.activePage.removeListener(_onActivePageChanged);
-      widget.activePage.addListener(_onActivePageChanged);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      ClipRect(child: widget.builder(context, controller));
-  @override
-  void dispose() {
-    widget.activePage.removeListener(_onActivePageChanged);
-    widget.onController(controller, false);
-    controller.dispose();
-    super.dispose();
   }
 }

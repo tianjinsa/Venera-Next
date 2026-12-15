@@ -180,7 +180,7 @@ mixin PhotoViewControllerDelegate on State<PhotoViewCore> {
   CornersRange cornersX({double? scale}) {
     final double _scale = scale ?? this.scale;
 
-    final double computedWidth = scaleBoundaries.childSize.width * _scale;
+    final double computedWidth = scaleBoundaries.contentSize.width * _scale;
     final double screenWidth = scaleBoundaries.outerSize.width;
 
     final double positionX = basePosition.x;
@@ -194,7 +194,7 @@ mixin PhotoViewControllerDelegate on State<PhotoViewCore> {
   CornersRange cornersY({double? scale}) {
     final double _scale = scale ?? this.scale;
 
-    final double computedHeight = scaleBoundaries.childSize.height * _scale;
+    final double computedHeight = scaleBoundaries.contentSize.height * _scale;
     final double screenHeight = scaleBoundaries.outerSize.height;
 
     final double positionY = basePosition.y;
@@ -209,8 +209,9 @@ mixin PhotoViewControllerDelegate on State<PhotoViewCore> {
     final double _scale = scale ?? this.scale;
     final Offset _position = position ?? this.position;
 
-    final double computedWidth = scaleBoundaries.childSize.width * _scale;
-    final double computedHeight = scaleBoundaries.childSize.height * _scale;
+    final size = scaleBoundaries.contentSize;
+    final double computedWidth = size.width * _scale;
+    final double computedHeight = size.height * _scale;
 
     final double screenWidth = scaleBoundaries.outerSize.width;
     final double screenHeight = scaleBoundaries.outerSize.height;

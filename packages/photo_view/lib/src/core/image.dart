@@ -5,12 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
-/// Optional presentation supplied by an image provider. The original image
-/// remains borrowed by the view for layout, gestures and high-resolution zoom.
-abstract interface class PhotoViewImagePresentation {
-  Widget presentImage(RawImage child, ImageStreamCompleter? stream);
-}
-
 class PhotoViewImage extends StatefulWidget {
   /// Modified from flutter Image
   PhotoViewImage({
@@ -345,7 +339,7 @@ class _PhotoViewImageState extends State<PhotoViewImage>
       }
     }
 
-    final raw = RawImage(
+    Widget result = RawImage(
       // Do not clone the image, because RawImage is a stateless wrapper.
       // The image will be disposed by this state object when it is not needed
       // anymore, such as when it is unmounted or when the image stream pushes
@@ -367,12 +361,6 @@ class _PhotoViewImageState extends State<PhotoViewImage>
       isAntiAlias: widget.isAntiAlias,
       filterQuality: widget.filterQuality,
     );
-
-    Widget result = switch (widget.image) {
-      final PhotoViewImagePresentation presenter =>
-        presenter.presentImage(raw, _imageStream?.completer),
-      _ => raw,
-    };
 
     if (!widget.excludeFromSemantics) {
       result = Semantics(

@@ -248,6 +248,7 @@ class CustomChildWrapper extends StatelessWidget {
     Key? key,
     this.child,
     required this.childSize,
+    this.containedImageSize,
     required this.backgroundDecoration,
     this.heroAttributes,
     this.scaleStateChangedCallback,
@@ -274,6 +275,7 @@ class CustomChildWrapper extends StatelessWidget {
 
   final Widget? child;
   final Size? childSize;
+  final Size? Function()? containedImageSize;
   final Decoration backgroundDecoration;
   final PhotoViewHeroAttributes? heroAttributes;
   final ValueChanged<PhotoViewScaleState>? scaleStateChangedCallback;
@@ -308,6 +310,7 @@ class CustomChildWrapper extends StatelessWidget {
       initialScale ?? PhotoViewComputedScale.contained,
       outerSize,
       childSize ?? outerSize,
+      containedImageSize: containedImageSize,
     );
 
     return PhotoViewCore.customChild(
