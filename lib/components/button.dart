@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:prism_ui/common_button.dart' as prism;
-import 'package:prism_ui/theme_data.dart'
-    as prism
-    show TapTargetSize, VisualDensity;
+import 'package:prism_ui/theme_data.dart' as prism show TapTargetSize;
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
@@ -220,7 +218,6 @@ class _ButtonState extends State<Button> {
         widget.width ?? double.infinity,
         widget.height ?? double.infinity,
       ),
-      visualDensity: prism.VisualDensity.standard,
       tapTargetSize: prism.TapTargetSize.shrinkWrap,
     );
     final content = isLoading
@@ -462,10 +459,9 @@ class _IconButtonState extends State<_IconButton> {
       child: widget.icon,
     );
     if (widget.isLoading) {
-      icon = const CircularProgressIndicator(strokeWidth: 1.5)
-          .paddingAll(2)
-          .fixWidth(iconSize)
-          .fixHeight(iconSize);
+      icon = const CircularProgressIndicator(
+        strokeWidth: 1.5,
+      ).paddingAll(2).fixWidth(iconSize).fixHeight(iconSize);
     }
     return TvFocusable(
       onPressed: widget.isLoading ? null : widget.onPressed,
@@ -485,8 +481,9 @@ class _IconButtonState extends State<_IconButton> {
             child: Container(
               decoration: BoxDecoration(
                 color: isHover
-                    ? Theme.of(context).colorScheme.outlineVariant
-                          .toOpacity(0.4)
+                    ? Theme.of(
+                        context,
+                      ).colorScheme.outlineVariant.toOpacity(0.4)
                     : null,
                 borderRadius: BorderRadius.circular((iconSize + 12) / 2),
               ),

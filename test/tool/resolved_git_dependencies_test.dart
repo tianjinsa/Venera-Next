@@ -72,7 +72,7 @@ void main() {
         configFile: File(path.join(directory.path, 'package_config.json')),
       );
 
-  test('only the exact local Prism import is allowed on the pinned SHA', () {
+  test('only the exact local Prism imports are allowed on the pinned SHA', () {
     final config = File(path.join(directory.path, 'package_config.json'));
     final current = File('.dart_tool/package_config.json').absolute;
     final packages = jsonDecode(current.readAsStringSync())['packages'] as List;
@@ -102,13 +102,24 @@ void main() {
     );
     expect(verify(), isEmpty);
     final clone = Uri.parse(prepared['packages'].single['rootUri']);
-    final file = File.fromUri(clone.resolve('lib/route_motion_hold.dart'));
-    file.writeAsStringSync('// unexpected change\n', mode: FileMode.append);
-    expect(
-      verify(),
-      contains('prism_ui: resolved Git package has tracked source changes'),
-    );
-    expect(() => preparePrism(config), throwsStateError);
+    for (final name in ['prism_list', 'route_motion_hold']) {
+      final file = File.fromUri(clone.resolve('lib/$name.dart'));
+      final content = file.readAsStringSync();
+      expect(
+        content,
+        contains(
+          "import 'package:flutter/rendering.dart' show ScrollCacheExtent;",
+        ),
+      );
+      file.writeAsStringSync('// unexpected change\n', mode: FileMode.append);
+      expect(
+        verify(),
+        contains('prism_ui: resolved Git package has tracked source changes'),
+      );
+      expect(() => preparePrism(config), throwsStateError);
+      file.writeAsStringSync(content);
+    }
+    expect(verify(), isEmpty);
   });
 
   test('accepts the actual locked checkout and package path', () {

@@ -28,9 +28,11 @@ English version: [dependencies.en.md](dependencies.en.md)
 
 ## 手机界面
 
-Prism UI 使用 GPL-3.0，固定到[上游提交 `54d965d`](https://github.com/chen08209/prism_ui/commit/54d965df44e240c26b9d41460cd0b37fb86d2126)。包版本仍为 0.1.3。此提交按标题宽度分配浮动导航的点击区域，调整编辑菜单和面板转场。Next 保留自己的页面缓存、返回手势和设置持久化。
+Prism UI 使用 GPL-3.0，固定到[上游提交 `be31102`](https://github.com/chen08209/prism_ui/commit/be311026e8951345a39a9152559aa924fd9dc021)。包版本仍为 0.1.3。[本次更新](https://github.com/chen08209/prism_ui/compare/54d965df44e240c26b9d41460cd0b37fb86d2126...be311026e8951345a39a9152559aa924fd9dc021)包含 8 个提交。浮动导航在空间紧张时保持按下的目标，编辑菜单跟随选区和语言变化，列表按可见图标对齐标题，嵌套面板共用导航逻辑。Next 的按钮去掉上游已移除的 `visualDensity` 参数，保留原有尺寸和点击范围。
 
-常用按钮和卡片间接引入 `route_motion_hold.dart`。Flutter 3.47.9 通过 `rendering.dart` 导出 `ScrollCacheExtent`，上游使用的 `widgets.dart` 到 3.50 才导出它。每次重新解析依赖后运行 `dart tool/prepare_prism.dart`。它从锁定提交生成项目内的 `.dart_tool` 副本，只补这一条导入，并更新当前项目的包配置。依赖检查核对提交和补丁全文，公共 Pub 缓存保持原样。升级到包含该导出的 SDK 或上游修正导入后，可移除此准备步骤。回退时一并恢复依赖声明、锁文件、依赖清单、适配代码和构建入口。
+上游移除了 `freezed_annotation` 依赖，没有新增运行依赖、原生代码或平台权限。2026-12-15 查询上游公开安全公告，未发现已发布条目。本次使用官方代码，没有另提上游 PR。正式发布版包含这些修复后重新评估版本来源。
+
+常用按钮和卡片间接引入 `route_motion_hold.dart`，库的公共入口还导出 `prism_list.dart`。Flutter 3.47.9 通过 `rendering.dart` 导出 `ScrollCacheExtent`，上游使用的 `widgets.dart` 到 3.50 才导出它。每次重新解析依赖后运行 `dart tool/prepare_prism.dart`。它从锁定提交生成项目内的 `.dart_tool` 副本，仅在这两个文件中各补一条类型导入，并更新当前项目的包配置。依赖检查核对提交和补丁全文，公共 Pub 缓存保持原样。升级到包含该导出的 SDK 或上游修正导入后，可移除此准备步骤。回退时将依赖声明、锁文件、依赖清单及准备脚本中的提交一并恢复到 `54d965d`，还原按钮适配并重新解析和准备依赖。
 
 ## Agent 代码块语法高亮（2026-12-11）
 

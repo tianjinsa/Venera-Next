@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:prism_ui/common_button.dart' as prism;
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 
@@ -13,6 +13,35 @@ Widget _host(Widget child, {required bool phone}) => MaterialApp(
 );
 
 void main() {
+  testWidgets('mobile buttons keep the compact default tap target', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+
+    for (final type in ButtonType.values) {
+      var presses = 0;
+      await tester.pumpWidget(
+        _host(
+          Button(
+            type: type,
+            onPressed: () => presses++,
+            child: const Text('OK'),
+          ),
+          phone: true,
+        ),
+      );
+      final bounds = tester.getRect(find.byType(Button));
+      expect(bounds.size, const Size(76, 32), reason: type.name);
+      await tester.tapAt(bounds.centerLeft - const Offset(1, 0));
+      expect(presses, 0, reason: type.name);
+      await tester.tapAt(bounds.centerLeft + const Offset(1, 0));
+      expect(presses, 1, reason: type.name);
+    }
+  });
+
   testWidgets('mobile label button keeps size, origin and single activation', (
     tester,
   ) async {
