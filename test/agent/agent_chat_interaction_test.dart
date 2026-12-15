@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/navigation_dock.dart' show FloatingNavigationBar;
 import 'package:venera_next/features/agent/agent_client.dart';
 import 'package:venera_next/features/agent/agent_controller.dart';
 import 'package:venera_next/features/agent/agent_integration.dart';
@@ -76,6 +77,7 @@ void main() {
   Future<void> pumpAgent(
     WidgetTester tester, {
     bool withNavigation = false,
+    bool withDock = false,
     String? glass,
     bool reduceMotion = false,
   }) async {
@@ -105,16 +107,35 @@ void main() {
                   child: MobileDockInset(clearance: 70, child: child!),
                 ),
               ),
-        home: withNavigation
+        home: withNavigation || withDock
             ? NaviPane(
-                initialPage: 1,
+                initialPage: withDock ? agentTabIndex : 1,
                 paneItems: [
                   PaneItemEntry(
                     label: '首页',
                     icon: Icons.home_outlined,
                     activeIcon: Icons.home,
+                    mobileGlyph: withDock ? MobileNavGlyphs.home : null,
                   ),
+                  if (withDock)
+                    PaneItemEntry(
+                      label: '收藏',
+                      icon: Icons.favorite_outline,
+                      activeIcon: Icons.favorite,
+                      mobileGlyph: MobileNavGlyphs.favorites,
+                    ),
                   agentPaneItem,
+                  if (withDock)
+                    for (final (label, glyph) in [
+                      ('探索', MobileNavGlyphs.explore),
+                      ('分类', MobileNavGlyphs.categories),
+                    ])
+                      PaneItemEntry(
+                        label: label,
+                        icon: Icons.explore_outlined,
+                        activeIcon: Icons.explore,
+                        mobileGlyph: glyph,
+                      ),
                 ],
                 paneActions: const [],
                 pageBuilder: (_) => page,
@@ -478,6 +499,72 @@ void main() {
   }
 
   for (final glass in ['off', 'standard']) {
+    testWidgets('the whole composer follows the five-tab dock ($glass)', (
+      tester,
+    ) async {
+      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetViewInsets);
+      await pumpAgent(tester, glass: glass, withDock: true);
+      final panel = find.byKey(const ValueKey('agent-composer-panel'));
+      final dock = find.byType(FloatingNavigationBar);
+      final attach = find.byKey(const ValueKey('agent-attach'));
+      final status = find.byKey(const ValueKey('agent-context-status'));
+
+      void checkAlignment() {
+        final outer = tester.getRect(panel);
+        final bar = tester.getRect(dock);
+        expect(outer.left, closeTo(bar.left, .01));
+        expect(outer.right, closeTo(bar.right, .01));
+        expect(outer.bottom, lessThanOrEqualTo(bar.top));
+        for (final control in [
+          status,
+          attach,
+          input,
+          controller.busy ? pause : send,
+        ]) {
+          expect(outer.contains(tester.getCenter(control)), isTrue);
+        }
+        expect(tester.takeException(), isNull);
+      }
+
+      for (final width in [393.0, 500.0, 320.0]) {
+        tester.view.physicalSize = Size(width, 844);
+        await tester.pumpAndSettle();
+        checkAlignment();
+      }
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      checkAlignment();
+      expect(tester.getBottomLeft(panel).dy, lessThanOrEqualTo(844 - 300));
+      await tester.tap(attach);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('上传图片'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('agent-draft-attachments')),
+        findsOneWidget,
+      );
+      checkAlignment();
+      await tester.enterText(input, '发送一条消息');
+      await tester.pump();
+      await tester.tap(send);
+      await tester.pump();
+      expect(controller.busy, isTrue);
+      expect(
+        controller.messages.expand((message) => message.images).single.id,
+        'draft',
+      );
+      checkAlignment();
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      checkAlignment();
+      await tester.tap(pause);
+      await tester.pumpAndSettle();
+      expect(controller.busy, isFalse);
+      checkAlignment();
+    });
+
     testWidgets(
       'phone floats over the list and follows without stealing a drag ($glass)',
       (tester) async {

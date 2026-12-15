@@ -128,8 +128,10 @@ class AgentChatOverlay extends StatelessWidget {
       media.viewInsets.bottom - consumed,
     );
     const radius = BorderRadius.all(Radius.circular(22));
+    const panelKey = ValueKey('agent-composer-panel');
     final pane = prism.LiquidGlassScope.of(context)
         ? prism.LiquidGlass(
+            key: panelKey,
             style: prism.LiquidGlassStyle.regular(
               prism.ColorScheme.of(context),
             ),
@@ -137,6 +139,7 @@ class AgentChatOverlay extends StatelessWidget {
             child: controls,
           )
         : Material(
+            key: panelKey,
             color: Theme.of(context).colorScheme.surfaceContainer,
             borderRadius: radius,
             child: controls,
@@ -149,11 +152,13 @@ class AgentChatOverlay extends StatelessWidget {
       ),
       bottomNavigationBar: LayoutBuilder(
         builder: (context, constraints) {
+          final side =
+              MobileDockInset.horizontalOf(context, constraints.maxWidth) ?? 8;
           return Padding(
             padding: EdgeInsets.fromLTRB(
-              8,
+              side,
               0,
-              8,
+              side,
               math.min(gap + 4, math.max(0, constraints.maxHeight - 48)),
             ),
             child: SingleChildScrollView(

@@ -1071,6 +1071,7 @@ class _NaviMainViewState extends State<_NaviMainView> {
             fit: StackFit.expand,
             children: [
               MobileDockInset(
+                destinationCount: state.widget.paneItems.length,
                 clearance: showBottom
                     ? prism.NavigationDock.insetOf(dockContext) + 8
                     : 0,
