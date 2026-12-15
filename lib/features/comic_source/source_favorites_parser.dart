@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
 
 import 'favorites.dart';
@@ -25,6 +24,9 @@ class SourceFavoritesParser {
 
     Future<Res<T>> retryZone<T>(Future<Res<T>> Function() func) async {
       try {
+        // Login state may itself be restored by init before the first call.
+        final ready = context.initialization.beforeCall;
+        if (ready != null) await ready;
         context.checkCurrent();
         final source = ComicSource.requireRuntime(
           context.key,
@@ -61,7 +63,6 @@ class SourceFavoritesParser {
           """, consume: (_) {});
           return const Res(true);
         } catch (e, s) {
-          Log.error("Network", "$e\n$s");
           return context.failureResult<bool>(e, s);
         }
       }
@@ -82,7 +83,6 @@ class SourceFavoritesParser {
               ${jsonEncode(page)}, ${jsonEncode(folder)})
           """, consume: (res) => context.parseComicListResult(res, 'maxPage'));
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         }
@@ -100,7 +100,6 @@ class SourceFavoritesParser {
               ${jsonEncode(next)}, ${jsonEncode(folder)})
           """, consume: (res) => context.parseComicListResult(res, 'next'));
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         }
@@ -136,7 +135,6 @@ class SourceFavoritesParser {
                   },
                 );
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         }
@@ -151,7 +149,6 @@ class SourceFavoritesParser {
           """, consume: (_) {});
             return const Res(true);
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         };
@@ -164,7 +161,6 @@ class SourceFavoritesParser {
           """, consume: (_) {});
             return const Res(true);
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         };

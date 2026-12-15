@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
 
 import 'models.dart';
@@ -52,8 +51,7 @@ class SourceExploreParser {
                   ),
                 );
           } catch (e, s) {
-            Log.error("Data Analysis", "$e\n$s");
-            return context.failureResult(e, s);
+            return context.failureResult(e, s, category: 'Data Analysis');
           }
         };
       } else if (type == "multiPageComicList") {
@@ -65,7 +63,6 @@ class SourceExploreParser {
                 consume: (res) => context.parseComicListResult(res, 'maxPage'),
               );
             } catch (e, s) {
-              Log.error("Network", "$e\n$s");
               return context.failureResult(e, s);
             }
           };
@@ -77,7 +74,6 @@ class SourceExploreParser {
                 consume: (res) => context.parseComicListResult(res, 'next'),
               );
             } catch (e, s) {
-              Log.error("Network", "$e\n$s");
               return context.failureResult(e, s);
             }
           };
@@ -103,8 +99,7 @@ class SourceExploreParser {
                   ),
                 );
           } catch (e, s) {
-            Log.error("Data Analysis", "$e\n$s");
-            return context.failureResult(e, s);
+            return context.failureResult(e, s, category: 'Data Analysis');
           }
         };
       } else if (type == 'mixed') {
@@ -140,7 +135,6 @@ class SourceExploreParser {
               },
             );
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         };

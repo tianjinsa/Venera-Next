@@ -2,7 +2,6 @@ import 'package:venera_next/foundation/operation_failure.dart';
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
 
 import 'normalization.dart';
@@ -60,7 +59,6 @@ class SourceCommentsParser {
         },
       );
     } catch (error, stack) {
-      Log.error('Network', error, stack);
       return context.failureResult(error, stack);
     }
   }
@@ -76,7 +74,6 @@ class SourceCommentsParser {
           """, consume: (_) {});
           return const Res(true);
         } catch (e, s) {
-          Log.error("Network", "$e\n$s");
           return context.failureResult(e, s);
         }
       }
@@ -107,7 +104,6 @@ class SourceCommentsParser {
           """, consume: (_) {});
           return const Res(true);
         } catch (e, s) {
-          Log.error("Network", "$e\n$s");
           return context.failureResult(e, s);
         }
       }
@@ -127,7 +123,6 @@ class SourceCommentsParser {
         """, consume: (raw) => raw is num ? raw.toInt() : 0);
         return Res(count);
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };
@@ -144,7 +139,6 @@ class SourceCommentsParser {
         """, consume: (raw) => raw is num ? raw.toInt() : 0);
         return Res(count);
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };

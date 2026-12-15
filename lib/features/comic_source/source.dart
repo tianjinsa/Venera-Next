@@ -10,6 +10,7 @@ import 'package:venera_next/foundation/app_data_operations.dart';
 import 'package:venera_next/foundation/js_engine.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
+import 'package:venera_next/network/request_scope.dart';
 
 import 'category.dart';
 import 'favorites.dart';
@@ -65,7 +66,13 @@ class ComicSource {
 
   JsSourceIdentity? get runtimeIdentity => _runtimeContext?.identity;
 
-  void disposeRuntimeCallbacks() => _runtimeCallbacks?.dispose();
+  SourceRuntimeInitialization? get runtimeInitialization =>
+      _runtimeContext?.initialization;
+
+  void disposeRuntimeCallbacks() {
+    runtimeInitialization?.retire();
+    _runtimeCallbacks?.dispose();
+  }
 
   static List<ComicSource> all() => _comicSourceListResolver?.call() ?? [];
 
@@ -188,11 +195,18 @@ class ComicSource {
   Future<void> initializeRuntime() async {
     final context = _runtimeContext;
     if (context == null) return;
-    await context.runCode('''(() => {
-      const result = ${context.sourceExpression}.init?.();
-      return result && typeof result.then === 'function'
-        ? result.then(() => undefined) : undefined;
-    })()''', filePath);
+    // Initialization itself must bypass the wait on ordinary capabilities.
+    // Keep successful payloads (including the source itself) out of the
+    // bridge. The engine owns and releases references in a rejected result.
+    await context.engine.runCodeToCompletion<void>(
+      '''(() => {
+        const result = ${context.sourceExpression}.init?.();
+        return result && typeof result.then === 'function'
+          ? result.then(() => undefined) : undefined;
+      })()''',
+      name: filePath,
+      consume: (_) => context.checkCurrent(),
+    );
   }
 
   Future<void> loadData() async {
@@ -725,7 +739,8 @@ class ComicSource {
     }
     final List accountData = data["account"];
     var res = await account!.login!(accountData[0], accountData[1]);
-    if (res.error) {
+    final failure = res.failure;
+    if (res.error && (failure == null || shouldReportRequestFailure(failure))) {
       Log.error("Failed to re-login", res.errorMessage ?? "Error");
     }
     return !res.error;

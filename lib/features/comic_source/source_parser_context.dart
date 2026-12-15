@@ -10,6 +10,64 @@ import 'package:venera_next/network/request_scope.dart';
 import 'models.dart';
 import 'normalization.dart';
 
+/// Only managed scripts wait. Parsed previews and native sources have no
+/// background initializer. A replacement always gets a separate instance.
+class SourceRuntimeInitialization {
+  Completer<void>? _ready;
+
+  void begin() {
+    final ready = _ready = Completer<void>();
+    // Init may fail without any reader. Its owner reports that failure once.
+    ready.future.ignore();
+  }
+
+  void succeed() {
+    final ready = _ready;
+    _ready = null;
+    if (ready != null && !ready.isCompleted) ready.complete();
+  }
+
+  void fail(Object error, StackTrace stack) {
+    final ready = _ready;
+    if (ready == null) return;
+    // A late rejection cannot change what timed-out waiters received. Keep
+    // its actual cause for future calls without running init again.
+    if (ready.isCompleted) begin();
+    _ready!.completeError(
+      OperationFailure(
+        message: 'Comic source initialization failed: $error',
+        cause: error,
+        stackTrace: stack,
+        reported: true,
+      ),
+      stack,
+    );
+  }
+
+  void retire() {
+    final ready = _ready;
+    if (ready != null && !ready.isCompleted) {
+      ready.completeError(const RequestCancelled());
+    }
+  }
+
+  /// Scheduling hint for bounded queues. They may still use a cached image
+  /// after init fails. The source API delivers the failure on an actual call.
+  Future<void>? get pending {
+    final ready = _ready;
+    if (ready == null || ready.isCompleted) return null;
+    return ready.future.catchError((Object _) {});
+  }
+
+  /// A waiting caller can leave without cancelling shared initialization.
+  /// After dispatch the engine still owns the complete original JS call.
+  Future<void>? get beforeCall {
+    final ready = _ready?.future;
+    if (ready == null) return null;
+    return RequestScope.current?.run(() => ready) ?? ready;
+  }
+}
+
 /// A capability owns one runtime instance, including after an async boundary.
 class SourceParserContext {
   SourceParserContext({
@@ -23,6 +81,7 @@ class SourceParserContext {
   final JsCallbackScope callbacks;
   final JsSourceIdentity identity;
   JsEngine get engine => identity.engine;
+  final initialization = SourceRuntimeInitialization();
 
   static JsSourceIdentity _captureIdentity(String key) {
     final engine = JsEngine();
@@ -125,7 +184,12 @@ class SourceParserContext {
     String code, {
     required T Function(dynamic result) consume,
     String? name,
-  }) {
+  }) async {
+    final ready = initialization.beforeCall;
+    if (ready != null) {
+      await ready;
+      RequestScope.current?.check();
+    }
     checkCurrent();
     return engine.runCodeToCompletion<T>(
       code,
@@ -141,7 +205,9 @@ class SourceParserContext {
     String code, {
     required T Function(dynamic result) consume,
     String? name,
-  }) {
+  }) async {
+    final ready = initialization.beforeCall;
+    if (ready != null) await ready;
     checkCurrent();
     return engine.runReadCodeToCompletion<T>(
       code,
@@ -184,16 +250,37 @@ class SourceParserContext {
     return Res(comics, subData: data[subDataKey]);
   }
 
-  /// Cancellation retains its original cause/stack at every source boundary.
-  Res<T> failureResult<T>(Object error, StackTrace stack) =>
-      error is RequestCancelled
-      ? Res.failure(
-          OperationFailure(
-            message: error.toString(),
-            kind: FailureKind.cancelled,
-            cause: error,
-            stackTrace: stack,
-          ),
-        )
-      : Res.fromException(error, stack);
+  /// A retired request may still finish with a real JS or cleanup failure.
+  /// Classify the actual error, never the current state of its request.
+  Res<T> failureResult<T>(
+    Object error,
+    StackTrace stack, {
+    String? category,
+    String? description,
+  }) {
+    final reported = reportFailure(
+      error,
+      stack,
+      category: category,
+      description: description,
+    );
+    return Res.fromException(error, stack, reported: reported);
+  }
+
+  bool reportFailure(
+    Object error,
+    StackTrace stack, {
+    String? category,
+    String? description,
+  }) {
+    if (!shouldReportRequestFailure(error)) return false;
+    final jsFailure = error is JSError || isJsResourceReleaseFailure(error);
+    final detail = description == null ? '$error' : '$description\n$error';
+    Log.error(
+      category ?? (jsFailure ? 'JS Engine' : 'Network'),
+      '[$key] $detail',
+      stack,
+    );
+    return true;
+  }
 }

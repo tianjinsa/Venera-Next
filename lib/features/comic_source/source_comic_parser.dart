@@ -56,7 +56,6 @@ class SourceComicParser {
         }
         return Res(details);
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };
@@ -73,7 +72,6 @@ class SourceComicParser {
         """, consume: (_) {});
         return const Res(true);
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };
@@ -90,7 +88,6 @@ class SourceComicParser {
         """, consume: (_) {});
         return const Res(true);
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };
@@ -135,7 +132,6 @@ class SourceComicParser {
         await context.runReadCodeToCompletion<T>(code(), consume: consume),
       );
     } catch (error, stack) {
-      Log.error('Network', '$error\n$stack');
       return context.failureResult(error, stack);
     }
   }

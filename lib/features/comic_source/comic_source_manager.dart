@@ -299,6 +299,7 @@ class ComicSourceManager with ChangeNotifier, Init {
                 retainRollback: true,
               );
               parsers.add(parser);
+              source.runtimeInitialization?.begin();
               _sources.add(source);
               source.bindDataOwner();
               loaded.add(source);
@@ -329,6 +330,9 @@ class ComicSourceManager with ChangeNotifier, Init {
         ..addAll(loaded)
         ..addAll(addedRuntime);
       _sources.removeWhere(staged.contains);
+      for (final source in loaded) {
+        source.runtimeInitialization?.retire();
+      }
       for (final parser in parsers.reversed) {
         try {
           parser.rollback();
@@ -343,8 +347,15 @@ class ComicSourceManager with ChangeNotifier, Init {
       }
       rethrow;
     }
-    for (final parser in parsers) {
-      parser.commit();
+    try {
+      for (final parser in parsers) {
+        parser.commit();
+      }
+    } catch (error, stack) {
+      for (final source in loaded) {
+        source.runtimeInitialization?.fail(error, stack);
+      }
+      rethrow;
     }
     // Register every source before invoking init. Network work in one source
     // must not hold up startup or prevent the other sources from initializing.
@@ -366,6 +377,7 @@ class ComicSourceManager with ChangeNotifier, Init {
                   Object error,
                   StackTrace stack,
                 ) {
+                  source.runtimeInitialization?.fail(error, stack);
                   Log.error('ComicSource', '${source.name}: $error', stack);
                 }),
           ]);
@@ -377,6 +389,9 @@ class ComicSourceManager with ChangeNotifier, Init {
       );
       unawaited(
         result.catchError((Object error, StackTrace stack) {
+          for (final source in loaded) {
+            source.runtimeInitialization?.fail(error, stack);
+          }
           Log.error('ComicSource initialization', error, stack);
         }),
       );
@@ -529,20 +544,43 @@ class ComicSourceManager with ChangeNotifier, Init {
     if (errors.isNotEmpty) throw ComicSourceParseException(errors.join('\n'));
   });
 
+  void _allowRuntimeCalls(ComicSource source) {
+    if (_closing || !identical(find(source.key), source)) {
+      source.runtimeInitialization?.retire();
+    } else {
+      source.runtimeInitialization?.succeed();
+    }
+  }
+
   Future<void> _initializeSource(
     ComicSource source, {
     bool settleOnFailure = false,
   }) async {
     final running = Future<void>.sync(source.initializeRuntime);
+    var timedOut = false;
     late final Future<void> settled;
     settled = running
-        .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+        .then<void>(
+          (_) {
+            // An installed startup source can still recover after a timeout.
+            // Explicit installs/updates wait for the transaction to commit.
+            if (!settleOnFailure) _allowRuntimeCalls(source);
+          },
+          onError: (Object error, StackTrace stack) {
+            if (timedOut && !settleOnFailure) {
+              source.runtimeInitialization?.fail(error, stack);
+              Log.error('ComicSource', '${source.name}: $error', stack);
+            }
+          },
+        )
         .whenComplete(() => _pendingInitializations.remove(settled));
     _pendingInitializations.add(settled);
     try {
       await running.timeout(const Duration(seconds: 15));
     } catch (error, stack) {
+      timedOut = error is TimeoutException;
       if (settleOnFailure && error is TimeoutException) {
+        source.runtimeInitialization?.retire();
         // An init Promise can still call the key-based data bridge. Keep its
         // staged source registered until it really settles before rollback.
         try {
@@ -617,6 +655,7 @@ class ComicSourceManager with ChangeNotifier, Init {
       }
     }
     await _attempt(errors, 'commit source runtime', parser.commit);
+    _allowRuntimeCalls(source);
     if (previous != null) {
       await _attempt(
         errors,
@@ -735,6 +774,7 @@ class ComicSourceManager with ChangeNotifier, Init {
           await checkpoint!.writeExpected();
         },
       );
+      source.runtimeInitialization?.begin();
       _sources.add(source);
       source.bindDataOwner();
       source.stageDataWrites();
@@ -752,6 +792,7 @@ class ComicSourceManager with ChangeNotifier, Init {
       final failures = <SourceMutationError>[
         (stage: 'install source', error: error, stack: stack),
       ];
+      source?.runtimeInitialization?.retire();
       await _decideSourceRollback(checkpoint, source, failures);
       await _attempt(failures, 'restore source runtime', parser.rollback);
       if (source != null) {
@@ -841,6 +882,7 @@ class ComicSourceManager with ChangeNotifier, Init {
         retainRollback: true,
       );
       replacement.stageDataWrites(initialData: freeze.data);
+      replacement.runtimeInitialization?.begin();
       _sources[index] = replacement;
       replacement.bindDataOwner();
       // Preserve the frozen memory snapshot even when init never calls saveData.
@@ -872,6 +914,7 @@ class ComicSourceManager with ChangeNotifier, Init {
       final failures = <SourceMutationError>[
         (stage: 'replace source', error: error, stack: stack),
       ];
+      replacement?.runtimeInitialization?.retire();
       await _decideSourceRollback(checkpoint, replacement, failures);
       _sources[index] = source;
       await _attempt(failures, 'restore source runtime', parser.rollback);

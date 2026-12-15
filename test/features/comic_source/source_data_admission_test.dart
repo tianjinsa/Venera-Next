@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/app_runtime/comic_covers.dart';
 import 'package:venera_next/features/comic_source/comic_source_api.dart';
 import 'package:venera_next/features/comic_source/source_repositories.dart';
 import 'package:venera_next/features/sync/app_data_transfer.dart';
@@ -11,9 +12,15 @@ import 'package:venera_next/features/sync/data_sync_commit.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_data_operations.dart';
 import 'package:venera_next/foundation/appdata.dart';
+import 'package:venera_next/foundation/cache_manager.dart';
+import 'package:venera_next/foundation/comic_cover.dart';
 import 'package:venera_next/foundation/init.dart';
 import 'package:venera_next/foundation/js_engine.dart';
+import 'package:venera_next/foundation/log.dart';
+import 'package:venera_next/foundation/operation_failure.dart';
+import 'package:venera_next/foundation/res.dart';
 import 'package:venera_next/network/cookie_jar.dart';
+import 'package:venera_next/network/request_scope.dart';
 
 String _script(String key, {String init = ''}) =>
     '''
@@ -32,6 +39,35 @@ if (!globalThis.done_$key) {
   globalThis.done_$key = true;
   sendMessage({method: 'cookie', function: 'set', url: 'https://example.test/',
     cookies: [{name: '$key', value: 'finished'}]});
+}
+''';
+
+String _delayedSource(String key, {String? init}) =>
+    '''
+class DelayedSource extends ComicSource {
+  key = '$key'; name = '$key'; version = '1.0.0'; minAppVersion = '1.0.0';
+  calls = 0; starts = 0;
+  get baseUrl() {
+    ++this.calls;
+    return this.routes.length ? this.routes[0] : '';
+  }
+  async init() {
+    ++this.starts;
+    ${init ?? "await new Promise(resolve => globalThis.release_$key = resolve); this.routes = ['ready'];"}
+  }
+  comic = {
+    loadInfo: async () => ({title: this.baseUrl, cover: 'cover', tags: {}}),
+    loadEp: async () => ({images: [this.baseUrl]}),
+    onImageLoad: () => ({url: this.baseUrl}),
+    onThumbnailLoad: () => ({url: this.baseUrl}),
+    likeComic: async () => this.baseUrl
+  };
+  search = {load: async () => ({comics: [], maxPage: this.baseUrl.length})};
+  favorites = {
+    multiFolder: false,
+    loadComics: async () => ({comics: [], maxPage: this.baseUrl.length})
+  };
+  account = {login: async () => { throw new Error('login failed'); }};
 }
 ''';
 
@@ -101,6 +137,502 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 2));
       }
     }
+
+    File writeSource(String key, {String? init}) =>
+        File('${App.dataPath}/comic_source/$key.js')
+          ..writeAsStringSync(_delayedSource(key, init: init));
+
+    ComicCoverManager openCovers() {
+      final cache = CacheManager.open(
+        dataPath: App.dataPath,
+        cacheRoot: App.cachePath,
+      );
+      final covers = initializeComicCovers(cache);
+      addTearDown(() async {
+        await closeComicCovers(covers);
+        await cache.dispose();
+      });
+      return covers;
+    }
+
+    ComicCoverLease expiredCover(
+      ComicCoverManager covers,
+      String key, [
+      String id = 'book',
+    ]) => covers.acquire(
+      ComicCoverIdentity(key, id),
+      'https://example.invalid/expired.jpg',
+      stored: true,
+      addressExpired: true,
+    );
+
+    Iterable<LogItem> errorsSince(int index) =>
+        Log.logs.skip(index).where((item) => item.level == LogLevel.error);
+
+    test('reads wait for only their own init, even before it starts', () async {
+      writeSource('slow');
+      writeSource('fast', init: "this.routes = ['fast'];");
+      late Future<Res<ComicDetails>> first;
+      await AppDataOperations.instance.run(() async {
+        await manager.init();
+        first = manager.find('slow')!.loadComicInfo!('first');
+        expect(engine.runCode('ComicSource.sources.slow.starts'), 0);
+        expect(engine.runCode('ComicSource.sources.slow.calls'), 0);
+      });
+      final slow = manager.find('slow')!;
+      await waitFor('typeof release_slow === "function"');
+      final next = slow.loadComicInfo!('next');
+      final pages = slow.loadComicPages!('first', 'ep');
+      final search = slow.searchPageData!.loadPage!('key', 1, []);
+      final like = slow.likeOrUnlikeComic!('first', true);
+      final image = slow.getImageLoadingConfig!('page', 'first', 'ep');
+      final thumbnail = slow.getThumbnailLoadingConfig!('thumb');
+      final fast = await manager
+          .find('fast')!
+          .loadComicInfo!('independent')
+          .timeout(const Duration(seconds: 3));
+      expect(fast.data.title, 'fast');
+      expect(engine.runCode('ComicSource.sources.slow.calls'), 0);
+      engine.runCode('release_slow()');
+      expect((await first).data.title, 'ready');
+      expect((await next).data.title, 'ready');
+      expect((await pages).data, ['ready']);
+      expect((await search).subData, 5);
+      expect((await like).success, isTrue);
+      expect((await image)['url'], 'ready');
+      expect((await thumbnail)['url'], 'ready');
+      expect(engine.runCode('ComicSource.sources.slow.starts'), 1);
+      expect(engine.runCode('ComicSource.sources.slow.calls'), 7);
+      expect(slow.getThumbnailLoadingConfig!('ready'), isA<Map>());
+    });
+
+    test('favorite login checks use initialized state', () async {
+      writeSource(
+        'account',
+        init: '''
+        await new Promise(resolve => globalThis.release_account = resolve);
+        this.saveData('account', ['user', 'test']);
+        this.routes = ['ready'];
+      ''',
+      );
+      await manager.init();
+      await waitFor('typeof release_account === "function"');
+      final source = manager.find('account')!;
+      final favorites = source.favoriteData!.loadComic!(1);
+      expect(source.isLogged, isFalse);
+      engine.runCode('release_account()');
+      expect((await favorites).subData, 5);
+      expect(source.isLogged, isTrue);
+      final before = Log.logs.length;
+      expect(await source.reLogin(), isFalse);
+      expect(errorsSince(before).single.content, contains('login failed'));
+    });
+
+    test(
+      'cancelling an init waiter leaves other callers and init alive',
+      () async {
+        writeSource('slow');
+        await manager.init();
+        await waitFor('typeof release_slow === "function"');
+        final load = manager.find('slow')!.loadComicInfo!;
+        final scope = RequestScope();
+        addTearDown(scope.dispose);
+        final before = Log.logs.length;
+        late Res<ComicDetails> result;
+        final waiting = scope.runToCompletion(() async {
+          result = await load('cancel');
+        });
+        final remaining = load('keep');
+        final checked = expectLater(waiting, throwsA(isA<RequestCancelled>()));
+        scope.cancel();
+        await checked.timeout(const Duration(seconds: 3));
+        expect(result.failure?.kind, FailureKind.cancelled);
+        expect(result.failure?.cause, isA<RequestCancelled>());
+        expect(errorsSince(before), isEmpty);
+        expect(engine.runCode('ComicSource.sources.slow.calls'), 0);
+        engine.runCode('release_slow()');
+        expect((await remaining).data.title, 'ready');
+        expect(engine.runCode('ComicSource.sources.slow.calls'), 1);
+      },
+    );
+
+    test(
+      'queued init is retired on reload before a same-key instance starts',
+      () async {
+        writeSource('same');
+        late Future<Res<ComicDetails>> retired;
+        late Future<Res<ComicDetails>> replacement;
+        await AppDataOperations.instance.run(() async {
+          await manager.init();
+          retired = manager.find('same')!.loadComicInfo!('old');
+          await manager.reload();
+          replacement = manager.find('same')!.loadComicInfo!('new');
+        });
+        await waitFor('typeof release_same === "function"');
+        expect((await retired).failure?.kind, FailureKind.cancelled);
+        expect(engine.runCode('ComicSource.sources.same.calls'), 0);
+        engine.runCode('release_same()');
+        expect((await replacement).data.title, 'ready');
+        expect(engine.runCode('ComicSource.sources.same.calls'), 1);
+      },
+    );
+
+    test(
+      'failed init reports its cause once, then a reload can recover',
+      () async {
+        writeSource('broken', init: "throw new Error('init rejected');");
+        final before = Log.logs.length;
+        await manager.init();
+        final source = manager.find('broken')!;
+        final results = await Future.wait([
+          source.loadComicInfo!('a'),
+          source.loadComicInfo!('b'),
+        ]);
+        for (final result in [...results, await source.loadComicInfo!('c')]) {
+          expect(result.failure?.kind, FailureKind.failed);
+          expect(result.failure?.cause.toString(), contains('init rejected'));
+          expect(result.failure?.stackTrace, isNotNull);
+        }
+        expect(engine.runCode('ComicSource.sources.broken.calls'), 0);
+        expect(engine.runCode('ComicSource.sources.broken.starts'), 1);
+        expect(
+          Log.logs
+              .skip(before)
+              .where(
+                (item) =>
+                    item.level == LogLevel.error &&
+                    item.content.contains('init rejected'),
+              ),
+          hasLength(1),
+        );
+        writeSource('broken', init: "this.routes = ['recovered'];");
+        await manager.reload();
+        expect(
+          (await manager.find('broken')!.loadComicInfo!('d')).data.title,
+          'recovered',
+        );
+      },
+    );
+
+    // Advance just the manager's deadline. Native bridge messages still run
+    // on their real event loop and the init Promise remains under our control.
+    ZoneSpecification controlDeadline(Completer<void Function()> timeout) =>
+        ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            final timer = parent.createTimer(zone, duration, callback);
+            if (duration == const Duration(seconds: 15) &&
+                !timeout.isCompleted) {
+              timeout.complete(() {
+                timer.cancel();
+                zone.runGuarded(callback);
+              });
+            }
+            return timer;
+          },
+        );
+
+    test('a timed out init retains its owner and can still recover', () async {
+      writeSource('slow');
+      final timeout = Completer<void Function()>();
+      await runZoned(manager.init, zoneSpecification: controlDeadline(timeout));
+      await waitFor('typeof release_slow === "function"');
+      final source = manager.find('slow')!;
+      final waiting = source.loadComicInfo!('first');
+      (await timeout.future.timeout(const Duration(seconds: 3)))();
+      expect((await waiting).failure?.cause, isA<TimeoutException>());
+      expect(
+        (await source.loadComicInfo!('second')).failure?.cause,
+        isA<TimeoutException>(),
+      );
+      expect(engine.runCode('ComicSource.sources.slow.calls'), 0);
+      var drained = false;
+      final exclusive = AppDataOperations.instance.run(() => drained = true);
+      await pumpEventQueue();
+      expect(drained, isFalse);
+      engine.runCode('release_slow()');
+      await exclusive;
+      expect((await source.loadComicInfo!('third')).data.title, 'ready');
+      expect(engine.runCode('ComicSource.sources.slow.starts'), 1);
+    });
+
+    test(
+      'a late init rejection gives subsequent reads its actual cause',
+      () async {
+        writeSource(
+          'broken',
+          init: '''
+        await new Promise(resolve => globalThis.release_late = resolve);
+        throw new Error('late init failure');
+      ''',
+        );
+        final before = Log.logs.length;
+        final timeout = Completer<void Function()>();
+        await runZoned(
+          manager.init,
+          zoneSpecification: controlDeadline(timeout),
+        );
+        final load = manager.find('broken')!.loadComicInfo!;
+        final waiting = load('waiting');
+        (await timeout.future.timeout(const Duration(seconds: 3)))();
+        expect((await waiting).failure?.cause, isA<TimeoutException>());
+        engine.runCode('release_late()');
+        await AppDataOperations.instance.run(() {});
+        expect(
+          (await load('later')).failure?.cause.toString(),
+          contains('late init failure'),
+        );
+        expect(engine.runCode('ComicSource.sources.broken.calls'), 0);
+        expect(errorsSince(before).map((e) => e.content), [
+          contains('TimeoutException'),
+          contains('late init failure'),
+        ]);
+      },
+    );
+
+    test(
+      'a timed out install retires reads before the real rollback',
+      () async {
+        await manager.init();
+        final timeout = Completer<void Function()>();
+        final install = runZoned(
+          () => manager.installScript(
+            js: _delayedSource('staged'),
+            fileName: 'staged.js',
+            origin: const SourceOrigin(kind: 'file'),
+            beforeInstall: () {},
+          ),
+          zoneSpecification: controlDeadline(timeout),
+        );
+        var finished = false;
+        final checked = expectLater(
+          install,
+          throwsA(isA<TimeoutException>()),
+        ).then((_) => finished = true);
+        await waitFor('typeof release_staged === "function"');
+        final staged = manager.find('staged')!;
+        final waiting = staged.loadComicInfo!('book');
+        (await timeout.future.timeout(const Duration(seconds: 3)))();
+        final result = await waiting.timeout(const Duration(seconds: 3));
+        expect(result.failure?.kind, FailureKind.cancelled);
+        expect(engine.runCode('ComicSource.sources.staged.calls'), 0);
+        expect(manager.find('staged'), same(staged));
+        expect(finished, isFalse);
+        engine.runCode('release_staged()');
+        await checked;
+        expect(manager.find('staged'), isNull);
+      },
+    );
+
+    test('closing drains init without dispatching waiting reads', () async {
+      writeSource(
+        'closing',
+        init: '''
+        await new Promise(resolve => globalThis.release_closing = resolve);
+        this.routes = ['ready'];
+        this.comic.loadInfo = () => { globalThis.unexpectedRead = true; };
+      ''',
+      );
+      await manager.init();
+      await waitFor('typeof release_closing === "function"');
+      final read = manager.find('closing')!.loadComicInfo!('waiting');
+      var closed = false;
+      final closing = manager.closeAndWait().then((_) => closed = true);
+      await pumpEventQueue();
+      expect(closed, isFalse);
+      engine.runCode('release_closing()');
+      await closing;
+      expect((await read).failure?.kind, FailureKind.cancelled);
+      expect(engine.runCode('globalThis.unexpectedRead'), isNull);
+    });
+
+    test(
+      'init discards a successful payload before crossing the bridge',
+      () async {
+        writeSource(
+          'payload',
+          init: '''
+        this.routes = ['ready'];
+        return {get unused() { globalThis.readPayload = true; return () => 42; }};
+      ''',
+        );
+        await manager.init();
+        final result = await manager.find('payload')!.loadComicInfo!('book');
+        expect(result.data.title, 'ready');
+        expect(engine.runCode('globalThis.readPayload'), isNull);
+        expect(engine.debugOwnedReferenceCount, 0);
+      },
+    );
+
+    test(
+      'a rejected init releases functions and preserves its error',
+      () async {
+        writeSource(
+          'broken',
+          init: "throw {reason: 'rejected init', callback: () => 42};",
+        );
+        final before = Log.logs.length;
+        await manager.init();
+        final result = await manager.find('broken')!.loadComicInfo!('book');
+        expect((result.failure!.cause as Map)['reason'], 'rejected init');
+        expect(errorsSince(before).single.content, contains('rejected init'));
+        expect(engine.debugOwnedReferenceCount, 0);
+      },
+    );
+
+    test(
+      'waiting for a slow init leaves cover slots for ready sources',
+      () async {
+        writeSource('slow');
+        writeSource(
+          'fast',
+          init: '''
+        this.comic.loadInfo = async () => { ++this.calls; throw 'ready failure'; };
+      ''',
+        );
+        await manager.init();
+        await waitFor('typeof release_slow === "function"');
+        final covers = openCovers();
+        final before = Log.logs.length;
+        final leases = [
+          expiredCover(covers, 'slow', 'a'),
+          expiredCover(covers, 'slow', 'b'),
+          expiredCover(covers, 'fast'),
+        ];
+        try {
+          await waitFor('ComicSource.sources.fast.calls === 1');
+          expect(engine.runCode('ComicSource.sources.slow.calls'), 0);
+          for (final lease in leases) {
+            lease.release();
+          }
+          await covers.waitForIdle().timeout(const Duration(seconds: 3));
+          expect(errorsSince(before).single.content, contains('ready failure'));
+        } finally {
+          for (final lease in leases) {
+            lease.release();
+          }
+          engine.runCode('release_slow()');
+        }
+      },
+    );
+
+    for (final (init, expected, category) in [
+      ('', 'TypeError', 'JS Engine'),
+      (
+        'this.comic.loadInfo = async () => { ++this.calls; return null; };',
+        'Invalid data',
+        'Network',
+      ),
+      (
+        "this.comic.loadInfo = async () => { ++this.calls; throw 'Request cancelled'; };",
+        'Request cancelled',
+        'Network',
+      ),
+    ]) {
+      test('cover refresh logs a real source $expected once', () async {
+        writeSource('broken', init: init);
+        await manager.init();
+        final covers = openCovers();
+        final before = Log.logs.length;
+        final first = expiredCover(covers, 'broken');
+        await covers.waitForIdle();
+        first.release();
+        final second = expiredCover(covers, 'broken');
+        await covers.waitForIdle();
+        second.release();
+        expect(engine.runCode('ComicSource.sources.broken.calls'), 1);
+        await pumpEventQueue();
+        final error = errorsSince(before).single;
+        expect(error.title, category);
+        expect(error.content, contains('[broken]'));
+        expect(error.content, contains(expected));
+        expect(error.content, isNot(contains('Unhandled promise rejection')));
+      });
+    }
+
+    for (final rejects in [false, true]) {
+      test(
+        'released cover joins the original JS call (rejects: $rejects)',
+        () async {
+          writeSource(
+            'slow',
+            init:
+                '''
+          this.comic.loadInfo = async () => {
+            ++this.calls;
+            await new Promise(resolve => globalThis.release_read = resolve);
+            ${rejects ? "throw new Error('late JS failure');" : ''}
+            return {title: 'book', cover: 'new', tags: {}, extra: () => 42};
+          };
+        ''',
+          );
+          await manager.init();
+          final covers = openCovers();
+          final before = Log.logs.length;
+          final lease = expiredCover(covers, 'slow');
+          try {
+            await waitFor('typeof release_read === "function"');
+            lease.release();
+            var joined = false;
+            final idle = covers.waitForIdle().then((_) => joined = true);
+            await pumpEventQueue();
+            expect(joined, isFalse);
+            engine.runCode('release_read()');
+            await idle;
+            expect(engine.runCode('ComicSource.sources.slow.calls'), 1);
+            expect(engine.debugOwnedReferenceCount, 0);
+            final errors = errorsSince(before);
+            if (rejects) {
+              expect(errors.single.content, contains('late JS failure'));
+            } else {
+              expect(errors, isEmpty);
+            }
+          } finally {
+            engine.runCode('globalThis.release_read?.()');
+            lease.release();
+          }
+        },
+      );
+    }
+
+    test(
+      'a staged install or update never exposes an uninitialized source',
+      () async {
+        final install = manager.installScript(
+          js: _delayedSource('book'),
+          fileName: 'book.js',
+          origin: const SourceOrigin(kind: 'file'),
+          beforeInstall: () {},
+        );
+        await waitFor('typeof release_book === "function"');
+        final first = manager.find('book')!.loadComicInfo!('first');
+        expect(engine.runCode('ComicSource.sources.book.calls'), 0);
+        engine.runCode('release_book()');
+        final original = await install;
+        expect((await first).data.title, 'ready');
+
+        final update = manager.replaceScript(
+          original,
+          _delayedSource(
+            'book',
+            init: '''
+          await new Promise(resolve => globalThis.release_update = resolve);
+          throw new Error('replace failed');
+        ''',
+          ),
+          validate: () {},
+        );
+        await waitFor('typeof release_update === "function"');
+        final staged = manager.find('book')!.loadComicInfo!('staged');
+        expect(engine.runCode('ComicSource.sources.book.calls'), 0);
+        final checked = expectLater(update, throwsA(anything));
+        engine.runCode('release_update()');
+        await checked;
+        expect((await staged).error, isTrue);
+        expect(manager.find('book'), same(original));
+        expect((await original.loadComicInfo!('restored')).data.title, 'ready');
+        expect(engine.runCode('ComicSource.sources.book.calls'), 2);
+      },
+    );
 
     Future<ComicSource> install(
       String key, {

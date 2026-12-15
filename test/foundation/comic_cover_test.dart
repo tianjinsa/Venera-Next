@@ -8,6 +8,9 @@ import 'package:venera_next/foundation/cache_manager.dart';
 import 'package:venera_next/foundation/comic_cover.dart';
 import 'package:venera_next/foundation/cover_cache_record.dart';
 import 'package:venera_next/foundation/image_provider/cached_image.dart';
+import 'package:venera_next/foundation/js_engine.dart';
+import 'package:venera_next/foundation/log.dart';
+import 'package:venera_next/foundation/operation_failure.dart';
 import 'package:venera_next/network/images.dart';
 import 'package:venera_next/network/request_scope.dart';
 
@@ -17,6 +20,261 @@ const _id = ComicCoverIdentity('source', 'comic');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final automatic in [false, true]) {
+    test(
+      'a failed refresh is shared without an immediate retry, automatic=$automatic',
+      () async {
+        final failure = StateError('metadata unavailable');
+        final entered = Completer<void>();
+        final finish = Completer<void>();
+        var calls = 0;
+        final f = CoverCacheFixture(
+          metadata: (_, _) async {
+            if (++calls == 1) entered.complete();
+            await finish.future;
+            throw failure;
+          },
+        );
+        final lease = automatic ? f.manager.acquire(_id, f.url) : null;
+        final first = automatic ? null : f.manager.refresh(_id, f.url);
+        await entered.future;
+        final checked = Future.wait([
+          if (first != null) expectLater(first, throwsA(same(failure))),
+          for (var i = 0; i < 2; i++)
+            expectLater(f.manager.refresh(_id, f.url), throwsA(same(failure))),
+        ]);
+        finish.complete();
+        await checked;
+        await f.manager.waitForIdle();
+        lease?.release();
+        expect(calls, 1);
+        expect(f.imageCalls, 0);
+        await expectLater(
+          f.manager.refresh(_id, f.url),
+          throwsA(same(failure)),
+        );
+        expect(calls, 2);
+      },
+    );
+  }
+
+  for (final candidate in [true, false]) {
+    test(
+      'manual join only re-resolves a supplied URL (candidate=$candidate)',
+      () async {
+        final entered = Completer<void>();
+        final finish = Completer<void>();
+        final attempts = <String>[];
+        var lookups = 0;
+        final f = CoverCacheFixture(
+          decode: false,
+          metadata: (_, _) async {
+            lookups++;
+            return ComicCoverMetadata('current', (_, check) async => check());
+          },
+          image: (url, _, _, _, _, _) async {
+            attempts.add(url);
+            if (attempts.length == 1) {
+              entered.complete();
+              await finish.future;
+              throw StateError('image unavailable');
+            }
+            return ThumbnailRefreshResult(
+              bytes: coverPng(42),
+              validators: const ThumbnailValidators(requestKey: 'current'),
+              notModified: false,
+            );
+          },
+        );
+        if (candidate) {
+          await f.manager.captureMetadata(_id, (_, check) async => check())(
+            'supplied',
+          );
+        }
+        final lease = f.manager.acquire(_id, f.url);
+        await entered.future;
+        final joined = Future.wait([
+          for (var i = 0; i < 2; i++)
+            expectLater(
+              f.manager.refresh(_id, f.url),
+              candidate ? completes : throwsStateError,
+            ),
+        ]);
+        finish.complete();
+        await joined;
+        expect(lookups, 1);
+        expect(attempts, [if (candidate) 'supplied', 'current']);
+        lease.release();
+      },
+    );
+  }
+
+  test(
+    'a cancelled joiner waits for shared work without claiming success',
+    () async {
+      final entered = Completer<void>();
+      final finish = Completer<void>();
+      final f = CoverCacheFixture(
+        metadata: (_, _) async {
+          entered.complete();
+          await finish.future;
+          return null;
+        },
+      );
+      final active = f.manager.refresh(_id, f.url);
+      await entered.future;
+      final parent = RequestScope();
+      addTearDown(parent.dispose);
+      var settled = false;
+      final joined = expectLater(
+        f.manager.refresh(_id, f.url, parent: parent),
+        throwsA(isA<RequestCancelled>()),
+      ).then((_) => settled = true);
+      parent.cancel();
+      await pumpEventQueue();
+      expect(settled, isFalse);
+      finish.complete();
+      await active;
+      await joined;
+      expect(f.imageCalls, 1);
+    },
+  );
+
+  test(
+    'a new owner may replace a previously cancelled refresh after it settles',
+    () async {
+      final entered = Completer<void>();
+      final finish = Completer<void>();
+      var calls = 0;
+      final f = CoverCacheFixture(
+        metadata: (_, _) async {
+          if (++calls == 1) {
+            entered.complete();
+            await finish.future;
+          }
+          return null;
+        },
+      );
+      final scope = RequestScope();
+      addTearDown(scope.dispose);
+      final first = expectLater(
+        f.manager.refresh(_id, f.url, parent: scope),
+        throwsA(isA<RequestCancelled>()),
+      );
+      await entered.future;
+      scope.cancel();
+      final next = f.manager.refresh(_id, f.url);
+      await pumpEventQueue();
+      expect(calls, 1);
+      finish.complete();
+      await first;
+      await next;
+      expect(calls, 2);
+      expect(f.imageCalls, 1);
+    },
+  );
+
+  test(
+    'cover logs keep timeouts and genuine errors, not typed cancellation or already reported failures',
+    () async {
+      final before = Log.logs.length;
+      final f = CoverCacheFixture(
+        metadata: (id, _) async {
+          switch (id.id) {
+            case 'cancel':
+              throw const OperationFailure(
+                message: 'retired',
+                kind: FailureKind.cancelled,
+              );
+            case 'reported':
+              throw const OperationFailure(
+                message: 'reported upstream',
+                reported: true,
+              );
+            case 'timeout':
+              throw TimeoutException('real deadline');
+            default:
+              throw StateError('network failure');
+          }
+        },
+      );
+      final leases = [
+        for (final id in ['cancel', 'reported', 'timeout', 'network'])
+          f.manager.acquire(ComicCoverIdentity('source', id), f.url),
+      ];
+      await f.manager.waitForIdle();
+      for (final lease in leases) {
+        lease.release();
+      }
+      expect(
+        Log.logs
+            .skip(before)
+            .where((item) => item.title == 'Cover refresh')
+            .map((item) => item.content),
+        unorderedEquals([
+          contains('real deadline'),
+          contains('network failure'),
+        ]),
+      );
+    },
+  );
+
+  test(
+    'closing joins a late JS cleanup failure even through a result wrapper',
+    () async {
+      final entered = Completer<void>();
+      final finish = Completer<void>();
+      final cleanup = JsResourceReleaseFailure([
+        (
+          resource: 'source read',
+          error: const RequestCancelled(),
+          stack: StackTrace.current,
+        ),
+        (
+          resource: 'result reference',
+          error: StateError('release failed'),
+          stack: StackTrace.current,
+        ),
+      ]);
+      final failure = OperationFailure(
+        message: cleanup.toString(),
+        cause: cleanup,
+        reported: true,
+      );
+      final f = CoverCacheFixture(
+        autoDispose: false,
+        metadata: (_, _) async {
+          entered.complete();
+          await finish.future;
+          throw failure;
+        },
+      );
+      addTearDown(() async {
+        await f.cache.dispose();
+        await f.root.delete(recursive: true);
+      });
+      final lease = f.manager.acquire(_id, f.url);
+      await entered.future;
+      var settled = false;
+      final checked = expectLater(
+        f.manager.dispose(),
+        throwsA(
+          isA<ComicCoverCleanupFailure>().having(
+            (error) => error.failures,
+            'failures',
+            [same(failure)],
+          ),
+        ),
+      ).then((_) => settled = true);
+      await pumpEventQueue();
+      expect(settled, isFalse);
+      finish.complete();
+      await checked;
+      lease.release();
+      expect(f.imageCalls, 0);
+    },
+  );
 
   test(
     'changed URL publishes a validated image and preserves the previous version',

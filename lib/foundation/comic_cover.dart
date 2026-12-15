@@ -14,6 +14,7 @@ import 'package:venera_next/network/request_scope.dart';
 
 import 'cache_manager.dart';
 import 'cover_cache_record.dart';
+import 'js_engine.dart' show isJsResourceReleaseFailure;
 import 'log.dart';
 
 @immutable
@@ -69,6 +70,7 @@ class ComicCoverManager {
     Future<void> Function(Uint8List)? validateImage,
     DateTime Function()? now,
     void Function() Function(ComicCoverIdentity)? captureOwner,
+    this.pendingSource,
     this.automaticMetadata = true,
     this.captureWrite,
     this.freshness = const Duration(hours: 24),
@@ -87,6 +89,7 @@ class ComicCoverManager {
   final ComicCoverImageLoader _loadImage;
   final Future<void> Function(Uint8List) _validateImage;
   final void Function() Function(ComicCoverIdentity)? _captureOwner;
+  final Future<void>? Function(ComicCoverIdentity)? pendingSource;
   final DateTime Function() _now;
   // The fork's display providers already resolve missing addresses. Normal
   // list validation needs no extra source detail call for a working URL.
@@ -219,7 +222,7 @@ class ComicCoverManager {
     if (entry.leases == 0) {
       entry.timer?.cancel();
       entry.timer = null;
-      entry.scope?.cancel();
+      entry.work?.scope.cancel();
     }
     _trim();
   }
@@ -266,7 +269,7 @@ class ComicCoverManager {
       if (!sameUrl) {
         entry.sequence++;
         entry.nextAttempt = now;
-        entry.scope?.cancel();
+        entry.work?.scope.cancel();
       } else if (needsWrite && entry.record?.url == url) {
         // A restored item can point at an older URL even during freshness.
         entry.nextAttempt = now;
@@ -320,7 +323,7 @@ class ComicCoverManager {
       return;
     }
     _start(entry, false).catchError((Object error, StackTrace stack) {
-      if (error is! RequestCancelled && error is! TimeoutException) {
+      if (shouldReportRequestFailure(error)) {
         Log.error('Cover refresh', error, stack);
       }
     });
@@ -358,13 +361,23 @@ class ComicCoverManager {
       final pending = entry.work;
       if (pending != null) {
         try {
-          await pending;
-          // A concurrent manual refresh or real validation already delivered
-          // new bytes. A freshness-only check did not satisfy a forced read.
-          if (entry.lastCompleted == pending) return;
+          await pending.done;
         } catch (error) {
-          if (_cleanupFailure(error)) rethrow;
+          // Re-entry can replace a retired owner. A manual request can also
+          // fetch a new address when only a previously supplied URL was tried.
+          // Share an actual source attempt, including its failures.
+          final retired =
+              pending.scope.isCancelled && isRequestCancellation(error);
+          final staleCandidate =
+              pending.usedCandidate &&
+              !pending.scope.isCancelled &&
+              !_cleanupFailure(error) &&
+              shouldReportRequestFailure(error);
+          if (!retired && !staleCandidate) rethrow;
         }
+        parent?.check();
+        // A freshness-only check did not satisfy a forced read.
+        if (pending.validated) return;
       }
       parent?.check();
       if (_closed || _held) throw const RequestCancelled();
@@ -375,20 +388,20 @@ class ComicCoverManager {
   }
 
   Future<void> _start(_CoverEntry entry, bool force, {RequestScope? parent}) {
-    if (entry.work != null) return entry.work!;
+    if (entry.work case final pending?) return pending.done;
     final scope = RequestScope(
       parent: parent,
       timeout: const Duration(seconds: 45),
       bypassCache: true,
     );
-    entry.scope = scope;
-    final work = Future<void>.microtask(() => _run(entry, scope, force));
-    entry.work = work;
+    final attempt = entry.work = _CoverRefresh(scope);
+    final work = attempt.done = Future<void>.microtask(
+      () => _run(entry, attempt, force),
+    );
     _tasks[work] = scope;
     void finished() {
       _tasks.remove(work);
       entry.work = null;
-      entry.scope = null;
       scope.dispose();
       _schedule(entry);
       _trim();
@@ -441,7 +454,12 @@ class ComicCoverManager {
     zoneValues: {_metadataZone: true},
   );
 
-  Future<void> _run(_CoverEntry entry, RequestScope scope, bool force) async {
+  Future<void> _run(
+    _CoverEntry entry,
+    _CoverRefresh attempt,
+    bool force,
+  ) async {
+    final scope = attempt.scope;
     var slot = false;
     int? sequence;
     void Function()? ownerCheck;
@@ -465,6 +483,18 @@ class ComicCoverManager {
       await _readRecord(entry, check);
       check();
       if (!force && entry.nextAttempt?.isAfter(_now()) == true) return;
+      // Keep cached versions available, but don't occupy the two refresh
+      // slots with waiters on the same slow source.
+      final initializing = pendingSource?.call(entry.identity);
+      if (initializing != null) {
+        _releaseSlot();
+        slot = false;
+        await scope.run(() => initializing);
+        check();
+        await _acquireSlot(scope);
+        slot = true;
+        check();
+      }
       sequence = ++entry.sequence;
       if (force) entry.metadataSequence++;
       final pending = entry.pendingMetadata;
@@ -475,6 +505,7 @@ class ComicCoverManager {
         try {
           pending.checkOwner?.call();
           metadata = pending.value;
+          attempt.usedCandidate = true;
         } on RequestCancelled {
           // The current source or database must supply a fresh candidate.
         }
@@ -626,7 +657,7 @@ class ComicCoverManager {
         checkActive: check,
       );
       check();
-      entry.lastCompleted = entry.work;
+      attempt.validated = true;
       if (identical(entry.pendingMetadata, publication)) {
         entry.pendingMetadata = null;
       }
@@ -636,7 +667,7 @@ class ComicCoverManager {
       entry.nextAttempt = record.checkedAt.add(freshness);
       if (!unchanged || metadata != null) entry.publish();
     } catch (error) {
-      if ((!scope.isCancelled || error is TimeoutException) &&
+      if ((!scope.isCancelled || scope.timedOut) &&
           !_closed &&
           !_held &&
           (sequence == null || entry.sequence == sequence)) {
@@ -655,6 +686,7 @@ class ComicCoverManager {
   }
 
   static bool _cleanupFailure(Object error) =>
+      isJsResourceReleaseFailure(error) ||
       error is ImageStreamCleanupFailure ||
       error is ImageHttpCleanupFailure ||
       error is ImageLoadingConfigFailure ||
@@ -760,6 +792,14 @@ class ComicCoverLease {
   }
 }
 
+class _CoverRefresh {
+  _CoverRefresh(this.scope);
+  final RequestScope scope;
+  late final Future<void> done;
+  bool usedCandidate = false;
+  bool validated = false;
+}
+
 class _CoverEntry extends ChangeNotifier {
   _CoverEntry(this.identity, this.url);
   final ComicCoverIdentity identity;
@@ -780,10 +820,8 @@ class _CoverEntry extends ChangeNotifier {
   int expiredLeases = 0;
   int sequence = 0;
   int metadataSequence = 0;
-  Future<void>? lastCompleted;
   DateTime? nextAttempt;
-  Future<void>? work;
-  RequestScope? scope;
+  _CoverRefresh? work;
   Timer? timer;
 
   void publish() => notifyListeners();

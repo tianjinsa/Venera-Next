@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
 import 'package:venera_next/network/image_loading_config.dart';
+import 'package:venera_next/network/request_scope.dart';
 
 import 'normalization.dart';
 import 'types.dart';
@@ -30,7 +31,6 @@ class SourceImagesParser {
         );
         return Res(images);
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };
@@ -63,6 +63,17 @@ class SourceImagesParser {
     String code,
     String hook,
   ) {
+    final ready = context.initialization.beforeCall;
+    if (ready != null) {
+      return ready.then((_) {
+        RequestScope.current?.check();
+        return _loadConfig(code, hook);
+      });
+    }
+    return _loadConfig(code, hook);
+  }
+
+  FutureOr<Map<String, dynamic>> _loadConfig(String code, String hook) {
     final Object? result;
     try {
       result = context.runOwnedCode(code);
@@ -99,7 +110,7 @@ class SourceImagesParser {
       if (config == null) {
         final message = 'function $hook return invalid data';
         Log.error('Network', message);
-        throw OperationFailure.message(message);
+        throw OperationFailure.message(message, reported: true);
       }
       return config;
     } catch (error, stack) {
@@ -142,7 +153,6 @@ class SourceImagesParser {
           },
         );
       } catch (e, s) {
-        Log.error("Network", "$e\n$s");
         return context.failureResult(e, s);
       }
     };

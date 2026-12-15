@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:venera_next/foundation/extensions.dart';
-import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
 
 import 'source.dart';
@@ -41,7 +40,6 @@ class SourceAccountParser {
           }
           return const Res(true);
         } catch (e, s) {
-          Log.error("Network", "$e\n$s");
           return context.failureResult(e, s);
         }
       };
@@ -87,7 +85,7 @@ class SourceAccountParser {
             ${context.sourceExpression}.account.loginWithCookies.validate(${jsonEncode(cookies)})
           """, consume: (res) => res as bool);
         } catch (e, s) {
-          Log.error("Network", "$e\n$s");
+          context.reportFailure(e, s);
           return false;
         }
       };

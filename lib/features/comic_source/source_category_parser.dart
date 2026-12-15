@@ -5,7 +5,6 @@ import 'dart:convert';
 
 import 'package:flutter_qjs/flutter_qjs.dart';
 import 'package:venera_next/foundation/extensions.dart';
-import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/res.dart';
 
 import 'category.dart';
@@ -228,8 +227,12 @@ class SourceCategoryParser {
             },
           );
         } catch (e, s) {
-          Log.error("Data Analysis", "Failed to load category options.\n$e");
-          return context.failureResult(e, s);
+          return context.failureResult(
+            e,
+            s,
+            category: 'Data Analysis',
+            description: 'Failed to load category options.',
+          );
         }
       };
     }
@@ -257,7 +260,6 @@ class SourceCategoryParser {
               ${jsonEncode(option)}, ${jsonEncode(page)})
           """, consume: (res) => context.parseComicListResult(res, 'maxPage'));
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         };
@@ -269,7 +271,6 @@ class SourceCategoryParser {
               ${jsonEncode(option)}, ${jsonEncode(next)})
           """, consume: (res) => context.parseComicListResult(res, 'next'));
           } catch (e, s) {
-            Log.error("Network", "$e\n$s");
             return context.failureResult(e, s);
           }
         };
@@ -298,7 +299,6 @@ class SourceCategoryParser {
             consume: (res) => context.parseComicListResult(res, 'maxPage'),
           );
         } catch (e, s) {
-          Log.error("Network", "$e\n$s");
           return context.failureResult(e, s);
         }
       },

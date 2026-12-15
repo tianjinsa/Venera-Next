@@ -63,6 +63,10 @@ ComicCoverManager initializeComicCovers(CacheManager cache) {
   final manager = ComicCoverManager(
     cache: cache,
     automaticMetadata: false,
+    pendingSource: (identity) => ComicSourceManager.current
+        ?.find(identity.sourceKey)
+        ?.runtimeInitialization
+        ?.pending,
     captureWrite: _captureWrite,
     captureOwner: (identity) {
       final source = ComicSource.find(identity.sourceKey);
@@ -87,19 +91,12 @@ ComicCoverManager initializeComicCovers(CacheManager cache) {
       if (load == null) return null;
       final publish = _captureWrite(identity);
       final response = await load(identity.id);
+      // A late JS/cleanup failure is still owned by this refresh, even after
+      // its last lease was released. Only discard a late successful result.
+      response.throwIfError();
       scope.check();
       if (!identical(ComicSource.find(identity.sourceKey), source)) {
         throw const RequestCancelled();
-      }
-      if (response.error) {
-        final failure = response.failure;
-        if (failure != null) {
-          Error.throwWithStackTrace(
-            failure,
-            failure.stackTrace ?? StackTrace.current,
-          );
-        }
-        throw StateError(response.errorMessage ?? 'Comic metadata unavailable');
       }
       return ComicCoverMetadata(response.data.cover, publish);
     },

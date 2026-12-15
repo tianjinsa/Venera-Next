@@ -973,10 +973,11 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       if (!actionContext.mounted || !isCurrent()) return;
       setState(() => _coverRevision++);
       actionContext.showMessage(message: 'Refresh Success'.tl);
-    } on RequestCancelled {
-      // The details route or its comic has been replaced.
     } catch (error, stack) {
-      Log.error('Cover refresh', error, stack);
+      if (isRequestCancellation(error)) return;
+      if (shouldReportRequestFailure(error)) {
+        Log.error('Cover refresh', error, stack);
+      }
       if (actionContext.mounted && isCurrent()) {
         actionContext.showMessage(message: 'Refresh Failed'.tl);
       }
