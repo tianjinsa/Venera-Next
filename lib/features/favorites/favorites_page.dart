@@ -9,6 +9,7 @@ import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/mobile_side_sheet.dart';
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/components/settings_save_state.dart';
+import 'package:venera_next/components/tv_navigation.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/navigation_admission.dart';
@@ -99,6 +100,7 @@ class _FavoritesPageState extends SettingsSaveState<FavoritesPage> {
   Widget build(BuildContext context) {
     final mobile = MobileUi.enabledOf(context);
     final body = buildBody();
+    final hideFolders = context.width <= favoritesTwoPanelChangeWidth;
     return protectSettings(
       Column(
         children: [
@@ -118,26 +120,26 @@ class _FavoritesPageState extends SettingsSaveState<FavoritesPage> {
                   children: [
                     if (!mobile)
                       AnimatedPositioned(
-                        left: context.width <= favoritesTwoPanelChangeWidth
-                            ? -_kLeftBarWidth
-                            : 0,
+                        left: hideFolders ? -_kLeftBarWidth : 0,
                         top: 0,
                         bottom: 0,
                         duration: const Duration(milliseconds: 200),
-                        child: FavoritesFolderSidebar(
-                          selectedFolder: folder,
-                          isNetworkSelected: isNetwork,
-                          onFolderSelected: setFolder,
-                          onFolderListReady: (list) {
-                            folderList = list;
-                          },
-                        ).fixWidth(_kLeftBarWidth),
+                        child: ExcludeFocus(
+                          excluding:
+                              hideFolders && TvNavigation.enabledOf(context),
+                          child: FavoritesFolderSidebar(
+                            selectedFolder: folder,
+                            isNetworkSelected: isNetwork,
+                            onFolderSelected: setFolder,
+                            onFolderListReady: (list) {
+                              folderList = list;
+                            },
+                          ).fixWidth(_kLeftBarWidth),
+                        ),
                       ),
                     Positioned(
                       top: 0,
-                      left: context.width <= favoritesTwoPanelChangeWidth
-                          ? 0
-                          : _kLeftBarWidth,
+                      left: hideFolders ? 0 : _kLeftBarWidth,
                       right: 0,
                       bottom: 0,
                       child: mobile

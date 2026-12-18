@@ -190,6 +190,58 @@ class NaviPaneState extends State<NaviPane>
     widget.onPageChanged?.call(value);
   }
 
+  // The nested Navigator and the rail have separate traversal boundaries.
+  // Let Flutter own each scope's focus history, including detached controls.
+  FocusScopeNode? _railScope;
+  FocusScopeNode? _pageScope;
+
+  Widget _tvFocusRegion(Widget child, {int? page}) {
+    if (!TvNavigation.enabledOf(context)) return child;
+    final rail = page == null;
+    return FocusScope(
+      key: ValueKey(page),
+      onKeyEvent: (_, event) {
+        if (event is KeyUpEvent ||
+            event.logicalKey !=
+                (rail
+                    ? LogicalKeyboardKey.arrowRight
+                    : LogicalKeyboardKey.arrowLeft) ||
+            widget.observer.routes.length != 1 ||
+            !widget.observer.routes.first.isCurrent ||
+            ModalRoute.isCurrentOf(context) == false) {
+          return KeyEventResult.ignored;
+        }
+        if (!rail &&
+            (primaryFocus?.focusInDirection(TraversalDirection.left) ??
+                false)) {
+          return KeyEventResult.handled;
+        }
+        final target = rail ? _pageScope : _railScope;
+        if (target != null && target.parent != null) {
+          final last = target.focusedChild;
+          if (last != null && last.canRequestFocus && !last.skipTraversal) {
+            last.requestFocus();
+          } else {
+            target.traversalDescendants.firstOrNull?.requestFocus();
+          }
+        }
+        return KeyEventResult.handled;
+      },
+      child: Builder(
+        builder: (context) {
+          final scope = FocusScope.of(context, createDependency: false);
+          if (rail) {
+            _railScope = scope;
+          } else if (page == currentPage) {
+            // A fading-out tab may still be mounted when Right is pressed.
+            _pageScope = scope;
+          }
+          return child;
+        },
+      ),
+    );
+  }
+
   void Function()? mainViewUpdateHandler;
 
   late AnimationController controller;
@@ -331,7 +383,7 @@ class NaviPaneState extends State<NaviPane>
                 left: _kFoldedSideBarWidth * ((value - 2.0).clamp(-1.0, 0.0)),
                 top: 0,
                 bottom: 0,
-                child: buildLeft(),
+                child: _tvFocusRegion(buildLeft()),
               ),
               Positioned.fill(
                 left:
@@ -389,7 +441,7 @@ class NaviPaneState extends State<NaviPane>
   }
 
   Widget buildMainViewContent() {
-    return widget.pageBuilder(currentPage);
+    return _tvFocusRegion(widget.pageBuilder(currentPage), page: currentPage);
   }
 
   Widget buildTop() {

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/app_shell/main_page.dart';
 import 'package:venera_next/components/message.dart';
 import 'package:venera_next/components/appbar.dart';
+import 'package:venera_next/components/tv_navigation.dart';
 import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/features/discovery/categories_page.dart';
 import 'package:venera_next/components/discovery_options.dart';
@@ -605,6 +606,36 @@ void main() {
         {DiscoverySwitchMode.tabs},
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TV rail bypasses offscreen folders and restores the narrow menu',
+    (tester) async {
+      final library = DiscoveryFixture();
+      await library.prepare(tester, count: 1);
+      _size(tester, const Size(720, 400));
+      appdata.settings['initialPage'] = '1';
+      appdata.implicitData.remove('favoriteFolder');
+      await tester.pumpWidget(
+        _host(
+          library,
+          page: const TvNavigation(enabled: true, child: MainPage()),
+        ),
+      );
+      await _settle(tester);
+      FocusNode control(IconData icon) =>
+          Focus.of(tester.element(find.byIcon(icon)));
+      final menu = control(Icons.menu);
+      menu.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(control(Icons.home_outlined).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(menu.hasPrimaryFocus, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 

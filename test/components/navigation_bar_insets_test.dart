@@ -27,6 +27,7 @@ class _PaneHarness {
   final observer = NaviObserver();
   final boundary = GlobalKey();
   final ValueNotifier<EdgeInsets> insets;
+  Widget Function(int)? page;
   int searches = 0;
   int settings = 0;
   int pageChanges = 0;
@@ -110,12 +111,14 @@ class _PaneHarness {
             },
           ),
         ],
-        pageBuilder: (_) => Builder(
-          builder: (context) {
-            contentMedia = MediaQuery.of(context);
-            return Scaffold(body: Center(child: Text('Favorites'.tl)));
-          },
-        ),
+        pageBuilder:
+            page ??
+            (_) => Builder(
+              builder: (context) {
+                contentMedia = MediaQuery.of(context);
+                return Scaffold(body: Center(child: Text('Favorites'.tl)));
+              },
+            ),
       ),
     ),
   );
@@ -363,6 +366,83 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final size in [const Size(720, 400), const Size(1280, 720)]) {
+    testWidgets(
+      'TV rail remembers both sides and respects the left edge at $size',
+      (tester) async {
+        final harness = _PaneHarness(EdgeInsets.zero);
+        harness.page = (index) => Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final row in ['A', 'B'])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final col in [1, 2])
+                      TextButton(
+                        onPressed: () {},
+                        child: Text('$index$row$col'),
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+        await harness.mount(tester, size, tv: true);
+        FocusNode at(Finder finder) => Focus.of(tester.element(finder));
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final secondRow = at(find.text('1B1'));
+        at(find.text('1B2')).requestFocus();
+        await tester.pump();
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(secondRow.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(at(find.byIcon(Icons.home_outlined)).hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(at(find.byIcon(Icons.local_activity)).hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(secondRow.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(at(find.byIcon(Icons.local_activity)).hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.arrowUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pump();
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(harness.pageChanges, 1);
+        expect(at(find.text('0A1')).hasPrimaryFocus, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets('TV rail never takes focus from a pushed route', (tester) async {
+    final harness = _PaneHarness(EdgeInsets.zero);
+    await harness.mount(tester, const Size(1280, 720), tv: true);
+    harness.navigation.currentState!.push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: TextButton(
+            autofocus: true,
+            onPressed: () {},
+            child: const Text('Details'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final detail = Focus.of(tester.element(find.text('Details')));
+    expect(detail.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(detail.hasPrimaryFocus, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('TV focus scrolls the settings action above its safe bottom', (
     tester,
