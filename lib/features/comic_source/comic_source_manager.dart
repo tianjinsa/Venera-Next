@@ -269,7 +269,7 @@ class ComicSourceManager with ChangeNotifier, Init {
   Future<void> doInit() => _mutate(_loadSources, acceptedInitialization: true);
 
   Future<void> _loadSources({
-    Set<String> existingFiles = const {},
+    bool validateAllScripts = false,
     Set<ComicSource> preservedSources = const {},
   }) async {
     await SourceRepositories.instance.migrate();
@@ -289,29 +289,55 @@ class ComicSourceManager with ChangeNotifier, Init {
       if (!(await Directory(path).exists())) {
         await Directory(path).create();
       } else {
-        await for (var entity in Directory(path).list()) {
-          if (entity is File && entity.path.endsWith(".js")) {
-            try {
-              final parser = ComicSourceParser(dataStorage: _dataStorage);
-              final source = await parser.parse(
-                await entity.readAsString(),
-                entity.absolute.path,
-                retainRollback: true,
-              );
-              parsers.add(parser);
-              source.runtimeInitialization?.begin();
-              _sources.add(source);
-              source.bindDataOwner();
-              loaded.add(source);
-            } catch (e, s) {
-              if (existingFiles.any(
-                (existing) => p.equals(existing, entity.absolute.path),
-              )) {
-                rethrow;
-              }
-              Log.error("ComicSource", "$e\n$s");
-            }
+        // Directory enumeration order is not stable across archive extraction.
+        // Revalidate owners first, then resolve new or renamed files by name.
+        final owners = {
+          for (final source in preservedSources)
+            if (source.filePath.isNotEmpty)
+              p.canonicalize(source.filePath): source.key,
+        };
+        final scripts = <({File file, String? expectedKey})>[];
+        await for (final entry in Directory(path).list()) {
+          if (entry is File && entry.path.endsWith('.js')) {
+            scripts.add((
+              file: entry,
+              expectedKey: owners[p.canonicalize(entry.path)],
+            ));
           }
+        }
+        scripts.sort((a, b) {
+          if ((a.expectedKey == null) != (b.expectedKey == null)) {
+            return a.expectedKey == null ? 1 : -1;
+          }
+          return a.file.path.compareTo(b.file.path);
+        });
+        for (final (:file, :expectedKey) in scripts) {
+          final parser = ComicSourceParser(dataStorage: _dataStorage);
+          final ComicSource source;
+          try {
+            source = await parser.parse(
+              await file.readAsString(),
+              file.absolute.path,
+              expectedKey: expectedKey,
+              retainRollback: true,
+            );
+          } catch (error, stack) {
+            // Only the parser can confirm a duplicate, and its owner must have
+            // passed parsing and data loading in this very transaction.
+            if (expectedKey == null &&
+                error is SourceAlreadyInstalledException &&
+                loaded.any((item) => item.key == error.key)) {
+              continue;
+            }
+            if (validateAllScripts || expectedKey != null) rethrow;
+            Log.error('ComicSource', '$error\n$stack');
+            continue;
+          }
+          parsers.add(parser);
+          source.runtimeInitialization?.begin();
+          _sources.add(source);
+          source.bindDataOwner();
+          loaded.add(source);
         }
       }
       final runtimeSources =
@@ -436,11 +462,21 @@ class ComicSourceManager with ChangeNotifier, Init {
 
   /// A publisher may identify this reload's synchronous notification without
   /// suppressing independent changes while loading or initializing sources.
-  Future<void> reload({void Function(void Function())? publishChange}) =>
-      _mutate(() => _reloadSources(publishChange: publishChange));
+  /// A backup must validate even newly added scripts before replacing data.
+  /// Ordinary startup can still register healthy sources beside a broken file.
+  Future<void> reload({
+    void Function(void Function())? publishChange,
+    bool validateAllScripts = false,
+  }) => _mutate(
+    () => _reloadSources(
+      publishChange: publishChange,
+      validateAllScripts: validateAllScripts,
+    ),
+  );
 
   Future<void> _reloadSources({
     void Function(void Function())? publishChange,
+    required bool validateAllScripts,
   }) async {
     final previous = List<ComicSource>.of(_sources);
     final preserved = Set<ComicSource>.identity()..addAll(previous);
@@ -463,10 +499,7 @@ class ComicSourceManager with ChangeNotifier, Init {
               as JSInvokable;
       _sources.clear();
       await _loadSources(
-        existingFiles: previous
-            .where((source) => source.filePath.isNotEmpty)
-            .map((source) => File(source.filePath).absolute.path)
-            .toSet(),
+        validateAllScripts: validateAllScripts,
         preservedSources: preserved,
       );
     } catch (error, stack) {

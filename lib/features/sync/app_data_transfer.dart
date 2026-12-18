@@ -332,7 +332,10 @@ Future<DataSyncCommitState> _importAppData(
       _openCookieJarForImport();
     }
     if (reloadComicSources) {
-      await ComicSourceManager().reload(publishChange: publishImported);
+      await ComicSourceManager().reload(
+        publishChange: publishImported,
+        validateAllScripts: true,
+      );
     }
 
     if (importedAppdata != null) {

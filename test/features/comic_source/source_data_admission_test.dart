@@ -1,9 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:venera_next/features/favorites/favorite_models.dart';
+import 'package:venera_next/features/favorites/favorites_manager.dart';
+import 'package:venera_next/features/favorites/favorites_repository.dart';
+import 'package:venera_next/features/history/history_manager.dart';
+import 'package:venera_next/features/history/history_model.dart';
+import 'package:venera_next/features/history/history_repository.dart';
+import 'package:venera_next/foundation/comic_type.dart';
 import 'package:venera_next/app_runtime/comic_covers.dart';
 import 'package:venera_next/features/comic_source/comic_source_api.dart';
 import 'package:venera_next/features/comic_source/source_repositories.dart';
@@ -656,6 +665,226 @@ void main() {
       );
       return file;
     }
+
+    test('duplicate script selection is stable on cold start', () async {
+      final dir = '${App.dataPath}/comic_source';
+      for (final file in ['z.js', 'a.js']) {
+        File('$dir/$file').writeAsStringSync(_script('same'));
+      }
+      await manager.init();
+      expect(manager.all().single.filePath, File('$dir/a.js').absolute.path);
+      expect(File('$dir/z.js').readAsStringSync(), _script('same'));
+      await expectLater(
+        install('same'),
+        throwsA(isA<SourceAlreadyInstalledException>()),
+      );
+      expect(manager.all().single.filePath, File('$dir/a.js').absolute.path);
+    });
+
+    group('duplicate scripts in a backup', () {
+      const key = 'shelf';
+      final type = ComicType(key.hashCode);
+      const primary = 'z-original.js';
+      const copy = 'a-other.js';
+      File sourceFile(String name) =>
+          File('${App.dataPath}/comic_source/$name');
+      String version(int n) =>
+          _script(key).replaceFirst("version = '1.0.0'", "version = '$n.0.0'");
+
+      File snapshot(int page, {String? problem, bool renamed = false}) {
+        final incoming = root.createTempSync('incoming-');
+        final entries = Archive()
+          ..addFile(
+            ArchiveFile.string(
+              'appdata.json',
+              jsonEncode({
+                'settings': {'dataVersion': page},
+              }),
+            ),
+          )
+          ..addFile(ArchiveFile.string('comic_source/$copy', version(9)))
+          ..addFile(
+            ArchiveFile.string(
+              'comic_source/${renamed ? "b-new.js" : primary}',
+              switch (problem) {
+                'syntax' => 'broken',
+                'identity' => _script('other_key'),
+                _ => version(page),
+              },
+            ),
+          )
+          ..addFile(
+            ArchiveFile.string(
+              'comic_source/$key.data',
+              problem == 'data' ? '{' : jsonEncode({'page': page}),
+            ),
+          );
+        if (problem == 'unknown file') {
+          entries.addFile(
+            ArchiveFile.string('comic_source/unreadable.js', 'invalid'),
+          );
+        }
+        void database(String name, void Function(Database db) write) {
+          final file = File('${incoming.path}/$name');
+          final db = sqlite3.open(file.path);
+          try {
+            write(db);
+          } finally {
+            db.dispose();
+          }
+          entries.addFile(ArchiveFile.bytes(name, file.readAsBytesSync()));
+        }
+
+        database('history.db', (db) {
+          HistoryRepository(db)
+            ..initialize()
+            ..importHistory(
+              History(
+                type: type,
+                id: 'book',
+                title: 'volume $page',
+                subtitle: '',
+                cover: '',
+                time: DateTime.now(),
+                ep: 2,
+                page: page,
+                readEpisode: {'1', '2'},
+                chapterTitle: 'Second',
+                maxPage: 20,
+                readDurationMs: 0,
+              ),
+            );
+        });
+        database('local_favorite.db', (db) {
+          FavoritesRepository(db)
+            ..initializeMetadata()
+            ..createFolder('Shelf')
+            ..addComic(
+              'Shelf',
+              FavoriteItem(
+                id: 'book-$page',
+                name: 'Book',
+                coverPath: '',
+                author: '',
+                type: type,
+                tags: [],
+              ),
+              translatedTags: '',
+              append: true,
+            );
+        });
+        return File('${incoming.path}/library.venera')
+          ..writeAsBytesSync(ZipEncoder().encode(entries));
+      }
+
+      Future<void> verifyLibrary(int page, {bool renamed = false}) async {
+        final owner = manager.all().single;
+        expect(
+          owner.filePath,
+          sourceFile(renamed ? copy : primary).absolute.path,
+        );
+        expect(owner.version, '${renamed ? 9 : page}.0.0');
+        expect(owner.data['page'], page);
+        expect(
+          engine.runCode('ComicSource.sources.shelf.version'),
+          owner.version,
+        );
+        expect((await owner.loadComicInfo!('book')).data.title, 'Comic');
+        expect(sourceFile(copy).readAsStringSync(), version(9));
+        expect(
+          sourceFile(renamed ? 'b-new.js' : primary).readAsStringSync(),
+          version(page),
+        );
+        expect(appdata.settings['dataVersion'], page);
+        final saved = HistoryManager().find('book', type)!;
+        expect(
+          (saved.title, saved.page, saved.chapterTitle),
+          ('volume $page', page, 'Second'),
+        );
+        expect(
+          LocalFavoritesManager().getFolderComics('Shelf').single.id,
+          'book-$page',
+        );
+      }
+
+      setUp(() async {
+        appdata.settings['dataVersion'] = 1;
+        sourceFile(primary).writeAsStringSync(version(1));
+        await manager.init();
+      });
+      tearDown(() async {
+        await HistoryManager.cache?.waitForAsyncWrites();
+        HistoryManager.cache?.close();
+        await LocalFavoritesManager.cache?.closeAndWait();
+      });
+
+      test(
+        'two syncs preserve the active script, both files and library updates',
+        () async {
+          for (final page in [3, 7]) {
+            final result = await importSyncAppData(
+              snapshot(page),
+              checkActive: () {},
+            );
+            expect(result, DataSyncCommitState.applied);
+            await verifyLibrary(page);
+          }
+          expect(
+            await importSyncAppData(snapshot(7), checkActive: () {}),
+            DataSyncCommitState.notApplied,
+          );
+          await verifyLibrary(7);
+        },
+      );
+
+      test(
+        'renamed files choose a stable winner without an old path',
+        () async {
+          expect(
+            await importAppData(snapshot(4, renamed: true)),
+            DataSyncCommitState.applied,
+          );
+          await verifyLibrary(4, renamed: true);
+          await manager.reload();
+          await verifyLibrary(4, renamed: true);
+        },
+      );
+
+      for (final fault in ['syntax', 'identity', 'data', 'unknown file']) {
+        test(
+          'roll back scripts, progress and favorites on $fault failure',
+          () async {
+            expect(
+              await importAppData(snapshot(3)),
+              DataSyncCommitState.applied,
+            );
+            await expectLater(
+              importSyncAppData(
+                snapshot(8, problem: fault),
+                checkActive: () {},
+              ),
+              throwsA(
+                isA<DataSyncImportFailure>()
+                    .having(
+                      (e) => e.commitState,
+                      'rollback',
+                      DataSyncCommitState.notApplied,
+                    )
+                    .having(
+                      (e) => e.cause,
+                      'cause',
+                      fault == 'data'
+                          ? isA<FormatException>()
+                          : isA<ComicSourceParseException>(),
+                    ),
+              ),
+            );
+            await verifyLibrary(3);
+            expect(sourceFile('unreadable.js').existsSync(), isFalse);
+          },
+        );
+      }
+    });
 
     test(
       'real import waits for earlier installation while native cookies still save',
