@@ -792,6 +792,247 @@ void main() {
     semanticsEnabled: false,
   );
 
+  group('vertical screen turns', () {
+    Future<_ReaderFixture> openStrip(
+      WidgetTester tester,
+      ReaderMode mode, {
+      bool singleImage = false,
+      bool waitForImage = true,
+      bool reverseTap = false,
+      bool reducedMotion = false,
+      ReaderVolumeConnection Function(void Function(Object?))? volumeConnect,
+    }) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 720);
+      addTearDown(tester.view.reset);
+      final heights = singleImage ? [540] : [540, 480, 90, 610];
+      final fixture = await _ReaderFixture.create(
+        tester,
+        imageCount: heights.length,
+      );
+      final pages = Directory('${LocalManager().path}/book/one');
+      for (final (index, height) in heights.indexed) {
+        File('${pages.path}/${index + 1}.png').writeAsBytesSync(
+          img.encodePng(img.Image(width: 100, height: height)),
+        );
+      }
+      appdata.settings
+        ..['readerMode'] = mode.key
+        ..['enableDoubleTapToZoom'] = false
+        ..['enableTapToTurnPages'] = true
+        ..['reverseTapToTurnPages'] = reverseTap
+        ..['enablePageAnimation'] = true;
+      await fixture.mount(
+        tester,
+        pushed: true,
+        waitForImage: waitForImage,
+        withWindow: false,
+        volumeConnect: volumeConnect,
+        reducedMotion: reducedMotion,
+      );
+      return fixture;
+    }
+
+    for (final mode in [
+      ReaderMode.continuousTopToBottom,
+      ReaderMode.waterfallTopToBottom,
+    ]) {
+      testWidgets('taps, volume, slider and final pixels in ${mode.key}', (
+        tester,
+      ) async {
+        late _VolumeLease keys;
+        final fixture = await openStrip(
+          tester,
+          mode,
+          reverseTap: mode.isWaterfall,
+          volumeConnect: (send) => keys = _VolumeLease(send),
+        );
+        try {
+          final reader = fixture.readerKey.currentState!;
+          final strip = reader.imageViewController! as ContinuousModeState;
+          final position = strip.scrollController.position;
+          final start = position.pixels;
+          final step = position.viewportDimension * .85;
+          final rect = tester.getRect(find.byType(ReaderImagesHost));
+          final top = rect.topCenter + const Offset(0, 80);
+          final bottom = rect.bottomCenter - const Offset(0, 80);
+          await tester.tapAt(mode.isWaterfall ? top : bottom);
+          await tester.pump();
+          expect(position.pixels, closeTo(start + step, .5));
+          expect(reader.page, 1);
+          await tester.tapAt(mode.isWaterfall ? bottom : top);
+          await tester.pump();
+          expect(position.pixels, closeTo(start, .5));
+          keys.send(2);
+          await tester.pump();
+          expect(position.pixels, closeTo(start + step, .5));
+          keys.send(1);
+          await tester.pump();
+          expect(position.pixels, closeTo(start, .5));
+
+          // Cross an actual image boundary without ever jumping to an index.
+          for (var turn = 0; turn < 4; turn++) {
+            final previous = position.pixels;
+            keys.send(2);
+            keys.send(2);
+            await tester.pump();
+            await _pumpUntil(tester, () => strip.autoReadingReady);
+            expect(position.pixels - previous, closeTo(step, .5));
+          }
+          expect(reader.page, 2);
+          expect(reader.createProgressRequest().selectPage(4), isTrue);
+          await tester.pump();
+          await _pumpUntil(
+            tester,
+            () => strip.autoReadingReady && reader.page == 4,
+          );
+          final last = strip.scrollController.position;
+          expect(last.extentAfter, greaterThan(step * 2));
+          var moves = 0;
+          while (last.extentAfter > .5 && moves < 8) {
+            final before = last.pixels;
+            final remaining = last.extentAfter;
+            keys.send(2);
+            await tester.pump();
+            expect(last.pixels - before, closeTo(remaining.clamp(0, step), .5));
+            expect(reader.page, 4);
+            moves++;
+          }
+          expect(last.extentAfter, closeTo(0, .5));
+          expect(reader.toNextPage(), isFalse);
+          expect(reader.toPrevPage(), isTrue);
+          await tester.pump();
+          expect(last.extentAfter, closeTo(step, .5));
+          expect(reader.history!.page, 4);
+        } finally {
+          await fixture.dispose(tester);
+        }
+      });
+
+      testWidgets('animated repeats share one visible step in ${mode.key}', (
+        tester,
+      ) async {
+        final fixture = await openStrip(tester, mode);
+        try {
+          final reader = fixture.readerKey.currentState!;
+          final strip = reader.imageViewController! as ContinuousModeState;
+          final scroll = strip.scrollController;
+          final before = scroll.offset;
+          final step = scroll.position.viewportDimension * .85;
+          expect(reader.toNextPage(), isTrue);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(scroll.offset - before, inExclusiveRange(0, step));
+          for (var i = 0; i < 5; i++) {
+            expect(reader.toNextPage(), isTrue);
+          }
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(scroll.offset - before, closeTo(step, .5));
+          expect(reader.page, 1);
+          expect(reader.toNextPage(), isTrue);
+          await tester.pump();
+          expect(reader.createProgressRequest().selectPage(2), isTrue);
+          await tester.pump();
+          await _pumpUntil(
+            tester,
+            () => strip.autoReadingReady && reader.page == 2,
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(reader.page, 2);
+        } finally {
+          await fixture.dispose(tester);
+        }
+      });
+    }
+
+    testWidgets('a loading final image cannot trigger a chapter change', (
+      tester,
+    ) async {
+      final native = _NativeFrameGate();
+      binding.nativeGate = native;
+      addTearDown(() {
+        binding.nativeGate = null;
+        native.release();
+      });
+      final fixture = await openStrip(
+        tester,
+        ReaderMode.continuousTopToBottom,
+        singleImage: true,
+        waitForImage: false,
+        reducedMotion: true,
+      );
+      try {
+        final reader = fixture.readerKey.currentState!;
+        final strip = reader.imageViewController! as ContinuousModeState;
+        await _pumpUntil(tester, () => native.pendingFrames > 0);
+        final position = strip.scrollController.position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        expect(position.extentAfter, closeTo(0, .5));
+        expect(reader.toNextPage(), isTrue);
+        native.release();
+        await _pumpUntil(tester, () => strip.autoReadingReady);
+        expect(position.extentAfter, greaterThan(position.viewportDimension));
+        final before = position.pixels;
+        expect(reader.toNextPage(), isTrue);
+        await tester.pump();
+        expect(
+          position.pixels - before,
+          closeTo(position.viewportDimension * .85, .5),
+        );
+      } finally {
+        binding.nativeGate = null;
+        native.release();
+        await fixture.dispose(tester);
+      }
+    });
+
+    testWidgets('one long image, zoom, reduced motion and both clipped ends', (
+      tester,
+    ) async {
+      final fixture = await openStrip(
+        tester,
+        ReaderMode.continuousTopToBottom,
+        singleImage: true,
+        reducedMotion: true,
+      );
+      try {
+        final reader = fixture.readerKey.currentState!;
+        final strip = reader.imageViewController! as ContinuousModeState;
+        final zoom = strip.photoViewController;
+        zoom.updateMultiple(scale: 2, position: Offset.zero);
+        await tester.pump();
+        final position = strip.scrollController.position;
+        final height = position.viewportDimension;
+        final before = position.pixels;
+        final image = find.byType(ComicImage);
+        final top = tester.getTopLeft(image).dy;
+        reader.toNextPage();
+        expect(position.pixels - before, closeTo(height * .85 / 2, .5));
+        await tester.pump();
+        expect(top - tester.getTopLeft(image).dy, closeTo(height * .85, .5));
+        reader.toPrevPage();
+        await tester.pump();
+        expect(position.pixels, closeTo(before, .5));
+        expect(reader.toPrevPage(), isTrue);
+        await tester.pump();
+        expect(zoom.position.dy, closeTo(height / 2, .5));
+        expect(reader.toPrevPage(), isFalse);
+        position.jumpTo(position.maxScrollExtent);
+        zoom.updateMultiple(position: Offset.zero);
+        await tester.pump();
+        expect(reader.toNextPage(), isTrue);
+        await tester.pump();
+        expect(zoom.position.dy, closeTo(-height / 2, .5));
+        expect(reader.toNextPage(), isFalse);
+        expect(zoom.scale, 2);
+      } finally {
+        await fixture.dispose(tester);
+      }
+    });
+  });
+
   testWidgets(
     'phone gallery reports progress without rebuilding unrelated chrome',
     (tester) async {

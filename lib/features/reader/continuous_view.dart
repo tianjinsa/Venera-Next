@@ -79,7 +79,7 @@ class ReaderContinuousView extends StatefulWidget {
 
 class ContinuousModeState extends State<ReaderContinuousView>
     implements
-        ReaderImageViewController,
+        ReaderScreenTurnViewport,
         AutoReadingViewport,
         AutoReadingImageViewport {
   late var _imageDownloads = ReaderImageDownloads(work: widget.imageWork);
@@ -1346,6 +1346,97 @@ class ContinuousModeState extends State<ReaderContinuousView>
         SizedBox(height: 36),
       ],
     );
+  }
+
+  bool _turnPending = false;
+
+  @override
+  bool turnScreen(bool forward) {
+    if (_disposed || !mounted || !data.vertical || navigation.isDisposed) {
+      return false;
+    }
+    // Consume repeats until the previous destination has actually been shown.
+    // A false result here would let the volume listener skip a chapter.
+    if (_turnPending ||
+        navigation.state.isAnimating ||
+        _isNavigatingWaterfallLocation ||
+        _isRestoringPrependedSegmentPosition ||
+        scrollController.positions.length != 1) {
+      return true;
+    }
+    final position = scrollController.position;
+    if (!position.hasContentDimensions ||
+        !position.hasPixels ||
+        !position.hasViewportDimension ||
+        position.viewportDimension <= 0) {
+      return true;
+    }
+
+    final height = position.viewportDimension;
+    final scale = (photoViewController.scale ?? 1.0).clamp(1.0, 2.5);
+    final direction = forward ? 1.0 : -1.0;
+    final distance = height * 0.85;
+    final available = forward ? position.extentAfter : position.extentBefore;
+    final travel = math.min(distance / scale, available);
+
+    // The zoom surface clips both ends of the scrollable. Use any part of
+    // this step left over at the list boundary to uncover the clipped end.
+    final pan = photoViewController.position;
+    final overflow = height * (scale - 1) / 2;
+    final reveal = math.min(
+      math.max(0.0, distance - travel * scale),
+      math.max(0.0, overflow + direction * pan.dy),
+    );
+    if (travel * scale + reveal <= 0.5) {
+      // A short placeholder can temporarily look like the end of a chapter.
+      if (imageStates.any(
+        (image) =>
+            image.autoReadingImageState == AutoReadingImageState.loading &&
+            image.visibleInReader,
+      )) {
+        return true;
+      }
+      if (crossChapter) {
+        if (forward &&
+            (_waterfallFlow.lastChapter ?? currentChapter) < data.maxChapter) {
+          unawaited(_ensureWaterfallImagesAfter(_flowImageCount));
+          return true;
+        }
+        if (!forward && (_waterfallFlow.firstChapter ?? currentChapter) > 1) {
+          unawaited(_ensureWaterfallImagesBefore(1));
+          return true;
+        }
+      }
+      return false;
+    }
+
+    _futurePosition = null;
+    _turnPending = true;
+    if (reveal > 0.001) {
+      photoViewController.updateMultiple(
+        position: pan.translate(0, -direction * reveal),
+      );
+    }
+    final target = position.pixels + direction * travel;
+    if (travel > 0 &&
+        navigation.animationEnabled() &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      unawaited(
+        position
+            .animateTo(
+              target,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+            )
+            .whenComplete(() => _turnPending = false),
+      );
+    } else {
+      if (travel > 0) position.jumpTo(target);
+      SchedulerBinding.instance.addPostFrameCallback(
+        (_) => _turnPending = false,
+      );
+    }
+    return true;
   }
 
   @override

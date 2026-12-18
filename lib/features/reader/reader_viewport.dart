@@ -28,6 +28,14 @@ class ReaderViewportBinding {
   }
 }
 
+/// Relative turns use the visible strip. Absolute navigation still takes an
+/// image number, including selections made by the progress slider.
+abstract interface class ReaderScreenTurnViewport
+    implements ReaderImageViewController {
+  /// Only a reached boundary may fall through to volume-key chapter navigation.
+  bool turnScreen(bool forward);
+}
+
 /// A settled page already backed by a display-size image can slide directly.
 abstract interface class ReaderPreparedViewport {
   bool get displayingPreparedPage;

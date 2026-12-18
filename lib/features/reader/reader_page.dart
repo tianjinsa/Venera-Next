@@ -420,7 +420,7 @@ class ReaderState extends State<Reader>
     bool current() => targetCurrent() && (route?.isCurrent ?? true);
     void turn(bool forward) {
       if (current() && viewport != null && !content.isLoading) {
-        toPage(imagePage + (forward ? 1 : -1));
+        _turnPage(forward);
       }
     }
 
@@ -965,8 +965,20 @@ class ReaderState extends State<Reader>
   bool get isPageAnimating => controller.state.isAnimating;
   bool toPage(int page, {bool animated = true}) =>
       controller.toPage(page, animated: animated);
-  bool toNextPage() => toPage(page + 1);
-  bool toPrevPage() => toPage(page - 1);
+  bool toNextPage() => _turnPage(true);
+  bool toPrevPage() => _turnPage(false);
+
+  bool _turnPage(bool forward) {
+    if (controller.isDisposed || isLoading) return false;
+    final view = imageViewController;
+    if (mode.isContinuous &&
+        mode.isTopToBottom &&
+        view is ReaderScreenTurnViewport) {
+      return view.turnScreen(forward);
+    }
+    return toPage(page + (forward ? 1 : -1));
+  }
+
   bool toChapter(int chapter, {bool toLastPage = false}) =>
       controller.toChapter(chapter, toLastPage: toLastPage);
   bool toNextChapter() => toChapter(chapter + 1);

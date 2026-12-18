@@ -18,6 +18,37 @@ import 'package:venera_next/network/request_scope.dart';
 void main() {
   final binding = _FrameGateBinding();
 
+  testWidgets(
+    'screen turns wait for the waterfall owner at a pending boundary',
+    (tester) async {
+      final fixture = _Fixture();
+      final loading = Completer<List<String>>();
+      fixture.load = (_, _) => loading.future;
+      try {
+        await fixture.mount(tester);
+        final flow = fixture.state;
+        fixture.navigation.toPage(3, animated: false);
+        await fixture.waitForImages(tester);
+        final scroll = flow.scrollController;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+        expect(flow.turnScreen(true), isTrue);
+        expect(flow.turnScreen(true), isTrue);
+        expect(fixture.loads, [2]);
+        expect(flow.currentChapter, 1);
+        loading.complete([fixture.imageKey]);
+        await fixture.waitForImages(tester);
+        expect(flow.turnScreen(true), isTrue);
+        await fixture.waitForImages(tester);
+        expect((flow.currentChapter, flow.currentPage), (2, 1));
+        expect(fixture.loads, [2]);
+      } finally {
+        if (!loading.isCompleted) loading.complete([fixture.imageKey]);
+        await fixture.dispose(tester);
+      }
+    },
+  );
+
   for (final compact in [false, true]) {
     testWidgets(
       'chapter title exists before previous prefetch and does not shift the first image: compact=$compact',
