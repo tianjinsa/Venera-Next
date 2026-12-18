@@ -8,7 +8,7 @@ rg 'A14|切入' doc/agent/history -g README.md
 
 | 月份 | 核对入口 |
 | --- | --- |
-| [2026-12](history/2026-12/README.md) | 主标签、Agent、收藏、阅读器、缓存、构建、上游 v1.19.0 与 v1.20.0 |
+| [2026-12](history/2026-12/README.md) | 主标签、Agent、收藏、阅读器、缓存、构建、上游 v1.19.0、v1.20.0 与 v1.20.1 |
 | [2026-11](history/2026-11/README.md) | 初次迁移、真机对照、手机交互、构建、上游 v1.18.6 |
 
 [数据适配](history/2026-11/10-foundation.md#对-next-数据服务的适配) · [数据与代码回退](history/2026-11/10-foundation.md#数据与代码回退) · [上游整合](register/upstream.md) · [Prime 盘点](agent-branch-maintenance.md) · [拆分前原文](https://github.com/tianjinsa/Venera-Next/blob/b8a98197c5c7edd0f48cbc12adf2b20fb062c3cc/doc/agent/migration.md)
