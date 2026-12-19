@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/foundation/appdata.dart';
+import 'package:venera_next/foundation/keyword_filter.dart';
 import 'package:venera_next/features/comic_widgets/comic_blocking.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
 
@@ -34,6 +35,27 @@ class _CountedComic implements Comic {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _CountingKeywords extends KeywordFilter {
+  _CountingKeywords() : super(['sun']);
+  int checks = 0;
+
+  @override
+  bool blocksComic({
+    required String title,
+    String? subtitle,
+    required String description,
+    Iterable<String> tags = const [],
+  }) {
+    checks++;
+    return super.blocksComic(
+      title: title,
+      subtitle: subtitle,
+      description: description,
+      tags: tags,
+    );
+  }
+}
+
 void main() {
   late List<dynamic> originalWords;
   late List<dynamic> originalAuthors;
@@ -48,6 +70,59 @@ void main() {
   tearDown(() {
     appdata.settings['blockedWords'] = originalWords;
     appdata.settings['blockedAuthors'] = originalAuthors;
+  });
+
+  test('appending 40 pages only checks 1200 new rows against the rules', () {
+    final keywords = _CountingKeywords();
+    final filter = ComicBlockFilter(
+      words: keywords.words,
+      authors: const [],
+      keywordFilter: keywords,
+    );
+    final cache = ComicBlockCache();
+    final rows = <Comic>[];
+    for (var page = 1; page <= 40; page++) {
+      rows.addAll(List.generate(30, (i) => comic(title: '$page-$i')));
+      expect(cache.visible(rows, filter), hasLength(rows.length));
+    }
+    expect(keywords.checks, 1200);
+    expect(cache.visible(rows, filter), hasLength(1200));
+    expect(keywords.checks, 1200);
+    cache.visible(rows.take(1).toList(), filter);
+    cache.visible(rows, filter);
+    expect(keywords.checks, 2399);
+  });
+
+  test('same ID rows, changed metadata and new rules use current inputs', () {
+    final tags = ['genre:other'];
+    final keep = comic(tags: tags);
+    final hide = comic(title: 'sun');
+    final cache = ComicBlockCache();
+    final filter = ComicBlockFilter(words: ['sun'], authors: ['moon']);
+    expect(cache.visible([keep, hide], filter).single, same(keep));
+    tags[0] = 'artist:moon';
+    expect(cache.visible([keep, hide], filter), isEmpty);
+    tags[0] = 'genre:other';
+    expect(cache.visible([hide, keep], filter).single, same(keep));
+    final replacement = comic(description: 'sun', tags: tags);
+    expect(cache.visible([hide, replacement], filter), isEmpty);
+    final author = comic(author: 'moon', tags: tags);
+    expect(cache.visible([hide, author], filter), isEmpty);
+    final changed = ComicBlockFilter(words: ['moon'], authors: []);
+    expect(cache.visible([hide, author], changed).single, same(hide));
+    final empty = ComicBlockFilter(words: [], authors: []);
+    final rows = [hide, author];
+    expect(cache.visible(rows, empty), same(rows));
+    expect(cache.visible(rows, null), same(rows));
+  });
+
+  test('author-only checks avoid reading descriptions', () {
+    final row = _CountedComic();
+    final filter = ComicBlockFilter(words: [], authors: ['moon']);
+    final cache = ComicBlockCache();
+    expect(cache.visible([row], filter).single, same(row));
+    expect(cache.visible([row], filter).single, same(row));
+    expect(row.descriptionReads, 0);
   });
 
   test('author blocks never match titles, descriptions or ordinary tags', () {

@@ -122,6 +122,44 @@ void main() {
     });
   });
 
+  testWidgets('remount keeps removals without mutating source pages', (
+    tester,
+  ) async {
+    final bucket = PageStorageBucket();
+    final source = [_comic('Removed'), _comic('Kept')];
+    var requests = 0;
+    Widget host(bool visible) => MaterialApp(
+      home: Scaffold(
+        body: PageStorage(
+          bucket: bucket,
+          child: visible
+              ? ComicList(
+                  key: const PageStorageKey('stored'),
+                  enablePageStorage: true,
+                  loadPage: (_) async {
+                    requests++;
+                    return Res(source, subData: 1);
+                  },
+                )
+              : const SizedBox(),
+        ),
+      ),
+    );
+    await tester.pumpWidget(host(true));
+    await tester.pumpAndSettle();
+    final state = tester.state<ComicListState>(find.byType(ComicList));
+    state.remove(source.first);
+    await tester.pump();
+    expect(source, hasLength(2));
+    source.clear();
+    await tester.pumpWidget(host(false));
+    await tester.pumpWidget(host(true));
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    expect(find.text('Removed'), findsNothing);
+    expect(find.text('Kept'), findsOneWidget);
+  });
+
   for (final cursor in [false, true]) {
     testWidgets(
       'refresh keeps its own result when an old load finishes: cursor=$cursor',

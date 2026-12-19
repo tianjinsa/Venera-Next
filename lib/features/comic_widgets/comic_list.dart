@@ -55,7 +55,7 @@ class SliverGridComics extends StatefulWidget {
 
   final List<Comic> comics;
 
-  /// When the parent already filters for batch selection, keep the original
+  /// When the parent already filters the list, keep the original
   /// rows for the hidden count and the on-demand reasons dialog.
   final List<Comic>? unfilteredComics;
 
@@ -496,9 +496,20 @@ class ComicList extends StatefulWidget {
   State<ComicList> createState() => ComicListState();
 }
 
+typedef _ListSettings = ({
+  bool paging,
+  String language,
+  ComicBlockFilter? filter,
+});
+
 class ComicListState extends State<ComicList> {
+  final _visibility = ComicBlockCache();
+  late _ListSettings _settings = _readSettings();
+
   int? _maxPage;
 
+  // PageStorage shares the immutable pages. Replace just the affected page
+  // on reload or removal, without copying all previous rows on every append.
   final Map<int, List<Comic>> _data = {};
 
   int _page = 1;
@@ -521,10 +532,9 @@ class ComicListState extends State<ComicList> {
       return;
     }
     _maxPage = state.maxPage;
-    _data.clear();
-    for (final entry in state.data.entries) {
-      _data[entry.key] = List.of(entry.value);
-    }
+    _data
+      ..clear()
+      ..addAll(state.data);
     _page = state.page;
     _error = state.error;
     _nextUrl = state.nextUrl;
@@ -551,6 +561,7 @@ class ComicListState extends State<ComicList> {
     _isReloading = false;
     _favoriteSelection = null;
     _data.clear();
+    _visibility.clear();
     _page = 1;
     _maxPage = null;
     _error = null;
@@ -579,7 +590,7 @@ class ComicListState extends State<ComicList> {
         for (var index = 0; index < pages.length; index++) {
           final result = results[index];
           if (!result.success) continue;
-          _data[pages[index]] = List<Comic>.from(result.data);
+          _data[pages[index]] = List<Comic>.unmodifiable(result.data);
           if (result.subData is int) {
             _maxPage = result.subData as int;
           }
@@ -608,35 +619,51 @@ class ComicListState extends State<ComicList> {
   bool _isCurrent(int generation) => mounted && generation == _generation;
 
   @override
+  void initState() {
+    super.initState();
+    appdata.settings.addListener(_onSettingsChanged);
+  }
+
+  @override
   void dispose() {
+    appdata.settings.removeListener(_onSettingsChanged);
     _generation++;
     super.dispose();
   }
 
   void remove(Comic c) {
-    if (_data[_page] == null || !_data[_page]!.remove(c)) {
-      for (var page in _data.values) {
-        if (page.remove(c)) {
-          break;
-        }
-      }
+    bool removeFrom(int page) {
+      final rows = _data[page];
+      if (rows == null) return false;
+      final index = rows.indexOf(c);
+      if (index < 0) return false;
+      _data[page] = List<Comic>.unmodifiable(
+        List<Comic>.of(rows)..removeAt(index),
+      );
+      return true;
     }
-    setState(() {});
+
+    if (removeFrom(_page) || _data.keys.any(removeFrom)) {
+      storeState();
+      setState(() {});
+    }
   }
 
-  bool get _isPaging =>
-      GlobalPreferenceStore(
-        appdata.settings,
-      ).read(DiscoveryPreferences.comicListDisplayMode) ==
-      'paging';
+  _ListSettings _readSettings() {
+    final preferences = GlobalPreferenceStore(appdata.settings);
+    return (
+      paging:
+          preferences.read(DiscoveryPreferences.comicListDisplayMode) ==
+          'paging',
+      language: preferences.read(AppPreferences.language),
+      filter: widget.filterBlockedComics
+          ? ComicBlockFilter.fromSettings(appdata.settings)
+          : null,
+    );
+  }
 
-  List<Comic> _visibleComics(List<Comic> comics) {
-    if (!widget.filterBlockedComics) return comics;
-    final filter = ComicBlockFilter.fromSettings(appdata.settings);
-    return [
-      for (final comic in comics)
-        if (!filter.blocks(comic)) comic,
-    ];
+  void _onSettingsChanged() {
+    if (mounted && _readSettings() != _settings) setState(() {});
   }
 
   List<Comic> _selectedComics(List<Comic> visible) {
@@ -662,11 +689,12 @@ class ComicListState extends State<ComicList> {
     if (selection == null || _addingFavorites || comics.isEmpty) return;
     bool isCurrent() {
       if (!mounted || !identical(_favoriteSelection, selection)) return false;
-      final loaded = _isPaging
+      final current = _readSettings();
+      final loaded = current.paging
           ? _data[_page] ?? const <Comic>[]
-          : _data.values.expand((page) => page).toList();
+          : _continuousResults().rows;
       return _selectedComics(
-        _visibleComics(loaded),
+        _visibility.visible(loaded, current.filter),
       ).toSet().containsAll(comics);
     }
 
@@ -691,9 +719,9 @@ class ComicListState extends State<ComicList> {
     }
   }
 
-  Widget? _buildResultsLeading(List<Comic>? visible) {
+  Widget? _buildResultsLeading(List<Comic> visible) {
     final buildSelectionLeading = widget.buildFavoriteSelectionLeading;
-    if (buildSelectionLeading == null || visible == null) {
+    if (buildSelectionLeading == null) {
       return widget.leadingSliver;
     }
     final selection = _favoriteSelection;
@@ -748,16 +776,15 @@ class ComicListState extends State<ComicList> {
 
   Widget _buildResultsGrid(
     List<Comic> comics, {
-    required List<Comic>? visible,
+    required List<Comic> visible,
     VoidCallback? onLastItemBuild,
   }) {
     final selection = _favoriteSelection;
     return SliverGridComics(
-      // Both consumers use this build's snapshot. The selection parent
-      // listens to rule changes, including while the toolbar is collapsed.
-      comics: visible ?? comics,
-      unfilteredComics: visible == null ? null : comics,
-      filterBlockedComics: visible == null && widget.filterBlockedComics,
+      // Selection, the grid and the empty-page action share one snapshot.
+      comics: visible,
+      unfilteredComics: comics,
+      filterBlockedComics: false,
       mobileCollection: widget.mobileCollection,
       menuBuilder: widget.menuBuilder,
       useFavoriteDisplaySettings: widget.useFavoriteDisplaySettings,
@@ -883,30 +910,32 @@ class ComicListState extends State<ComicList> {
         var res = await loadPage(page);
         if (!_isCurrent(generation)) return;
         if (res.success) {
-          if (res.data.isEmpty) {
-            setState(() {
-              _data[page] = <Comic>[];
+          setState(() {
+            _data[page] = List<Comic>.unmodifiable(res.data);
+            if (res.subData is int) {
+              _maxPage = res.subData;
+            } else if (res.data.isEmpty) {
               _maxPage ??= page;
-            });
-          } else {
-            setState(() {
-              _data[page] = List<Comic>.from(res.data);
-              if (res.subData != null && res.subData is int) {
-                _maxPage = res.subData;
-              }
-            });
-          }
+            }
+          });
         } else {
           setState(() {
             _error = res.errorMessage ?? "Unknown error".tl;
           });
         }
       } else {
-        while (_isCurrent(generation) && _data[page] == null) {
+        // A manual jump can ask for a page beyond an unknown cursor range.
+        // Stop as soon as the source reports its end and show the last page.
+        while (_isCurrent(generation) &&
+            _data[page] == null &&
+            _maxPage == null) {
           await _fetchNext(loadNext!, generation);
         }
         if (_isCurrent(generation)) {
-          setState(() {});
+          setState(() {
+            final last = _maxPage;
+            if (last != null && _page > last) _page = last;
+          });
         }
       }
     } catch (error) {
@@ -928,18 +957,18 @@ class ComicListState extends State<ComicList> {
     var res = await loadNext(_nextUrl);
     if (!_isCurrent(generation)) return;
     res.throwIfError();
-    _data[_data.length + 1] = List<Comic>.from(res.data);
-    if (res.subData == null) {
-      _maxPage = _data.length;
-    } else {
-      _nextUrl = res.subData as String;
-    }
+    _data[_data.length + 1] = List<Comic>.unmodifiable(res.data);
+    _nextUrl = res.subData as String?;
+    if (_nextUrl == null) _maxPage = _data.length;
   }
 
   @override
   Widget build(BuildContext context) {
-    Widget results() => _isPaging ? buildPagingMode() : buildContinuousMode();
-    if (widget.buildFavoriteSelectionLeading == null) return results();
+    _settings = _readSettings();
+    final results = _settings.paging
+        ? buildPagingMode()
+        : buildContinuousMode();
+    if (widget.buildFavoriteSelectionLeading == null) return results;
     return PopScope(
       canPop: _favoriteSelection == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -947,10 +976,7 @@ class ComicListState extends State<ComicList> {
           _stopFavoriteSelection();
         }
       },
-      child: ListenableBuilder(
-        listenable: appdata.settings,
-        builder: (_, _) => results(),
-      ),
+      child: results,
     );
   }
 
@@ -984,9 +1010,7 @@ class ComicListState extends State<ComicList> {
       );
     }
     final comics = _data[_page]!;
-    final visible = widget.buildFavoriteSelectionLeading == null
-        ? null
-        : _visibleComics(comics);
+    final visible = _visibility.visible(comics, _settings.filter);
     final leading = _buildResultsLeading(visible);
     return SmoothCustomScrollView(
       key: enablePageStorage ? PageStorageKey('scroll$_page') : null,
@@ -1000,6 +1024,20 @@ class ComicListState extends State<ComicList> {
         if (widget.trailingSliver != null) widget.trailingSliver!,
       ],
     );
+  }
+
+  // Numbered mode may have jumped over pages. Show the contiguous prefix,
+  // then fill the first gap before exposing any later cached results.
+  ({List<Comic> rows, int next}) _continuousResults() {
+    final rows = <Comic>[];
+    var next = 1;
+    while (true) {
+      final page = _data[next];
+      if (page == null) break;
+      rows.addAll(page);
+      next++;
+    }
+    return (rows: rows, next: next);
   }
 
   Widget buildContinuousMode() {
@@ -1031,10 +1069,25 @@ class ComicListState extends State<ComicList> {
         ],
       );
     }
-    final comics = _data.values.expand((page) => page).toList();
-    final visible = widget.buildFavoriteSelectionLeading == null
-        ? null
-        : _visibleComics(comics);
+    final (rows: comics, next: next) = _continuousResults();
+    final visible = _visibility.visible(comics, _settings.filter);
+    final hasMore = _maxPage == null || next <= _maxPage!;
+    // The last tile of an earlier page must not keep fetching hidden pages.
+    final manual =
+        hasMore &&
+        (visible.isEmpty ||
+            !_data[next - 1]!.any((row) => identical(row, visible.last)));
+    final generation = _generation;
+    void requestNextPage() {
+      if (!_isCurrent(generation) ||
+          _loading[next] == true ||
+          _data.containsKey(next)) {
+        return;
+      }
+      setState(() => _error = null);
+      unawaited(_loadPage(next));
+    }
+
     final leading = _buildResultsLeading(visible);
     return SmoothCustomScrollView(
       key: enablePageStorage ? PageStorageKey('scroll$_page') : null,
@@ -1044,12 +1097,9 @@ class ComicListState extends State<ComicList> {
         _buildResultsGrid(
           comics,
           visible: visible,
-          onLastItemBuild: () {
-            if (_error == null &&
-                (_maxPage == null || _data.length < _maxPage!)) {
-              _loadPage(_data.length + 1);
-            }
-          },
+          onLastItemBuild: hasMore && !manual && _error == null
+              ? () => unawaited(_loadPage(next))
+              : null,
         ),
         if (_error != null)
           SliverToBoxAdapter(
@@ -1065,18 +1115,26 @@ class ComicListState extends State<ComicList> {
                 const SizedBox(height: 8),
                 Center(
                   child: OutlinedButton(
-                    onPressed: () {
-                      setState(() {
-                        _error = null;
-                      });
-                    },
+                    onPressed: requestNextPage,
                     child: Text("Retry".tl),
                   ),
                 ),
               ],
             ).paddingHorizontal(16).paddingVertical(8),
           )
-        else if (_maxPage == null || _data.length < _maxPage!)
+        // A fully filtered result has no last tile to request another page.
+        // Let the user advance once, even for sources with no known end.
+        else if (manual && _loading[next] != true)
+          SliverToBoxAdapter(
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: requestNextPage,
+                icon: const Icon(Icons.arrow_forward),
+                label: Text('Next page'.tl),
+              ),
+            ).paddingVertical(8),
+          )
+        else if (hasMore)
           const SliverListLoadingIndicator(),
         if (widget.trailingSliver != null) widget.trailingSliver!,
       ],
@@ -1093,10 +1151,7 @@ class _ComicListSnapshot {
     required this.page,
     required this.error,
     required this.nextUrl,
-  }) : data = Map.unmodifiable({
-         for (final entry in data.entries)
-           entry.key: List<Comic>.unmodifiable(entry.value),
-       });
+  }) : data = Map.unmodifiable(data);
 
   final int? maxPage;
   final Map<int, List<Comic>> data;

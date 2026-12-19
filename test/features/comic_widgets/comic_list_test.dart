@@ -10,6 +10,7 @@ import 'package:venera_next/features/comic_widgets/comic_widgets.dart';
 import 'package:venera_next/features/comic_widgets/keyword_hidden_notice.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/res.dart';
+import 'package:venera_next/routing/app_navigation.dart';
 
 Comic _result(String title) =>
     Comic(title, '', title, null, null, '', 'search-source', null, null);
@@ -84,6 +85,240 @@ Widget _gridHost(GlobalKey<SliverGridComicsState> key, List<Comic> rows) =>
     );
 
 void main() {
+  testWidgets('a hidden page retries the same cursor once per tap', (
+    tester,
+  ) async {
+    _prepareSelection('continuous');
+    final cursors = <String?>[];
+    await tester.pumpWidget(
+      _selectionHost(
+        ComicList(
+          loadNext: (cursor) async {
+            cursors.add(cursor);
+            return switch (cursors.length) {
+              1 => Res([_result('Hidden')], subData: 'second'),
+              2 => const Res.error('offline'),
+              3 => const Res(<Comic>[], subData: 'third'),
+              _ => Res([_result('Hidden last')]),
+            };
+          },
+        ),
+        Brightness.dark,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final next = find.text('Next page');
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('offline'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(cursors, [null, 'second', 'second']);
+    expect(next, findsOneWidget);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(cursors, [null, 'second', 'second', 'third']);
+    expect(next, findsNothing);
+    expect(
+      tester
+          .widget<KeywordHiddenNotice>(find.byType(KeywordHiddenNotice))
+          .count,
+      2,
+    );
+    appdata.settings['blockedWords'] = <String>[];
+    await tester.pumpAndSettle();
+    expect(find.text('Hidden last'), findsOneWidget);
+    expect(find.byType(KeywordHiddenNotice), findsNothing);
+  });
+
+  testWidgets('unrelated settings leave search results in place', (
+    tester,
+  ) async {
+    _prepareSelection('continuous');
+    var builds = 0;
+    await tester.pumpWidget(
+      _selectionHost(
+        ComicList(
+          loadPage: (_) async =>
+              Res([_result('Alpha'), _result('Hidden')], subData: 1),
+          buildFavoriteSelectionLeading: (select) {
+            builds++;
+            return _selectionEntry(select);
+          },
+        ),
+        Brightness.light,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final count = builds;
+    final settings = appdata.settings;
+    final original = settings['enableLongPressToZoom'];
+    addTearDown(() => settings['enableLongPressToZoom'] = original);
+    settings['enableLongPressToZoom'] = original != true;
+    await tester.pumpAndSettle();
+    expect(builds, count);
+    settings['blockedWords'] = <String>['Alpha'];
+    await tester.pumpAndSettle();
+    expect(builds, greaterThan(count));
+    expect(find.text('Hidden'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+  });
+
+  testWidgets(
+    'a hidden append cannot repeatedly trigger the previous last tile',
+    (tester) async {
+      _prepareSelection('continuous');
+      final pages = <int>[];
+      await tester.pumpWidget(
+        _selectionHost(
+          ComicList(
+            loadPage: (page) async {
+              pages.add(page);
+              return Res([
+                _result(switch (page) {
+                  1 => 'First',
+                  2 => 'Hidden',
+                  _ => 'Last',
+                }),
+              ], subData: 3);
+            },
+          ),
+          Brightness.light,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(pages, [1, 2]);
+      expect(find.text('First'), findsOneWidget);
+      await tester.tap(find.text('Next page'));
+      await tester.pumpAndSettle();
+      expect(pages, [1, 2, 3]);
+      expect(find.text('Last'), findsOneWidget);
+      expect(find.text('Next page'), findsNothing);
+    },
+  );
+
+  testWidgets('switching to continuous fills gaps in page order', (
+    tester,
+  ) async {
+    _prepareSelection('paging');
+    final pages = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: appNavigation.rootNavigatorKey,
+        home: Scaffold(
+          body: ComicList(
+            loadPage: (page) async {
+              pages.add(page);
+              return Res([_result('Item $page')], subData: 4);
+            },
+            buildFavoriteSelectionLeading: _selectionEntry,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('1 / 4'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '3');
+    await tester.tap(find.text('Jump'));
+    await tester.pumpAndSettle();
+    expect(pages, [1, 3]);
+    appdata.settings['comicListDisplayMode'] = 'continuous';
+    for (int i = 0; i < 8; i++) {
+      await tester.pump();
+    }
+    expect(pages, [1, 3, 2, 4]);
+    final grid = tester.state<SliverGridComicsState>(
+      find.byType(SliverGridComics),
+    );
+    expect(grid.comics.map((c) => c.title), [
+      'Item 1',
+      'Item 2',
+      'Item 3',
+      'Item 4',
+    ]);
+  });
+
+  testWidgets('a numbered jump stops at the terminal cursor', (tester) async {
+    _prepareSelection('paging');
+    final cursors = <String?>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: appNavigation.rootNavigatorKey,
+        home: Scaffold(
+          body: ComicList(
+            loadNext: (cursor) async {
+              cursors.add(cursor);
+              return switch (cursors.length) {
+                1 => Res([_result('Start')], subData: 'last'),
+                2 => Res([_result('End')]),
+                _ => const Res.error('cursor was already exhausted'),
+              };
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('1 / ?'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '10');
+    await tester.tap(find.text('Jump'));
+    await tester.pumpAndSettle();
+    expect(cursors, [null, 'last']);
+    expect(find.textContaining('2 / 2'), findsOneWidget);
+    expect(find.text('End'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start'), findsOneWidget);
+    expect(cursors, hasLength(2));
+  });
+
+  for (final cursor in [false, true]) {
+    testWidgets(
+      'fully filtered pages offer a next page without a request loop (cursor=$cursor)',
+      (tester) async {
+        _prepareSelection('continuous');
+        final next = Completer<Res<List<Comic>>>();
+        int calls = 0;
+        Future<Res<List<Comic>>> load() async {
+          calls++;
+          if (calls == 1) {
+            return Res([_result('Hidden')], subData: cursor ? 'next' : 2);
+          }
+          return next.future;
+        }
+
+        await tester.pumpWidget(
+          _selectionHost(
+            ComicList(
+              loadPage: cursor ? null : (_) => load(),
+              loadNext: cursor ? (_) => load() : null,
+              buildFavoriteSelectionLeading: cursor ? null : _selectionEntry,
+            ),
+            Brightness.light,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(calls, 1);
+        expect(find.byType(KeywordHiddenNotice), findsOneWidget);
+        final button = find.text('Next page');
+        expect(button, findsOneWidget);
+        await tester.tap(button);
+        await tester.pump();
+        expect(calls, 2);
+        expect(button, findsNothing);
+        next.complete(Res([_result('Visible')], subData: cursor ? null : 2));
+        await tester.pumpAndSettle();
+        expect(find.text('Visible'), findsOneWidget);
+        expect(find.byType(KeywordHiddenNotice), findsOneWidget);
+        expect(button, findsNothing);
+        expect(calls, 2);
+      },
+    );
+  }
+
   testWidgets(
     'appending rows preserves heroes without resolving old offscreen sources',
     (tester) async {
@@ -200,7 +435,7 @@ void main() {
     expect(find.text('Action for Comic 0'), findsOneWidget);
   });
 
-  testWidgets('ComicList stores mutable page data from unmodifiable results', (
+  testWidgets('ComicList can remove rows from unmodifiable results', (
     tester,
   ) async {
     final key = GlobalKey<ComicListState>();
