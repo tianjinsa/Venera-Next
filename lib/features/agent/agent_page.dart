@@ -1882,6 +1882,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         currentId: controller.conversation.id,
         search: _historySearch,
         onSearch: controller.searchHistory,
+        searchState: controller.historySearchState,
         onNew: () => _act(controller.newConversation),
         mobile: mobile,
         close: close,

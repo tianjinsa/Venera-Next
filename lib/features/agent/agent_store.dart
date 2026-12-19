@@ -720,25 +720,37 @@ class AgentStore {
       .map(_readMessage)
       .toList();
 
+  // Use a separate read-only connection in the worker. Only the path and
+  // query or conversation ID cross the boundary, never the live store.
+  static T _readHistory<T>(String path, T Function(AgentStore) read) {
+    final db = sqlite3.open('$path/agent.db', mode: OpenMode.readOnly);
+    try {
+      db.execute('PRAGMA busy_timeout = 3000;');
+      return read(AgentStore._(Directory(path), db, const AgentSettings(), {}));
+    } finally {
+      db.dispose();
+    }
+  }
+
+  Future<List<AgentConversation>> searchConversations(String query) {
+    final path = directory.path;
+    return Isolate.run(
+      () => _readHistory(path, (reader) => reader.conversations(query)),
+      debugName: 'Agent history search',
+    );
+  }
+
   /// Read through a fresh read-only connection, even for a short history.
   /// Conversation counters supplied by the UI may be stale or zero.
   Future<AgentHistory> openingHistory([String? conversationId]) {
     final path = directory.path;
-    return Isolate.run(() {
-      final db = sqlite3.open('$path/agent.db', mode: OpenMode.readOnly);
-      try {
-        db.execute('PRAGMA busy_timeout = 3000;');
-        final reader = AgentStore._(
-          Directory(path),
-          db,
-          const AgentSettings(),
-          {},
-        );
+    return Isolate.run(
+      () => _readHistory(path, (reader) {
         final conversations = conversationId == null
             ? reader.conversations()
             : <AgentConversation>[];
         final id = conversationId ?? conversations.firstOrNull?.id;
-        db.execute('BEGIN');
+        reader._db.execute('BEGIN');
         final messages = id == null ? <AgentMessage>[] : reader.messages(id);
         return (
           conversations: conversations,
@@ -750,10 +762,9 @@ class AgentStore {
               ? const AgentConversationContext()
               : reader.conversationContext(id),
         );
-      } finally {
-        db.dispose();
-      }
-    }, debugName: 'Agent history');
+      }),
+      debugName: 'Agent history',
+    );
   }
 
   List<AgentMessage> pendingMessages(String conversationId) => _db

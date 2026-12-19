@@ -645,6 +645,8 @@ class AgentComic {
   };
 }
 
+enum AgentHistorySearchState { ready, searching, failed }
+
 class AgentConversation {
   final String id;
   String title;

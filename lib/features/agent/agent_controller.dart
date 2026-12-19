@@ -24,6 +24,10 @@ class AgentController extends ChangeNotifier {
   List<AgentMessage> _pendingMessages = [];
   List<AgentShowcase> showcases = [];
   String historyQuery = '';
+  AgentHistorySearchState historySearchState = AgentHistorySearchState.ready;
+  bool _largeHistory = false;
+  int _searchRequest = 0;
+  Future<List<AgentConversation>>? _searchRead;
 
   // Filtering the history does not change the active conversation. Avoid
   // waking the timeline, follow-scroll logic and showcase for each keystroke.
@@ -65,7 +69,7 @@ class AgentController extends ChangeNotifier {
     AgentHistory? initial,
   }) : client = client ?? AgentClient(),
        tools = tools ?? AgentTools(store) {
-    conversations = initial?.conversations ?? store.conversations();
+    _setHistory(initial?.conversations ?? store.conversations());
     conversation = conversations.isEmpty
         ? store.createConversation(
             modelId: store.settings.defaultModel?.id,
@@ -139,7 +143,7 @@ class AgentController extends ChangeNotifier {
     // Selection keeps the current (possibly filtered) list. It may have
     // changed during the read, for example while typing in history search.
     if (history == null || conversations.isEmpty && historyQuery.isEmpty) {
-      conversations = store.conversations(historyQuery);
+      _setHistory(store.conversations(historyQuery));
     }
     if (!busy && error == null && hasUnfinishedTask) {
       final last = messages.last;
@@ -148,11 +152,55 @@ class AgentController extends ChangeNotifier {
     _notify();
   }
 
-  void searchHistory(String query) {
-    if (_disposed) return;
-    final results = store.conversations(query);
-    historyQuery = query;
+  void _setHistory(List<AgentConversation> results) {
+    // A reload, rename or deletion supersedes any older SQLite snapshot.
+    _searchRequest++;
+    historySearchState = AgentHistorySearchState.ready;
     conversations = results;
+    if (historyQuery.trim().isNotEmpty) return;
+    // Decide from the full list, never from the number of current hits.
+    // Small databases can use the warm connection without spawning a worker.
+    _largeHistory =
+        results.length >= 128 ||
+        results.fold<int>(0, (sum, c) => sum + c.storageBytes) >=
+            2 * 1024 * 1024;
+  }
+
+  Future<void> searchHistory(String query) async {
+    if (_disposed) return;
+    final request = ++_searchRequest;
+    historyQuery = query;
+    try {
+      if (!_largeHistory) {
+        _setHistory(store.conversations(query));
+      } else {
+        if (historySearchState != AgentHistorySearchState.searching) {
+          historySearchState = AgentHistorySearchState.searching;
+          _historySearchRevision.value++;
+        }
+        // Only one scan at a time. Intermediate keystrokes waiting behind
+        // the same read yield to the newest query, including a clear.
+        if (_searchRead case final previous?) {
+          try {
+            await previous;
+          } catch (_) {
+            // An obsolete search failure belongs to that request alone.
+          }
+        }
+        if (_disposed || request != _searchRequest) return;
+        final read = _searchRead = store.searchConversations(query);
+        try {
+          final results = await read;
+          if (_disposed || request != _searchRequest) return;
+          _setHistory(results);
+        } finally {
+          if (identical(_searchRead, read)) _searchRead = null;
+        }
+      }
+    } catch (_) {
+      if (_disposed || request != _searchRequest) return;
+      historySearchState = AgentHistorySearchState.failed;
+    }
     _historySearchRevision.value++;
   }
 
@@ -206,7 +254,7 @@ class AgentController extends ChangeNotifier {
     value.title = title.trim();
     store.saveConversation(value);
     if (value.id == conversation.id) conversation.title = value.title;
-    conversations = store.conversations(historyQuery);
+    _setHistory(store.conversations(historyQuery));
     _notify();
   }
 
@@ -230,7 +278,7 @@ class AgentController extends ChangeNotifier {
       reload();
     } else {
       // Keep the in-memory streaming message while deleting other histories.
-      conversations = store.conversations(historyQuery);
+      _setHistory(store.conversations(historyQuery));
       _notify();
     }
   }
@@ -346,7 +394,7 @@ class AgentController extends ChangeNotifier {
     }
     store.cancelQueuedMessage(conversation.id, id);
     _pendingMessages.removeWhere((message) => message.id == id);
-    conversations = store.conversations(historyQuery);
+    _setHistory(store.conversations(historyQuery));
     _notify();
   }
 
@@ -765,7 +813,7 @@ class AgentController extends ChangeNotifier {
         _notifyTimer?.cancel();
         _notifyTimer = null;
         confirmation = null;
-        conversations = store.conversations(historyQuery);
+        _setHistory(store.conversations(historyQuery));
         showcases = store.showcases(conversation.id);
         _notify();
       }

@@ -16,6 +16,7 @@ class AgentHistoryPanel extends StatefulWidget {
   final String currentId;
   final TextEditingController search;
   final ValueChanged<String> onSearch;
+  final AgentHistorySearchState searchState;
   final VoidCallback onNew;
   final VoidCallback? close;
   final bool mobile;
@@ -28,6 +29,7 @@ class AgentHistoryPanel extends StatefulWidget {
     required this.currentId,
     required this.search,
     required this.onSearch,
+    this.searchState = AgentHistorySearchState.ready,
     required this.onNew,
     this.close,
     this.mobile = false,
@@ -43,7 +45,70 @@ class AgentHistoryPanel extends StatefulWidget {
 class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   bool _selecting = false;
   bool _deleting = false;
-  final _selected = <String>{};
+  var _selected = <String>{};
+  int _selectedBytes = 0;
+
+  bool get _searching =>
+      widget.searchState == AgentHistorySearchState.searching;
+  bool get _ready => widget.searchState == AgentHistorySearchState.ready;
+  bool get _canSelectAll =>
+      _ready && !_deleting && widget.conversations.isNotEmpty;
+  bool get _canDelete => _ready && !_deleting && _selected.isNotEmpty;
+
+  // Keep the previous rows in place during a short search. They must not
+  // respond to taps, keyboard or accessibility actions for a different query.
+  Widget _results({required IndexedWidgetBuilder itemBuilder}) {
+    final count = widget.conversations.length;
+    return ExcludeFocus(
+      excluding: _searching,
+      child: widget.mobile
+          ? SliverSemantics(
+              excludeSemantics: _searching,
+              sliver: SliverIgnorePointer(
+                ignoring: _searching,
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.builder(
+                    itemCount: count,
+                    itemBuilder: itemBuilder,
+                  ),
+                ),
+              ),
+            )
+          : ExcludeSemantics(
+              excluding: _searching,
+              child: IgnorePointer(
+                ignoring: _searching,
+                child: ListView.builder(
+                  itemCount: count,
+                  itemBuilder: itemBuilder,
+                ),
+              ),
+            ),
+    );
+  }
+
+  bool get _showEmpty =>
+      widget.conversations.isEmpty ||
+      widget.searchState == AgentHistorySearchState.failed;
+
+  Widget get _progress => SizedBox(
+    height: 2,
+    child: _searching
+        ? const LinearProgressIndicator(semanticsLabel: '正在搜索对话')
+        : null,
+  );
+
+  Widget get _empty => Center(
+    child: switch (widget.searchState) {
+      AgentHistorySearchState.failed => TextButton(
+        onPressed: () => widget.onSearch(widget.search.text),
+        child: const Text('搜索失败，点击重试'),
+      ),
+      AgentHistorySearchState.searching => const SizedBox.shrink(),
+      AgentHistorySearchState.ready => const Text('没有匹配的对话'),
+    },
+  );
 
   @override
   void didUpdateWidget(covariant AgentHistoryPanel oldWidget) {
@@ -52,28 +117,47 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
         identical(oldWidget.conversations, widget.conversations)) {
       return;
     }
-    final visible = widget.conversations.map((c) => c.id).toSet();
-    _selected.removeWhere((id) => !visible.contains(id));
+    _replaceSelection(
+      widget.conversations.where((c) => _selected.contains(c.id)),
+    );
+  }
+
+  // Only a result change or select-all needs to visit every conversation.
+  // New snapshots may have different storage totals for the same IDs.
+  void _replaceSelection(Iterable<AgentConversation> rows) {
+    final next = <String>{};
+    var bytes = 0;
+    for (final c in rows) {
+      if (next.add(c.id)) bytes += c.storageBytes;
+    }
+    _selected = next;
+    _selectedBytes = bytes;
   }
 
   void _toggle(AgentConversation conversation) {
-    if (_deleting) return;
+    if (_deleting || !_ready) return;
     setState(() {
       _selecting = true;
-      if (!_selected.add(conversation.id)) _selected.remove(conversation.id);
+      if (_selected.remove(conversation.id)) {
+        _selectedBytes -= conversation.storageBytes;
+      } else {
+        _selected.add(conversation.id);
+        _selectedBytes += conversation.storageBytes;
+      }
     });
   }
 
   Future<void> _delete() async {
+    if (!_canDelete) return;
     final selected = widget.conversations
         .where((c) => _selected.contains(c.id))
         .toList();
-    if (selected.isEmpty || _deleting) return;
+    if (selected.isEmpty) return;
     setState(() => _deleting = true);
     try {
       if (await widget.onDelete(selected) && mounted) {
         setState(() {
-          _selected.clear();
+          _replaceSelection(const []);
           _selecting = false;
         });
       }
@@ -84,25 +168,22 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
 
   void _toggleMode() => setState(() {
     _selecting = !_selecting;
-    _selected.clear();
+    _replaceSelection(const []);
   });
 
   void _toggleAll(bool all) => setState(() {
-    _selected.clear();
-    if (!all) _selected.addAll(widget.conversations.map((c) => c.id));
+    _replaceSelection(all ? const [] : widget.conversations);
   });
 
-  Widget _mobileContent(BuildContext context, bool all, int selectedBytes) {
+  Widget _mobileContent(BuildContext context, bool all) {
     final theme = Theme.of(context);
-    final canSelectAll = !_deleting && widget.conversations.isNotEmpty;
-    final canDelete = !_deleting && _selected.isNotEmpty;
     return CustomScrollView(
       key: const ValueKey('agent-history-mobile-scroll'),
       primary: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
           sliver: SliverToBoxAdapter(
             child: Column(
               children: [
@@ -135,7 +216,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                         items: [
                           prism.PopupMenuItem(
                             label: '管理对话',
-                            onPressed: canSelectAll ? _toggleMode : null,
+                            onPressed: _canSelectAll ? _toggleMode : null,
                           ),
                         ],
                       ),
@@ -154,10 +235,11 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                     ),
                   ),
                 ),
+                _progress,
                 if (_selecting) ...[
                   const SizedBox(height: 8),
                   Text(
-                    '所选内容约 ${agentFormatBytes(selectedBytes)}',
+                    '所选内容约 ${agentFormatBytes(_selectedBytes)}',
                     style: theme.textTheme.bodySmall,
                   ),
                   Wrap(
@@ -169,8 +251,8 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                       KeyedSubtree(
                         key: const ValueKey('agent-history-select-all'),
                         child: prism.TextButton(
-                          key: ValueKey(canSelectAll),
-                          onPressed: canSelectAll
+                          key: ValueKey(_canSelectAll),
+                          onPressed: _canSelectAll
                               ? () => _toggleAll(all)
                               : null,
                           child: Text(all ? '取消全选' : '全选结果'),
@@ -179,8 +261,8 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                       KeyedSubtree(
                         key: const ValueKey('agent-history-delete-selected'),
                         child: prism.TextButton.icon(
-                          key: ValueKey(canDelete),
-                          onPressed: canDelete ? _delete : null,
+                          key: ValueKey(_canDelete),
+                          onPressed: _canDelete ? _delete : null,
                           style: prism.ButtonStyle.from(
                             foregroundColor: theme.colorScheme.error,
                           ),
@@ -195,19 +277,11 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
             ),
           ),
         ),
-        if (widget.conversations.isEmpty)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: Text('没有匹配的对话')),
-          )
+        if (_showEmpty)
+          SliverFillRemaining(hasScrollBody: false, child: _empty)
         else
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverList.builder(
-              itemCount: widget.conversations.length,
-              itemBuilder: (context, index) =>
-                  _mobileRow(widget.conversations[index]),
-            ),
+          _results(
+            itemBuilder: (_, index) => _mobileRow(widget.conversations[index]),
           ),
       ],
     );
@@ -322,12 +396,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     final all =
         widget.conversations.isNotEmpty &&
         _selected.length == widget.conversations.length;
-    final selectedBytes = _selected.isEmpty
-        ? 0
-        : widget.conversations
-              .where((c) => _selected.contains(c.id))
-              .fold<int>(0, (total, c) => total + c.storageBytes);
-    if (widget.mobile) return _mobileContent(context, all, selectedBytes);
+    if (widget.mobile) return _mobileContent(context, all);
     return Column(
       children: [
         SizedBox(
@@ -364,7 +433,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
           child: TextField(
             controller: widget.search,
             onChanged: widget.onSearch,
@@ -382,13 +451,14 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
             ),
           ),
         ),
+        _progress,
         if (_selecting)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Column(
               children: [
                 Text(
-                  '所选内容约 ${agentFormatBytes(selectedBytes)}',
+                  '所选内容约 ${agentFormatBytes(_selectedBytes)}',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 Row(
@@ -396,16 +466,12 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                   children: [
                     TextButton(
                       key: const ValueKey('agent-history-select-all'),
-                      onPressed: _deleting || widget.conversations.isEmpty
-                          ? null
-                          : () => _toggleAll(all),
+                      onPressed: !_canSelectAll ? null : () => _toggleAll(all),
                       child: Text(all ? '取消全选' : '全选结果'),
                     ),
                     TextButton.icon(
                       key: const ValueKey('agent-history-delete-selected'),
-                      onPressed: _selected.isEmpty || _deleting
-                          ? null
-                          : _delete,
+                      onPressed: !_canDelete ? null : _delete,
                       style: TextButton.styleFrom(
                         foregroundColor: scheme.error,
                       ),
@@ -418,10 +484,9 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
             ),
           ),
         Expanded(
-          child: widget.conversations.isEmpty
-              ? const Center(child: Text('没有匹配的对话'))
-              : ListView.builder(
-                  itemCount: widget.conversations.length,
+          child: _showEmpty
+              ? _empty
+              : _results(
                   itemBuilder: (_, index) {
                     final conversation = widget.conversations[index];
                     final date = DateTime.fromMillisecondsSinceEpoch(
