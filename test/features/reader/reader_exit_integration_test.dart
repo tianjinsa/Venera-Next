@@ -59,6 +59,7 @@ import 'package:venera_next/features/reader/platform_effects.dart';
 import 'package:venera_next/features/reader/image_export.dart';
 import 'package:venera_next/features/reader/image_favorite_controller.dart';
 import 'package:venera_next/features/reader/image_position.dart';
+import 'package:venera_next/features/reader/image_read.dart';
 import 'package:venera_next/features/reader/image_downloads.dart';
 import 'package:venera_next/features/reader/image_cache_policy.dart';
 import 'package:venera_next/features/reader/gallery_view.dart';
@@ -1032,6 +1033,107 @@ void main() {
       }
     });
   });
+
+  for (final mode in [
+    ReaderMode.continuousTopToBottom,
+    ReaderMode.waterfallTopToBottom,
+  ]) {
+    testWidgets('phone strip keeps live controls in ${mode.key}', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 720);
+      addTearDown(tester.view.reset);
+      final fixture = await _ReaderFixture.create(tester, imageCount: 12);
+      late _VolumeLease keys;
+      try {
+        appdata.settings
+          ..['readerMode'] = mode.key
+          ..['showPageNumberInReader'] = true;
+        await fixture.mount(
+          tester,
+          pushed: false,
+          withWindow: false,
+          mobile: true,
+          glass: 'standard',
+          volumeConnect: (send) => keys = _VolumeLease(send),
+        );
+        final reader = fixture.readerKey.currentState!;
+        final strip = reader.imageViewController! as ContinuousModeState;
+        final shell = reader.scaffoldKey.currentState!;
+        final slider = find.descendant(
+          of: find.byType(ReaderBottomBar),
+          matching: find.byType(Slider),
+        );
+        final builds = <String, int>{};
+        void count(String name) =>
+            builds.update(name, (n) => n + 1, ifAbsent: () => 1);
+        debugOnRebuildDirtyWidget = (element, _) {
+          final widget = element.widget;
+          if (widget is ReaderScaffold) count('shell');
+          if (widget is ReaderBrightnessOverlay) count('brightness');
+          if (widget is ReaderBottomBar) count('bottom');
+          if (widget is Slider) count('slider');
+          if (widget is ReaderContinuousView) count('strip');
+        };
+        late List<int> closedPages;
+        for (final open in [false, true]) {
+          reader.toPage(1, animated: false);
+          if (shell.isOpen != open) shell.openOrClose();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await _pumpUntil(
+            tester,
+            () => strip.autoReadingReady && reader.page == 1,
+          );
+          await tester.pump();
+          final pages = <int>[];
+          builds.clear();
+          reader.favoriteQueries = 0;
+          for (var i = 0; i < 6; i++) {
+            keys.send(2);
+            await tester.pump(const Duration(microseconds: 8333));
+            await _pumpUntil(tester, () => strip.autoReadingReady);
+            await tester.pump(const Duration(microseconds: 8333));
+            pages.add(reader.page);
+            expect(tester.widget<Slider>(slider).value, reader.page.toDouble());
+            expect(
+              tester.widget<ReaderPageInfo>(find.byType(ReaderPageInfo)).page,
+              reader.page,
+            );
+            expect(reader.history!.page, reader.page);
+          }
+          expect(shell.isOpen, open);
+          expect(pages, [2, 3, 4, 5, 6, 7]);
+          if (open) {
+            expect(pages, closedPages);
+          } else {
+            closedPages = pages;
+          }
+          expect(builds, {'slider': 6});
+          expect(reader.favoriteQueries, 6);
+        }
+        final bar = tester.widget<ReaderBottomBar>(
+          find.byType(ReaderBottomBar),
+        );
+        builds.clear();
+        bar.onPageChanged(3);
+        await tester.pump();
+        await _pumpUntil(
+          tester,
+          () => strip.autoReadingReady && reader.page == 3,
+        );
+        expect(tester.widget<Slider>(slider).value, 3);
+        expect(reader.imageViewController, same(strip));
+        expect(builds['shell'], isNull);
+        expect(builds['bottom'], isNull);
+      } finally {
+        debugOnRebuildDirtyWidget = null;
+        await fixture.dispose(tester);
+      }
+    });
+  }
 
   testWidgets(
     'phone gallery reports progress without rebuilding unrelated chrome',
@@ -2404,6 +2506,67 @@ void main() {
           ),
           isTrue,
         );
+      } finally {
+        await fixture.dispose(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'captured input detects in-place edits across repeated chapter IDs',
+    (tester) async {
+      final fixture = await _ReaderFixture.create(tester);
+      final later = {'one': 'Bonus', 'two': 'Extra'};
+      final chapters = ComicChapters.grouped({
+        'Main': {'one': 'First'},
+        'Bonus': later,
+      });
+      try {
+        await fixture.mount(tester, pushed: false, chapters: chapters);
+        final reader = fixture.readerKey.currentState!;
+        final progress = reader.createProgressRequest();
+        final gesture = reader.createGestureRequest()!;
+        final load = reader.createChapterRequest();
+        expect(reader.createProgressRequest().identity, progress.identity);
+        expect(gesture.isCurrent(), isTrue);
+        expect(load.canInteract(), isTrue);
+
+        ReaderImageRead hit(int chapter) => ReaderImageRead(
+          chapter: chapter,
+          imageNumber: 1,
+          address: const ReaderImageAddress(
+            imageKey: 'visible',
+            sourceKey: null,
+            comicId: 'book',
+            chapterId: 'one',
+          ),
+          readBytes: (_) async => null,
+        );
+        expect(gesture.imageSelection!(hit(2))?.chapter, 2);
+        expect(gesture.imageSelection!(hit(3)), isNull);
+        expect(gesture.imageSelection!(hit(4)), isNull);
+
+        later['one'] = 'Renamed';
+        expect(gesture.imageSelection!(hit(2)), isNull);
+        expect(gesture.isCurrent(), isFalse);
+        expect(progress.selectPage(2), isFalse);
+        expect(load.isCurrent(), isTrue);
+        expect(load.canInteract(), isFalse);
+        expect(load.chapterTitle(2), 'Bonus');
+        final renamed = reader.createProgressRequest();
+        expect(renamed.identity, isNot(progress.identity));
+        expect(gesture.isCurrent(), isFalse);
+
+        later['one'] = later.remove('one')!;
+        expect(load.isCurrent(), isFalse);
+        expect(renamed.selectPage(2), isFalse);
+        final reordered = reader.createGestureRequest()!;
+        expect(reordered.isCurrent(), isTrue);
+        later.remove('one');
+        expect(reordered.isCurrent(), isFalse);
+        final shortened = reader.createGestureRequest()!;
+        later['three'] = 'Third';
+        expect(shortened.isCurrent(), isFalse);
       } finally {
         await fixture.dispose(tester);
       }

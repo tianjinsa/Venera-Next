@@ -174,7 +174,7 @@ class ReaderImagesHost extends StatelessWidget {
           if (!canAct() || !identical(reader.controller.content, content)) {
             return;
           }
-          reader.updateGalleryShell();
+          reader.updatePageShell();
           if (comments && shell.isOpen) shell.openOrClose();
           if (refreshEInk) shell.requestEInkRefresh();
         },
@@ -227,7 +227,7 @@ class ReaderImagesHost extends StatelessWidget {
             chapters.chapterTitle(chapter) ?? '${'Chapter'.tl} $chapter',
         onViewportChanged: viewportChanged,
         onUpdate: () {
-          if (current()) reader.updateShell();
+          if (current()) reader.updatePageShell();
         },
         onFloatingButton: (value) =>
             reader.chapterNavigation.report(chapterNavigation, value),

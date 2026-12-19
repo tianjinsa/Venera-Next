@@ -677,14 +677,16 @@ class ReaderScaffoldState extends State<ReaderScaffold>
 
   // The page number and slider share one live value for this progress target.
   // A change of ownership, page range or direction still needs the full shell.
-  bool updateGalleryNavigation({
+  bool updatePageNavigation({
+    required int chapter,
     required int page,
     required bool animating,
     required bool onCommentsPage,
     required ReaderProgressRequest Function() readProgress,
   }) {
     if (!mounted ||
-        !widget.data.gallery ||
+        // A waterfall can enter a new chapter at the same page number.
+        widget.progress.chapter != chapter ||
         !_usesMobileChrome ||
         widget.data.onCommentsPage ||
         onCommentsPage ||
@@ -829,8 +831,8 @@ class ReaderScaffoldState extends State<ReaderScaffold>
         if (usePrism) RepaintBoundary(child: favorite) else favorite,
         ..._bottomActions!,
       ],
-      followPage: usePrism && widget.data.gallery,
-      livePage: usePrism && widget.data.gallery ? _page : null,
+      followPage: usePrism,
+      livePage: usePrism ? _page : null,
       page: _page.value,
       maxPage: progress.maxPage,
       reversed: progress.reversed,

@@ -202,6 +202,39 @@ void main() {
       );
     });
 
+    test('empty segments, insertion and reset preserve address checks', () {
+      final pages = ['shared'];
+      final flow = WaterfallChapterFlow();
+      flow.addAfter(
+        WaterfallChapterSegment(chapter: 4, eid: 'same', images: pages),
+      );
+      pages.clear();
+      flow.addBefore(segment(1, 0));
+      flow.addAfter(segment(6, 0));
+      flow.addBefore(segment(3, 0));
+      flow.addAfter(
+        WaterfallChapterSegment(chapter: 2, eid: 'same', images: ['shared']),
+      );
+      flow.addAfter(segment(5, 2));
+      expect(flow.segments.map((s) => s.chapter), [1, 2, 3, 4, 5, 6]);
+      expect(flow.imageCount, 4);
+      expect(flow.imageRefAt(1)!.position.chapter, 2);
+      expect(flow.imageRefAt(2)!.position.chapter, 4);
+      expect(flow.imageRefAt(3)!.isFirstInSegment, isTrue);
+      expect(flow.imageRefAt(5), isNull);
+      for (var i = 1; i <= flow.imageCount; i++) {
+        final ref = flow.imageRefAt(i)!;
+        expect(flow.imageIndexOf(ref.position, imageKey: ref.imageKey), i);
+        expect(flow.imageIndexOf(ref.position, imageKey: 'replaced'), isNull);
+      }
+      flow.reset(segment(8, 0));
+      expect(flow.imageCount, 0);
+      expect(flow.imageRefAt(1), isNull);
+      expect(flow.segmentOfChapter(4), isNull);
+      flow.addAfter(segment(9, 1));
+      expect(flow.imageRefAt(1)!.position.chapter, 9);
+    });
+
     test('ignores duplicate chapters', () {
       final flow = WaterfallChapterFlow(segments: [segment(2, 2)]);
 

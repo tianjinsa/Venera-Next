@@ -74,6 +74,44 @@ extension ReaderContext on BuildContext {
       findAncestorStateOfType<ReaderScaffoldState>()!;
 }
 
+/// Compare the live maps with the order captured by an input or load. Requests
+/// may outlive the latest snapshot and maps can change in place. In particular
+/// merging grouped maps would drop IDs repeated across different groups.
+class _ReaderChapterOrder {
+  _ReaderChapterOrder(this.source)
+    : ids = source?.ids.toList(growable: false),
+      titles = source?.titles.toList(growable: false);
+
+  final ComicChapters? source;
+  final List<String>? ids, titles;
+
+  bool get idsCurrent => _matches(ids, checkTitles: false);
+  bool get titlesCurrent => _matches(titles, checkTitles: true);
+  bool get current => idsCurrent && titlesCurrent;
+
+  bool _matches(List<String>? expected, {required bool checkTitles}) {
+    if (expected == null) return true;
+    final chapters = source!;
+    var offset = 0;
+    bool matchesGroup(Map<String, String> group) {
+      if (offset + group.length > expected.length) return false;
+      for (final value in checkTitles ? group.values : group.keys) {
+        if (expected[offset++] != value) return false;
+      }
+      return true;
+    }
+
+    if (chapters.isGrouped) {
+      for (final group in chapters.groups) {
+        if (!matchesGroup(chapters.getGroup(group))) return false;
+      }
+    } else if (!matchesGroup(chapters.allChapters)) {
+      return false;
+    }
+    return offset == expected.length;
+  }
+}
+
 /// Value identity for captured progress and gesture targets, including mutable chapter maps.
 class _ReaderInputTarget {
   const _ReaderInputTarget(this.key, this.ids, this.titles);
@@ -222,17 +260,25 @@ class ReaderState extends State<Reader>
     _shellChanges.value++;
   }
 
-  void updateGalleryShell() {
+  // Commands previously rebuilt the full continuous view. Keep that fallback
+  // for desktop, e-ink and structural changes, but preserve the phone strip
+  // while selecting another image in the same chapter.
+  void updatePageShell({bool rebuildContentOnFallback = false}) {
     if (_stateDisposed || !mounted) return;
     final shell = scaffoldKey.currentState;
     if (shell == null ||
-        !shell.updateGalleryNavigation(
+        !shell.updatePageNavigation(
+          chapter: chapter,
           page: page,
           animating: isPageAnimating,
           onCommentsPage: isOnChapterCommentsPage,
           readProgress: createProgressRequest,
         )) {
-      updateShell();
+      if (rebuildContentOnFallback) {
+        setState(() {});
+      } else {
+        updateShell();
+      }
       return;
     }
     // Revalidate pending taps and gestures even when the layout stays put.
@@ -291,14 +337,25 @@ class ReaderState extends State<Reader>
     };
   }
 
+  _ReaderChapterOrder? _lastOrder;
+
+  _ReaderChapterOrder _captureOrder(ComicChapters? chapters) {
+    final previous = _lastOrder;
+    if (previous != null &&
+        identical(previous.source, chapters) &&
+        previous.current) {
+      return previous;
+    }
+    return _lastOrder = _ReaderChapterOrder(chapters);
+  }
+
   ReaderProgressRequest createProgressRequest() {
     final content = controller.content;
     final route = ModalRoute.of(context);
     final viewport = imageViewController;
     final comic = cid, comicType = type, ep = chapter, currentMode = mode;
     final chapters = widget.chapters;
-    final ids = chapters?.ids.toList(growable: false);
-    final titles = chapters?.titles.toList(growable: false);
+    final order = _captureOrder(chapters);
     final source = ComicSource.find(comicType.sourceKey);
     final layout = pageLayout;
     final count = controller.chapterReady && images?.isNotEmpty == true
@@ -319,8 +376,8 @@ class ReaderState extends State<Reader>
           layout.imagesPerPage,
           layout.singleImageOnFirstPage,
         ),
-        ids,
-        titles,
+        order.ids,
+        order.titles,
       ),
       page: page,
       maxPage: count,
@@ -349,8 +406,7 @@ class ReaderState extends State<Reader>
           pageLayout.singleImageOnFirstPage == layout.singleImageOnFirstPage &&
           identical(widget.chapters, chapters) &&
           identical(ComicSource.find(comicType.sourceKey), source) &&
-          listEquals(chapters?.ids.toList(growable: false), ids) &&
-          listEquals(chapters?.titles.toList(growable: false), titles),
+          order.current,
       toPage: toPage,
       toChapter: toChapter,
     );
@@ -371,8 +427,7 @@ class ReaderState extends State<Reader>
     final source = ComicSource.find(comicType.sourceKey);
     final sources = ComicSourceManager.current;
     final chapters = widget.chapters;
-    final ids = chapters?.ids.toList(growable: false);
-    final titles = chapters?.titles.toList(growable: false);
+    final order = _captureOrder(chapters);
     final settings = preferences;
     final layout = pageLayout;
     final bookTitle = widget.name;
@@ -394,8 +449,7 @@ class ReaderState extends State<Reader>
           identical(ComicSource.find(comicType.sourceKey), source) &&
           (sources == null || identical(ComicSourceManager.current, sources)) &&
           identical(widget.chapters, chapters) &&
-          listEquals(chapters?.ids.toList(growable: false), ids) &&
-          listEquals(chapters?.titles.toList(growable: false), titles))) {
+          order.current)) {
         return false;
       }
       final currentLayout = pageLayout;
@@ -443,8 +497,8 @@ class ReaderState extends State<Reader>
           settings.reverseTapToTurnPages,
           settings.longPressAction,
         ),
-        ids,
-        titles,
+        order.ids,
+        order.titles,
       ),
       isCurrent: current,
       isTargetCurrent: targetCurrent,
@@ -452,9 +506,7 @@ class ReaderState extends State<Reader>
       viewport: viewport,
       imageSelection: (image) {
         final address = image.address;
-        final imageChapter = ids == null
-            ? (address.chapterId == '0' ? 1 : 0)
-            : ids.indexOf(address.chapterId) + 1;
+        final imageChapter = image.chapter;
         if (!targetCurrent() ||
             imageChapter < 1 ||
             image.imageNumber < 1 ||
@@ -462,6 +514,10 @@ class ReaderState extends State<Reader>
             address.sourceKey != source?.key) {
           return null;
         }
+        final expectedId = order.ids == null && imageChapter == 1
+            ? '0'
+            : order.ids?.elementAtOrNull(imageChapter - 1);
+        if (address.chapterId != expectedId) return null;
         return ReaderImageSelection(
           imageKey: address.imageKey,
           sourceKey: address.sourceKey,
@@ -551,8 +607,8 @@ class ReaderState extends State<Reader>
     if (source == null || load == null || ep < 1 || ep > chapters.length) {
       return null;
     }
-    final ids = chapters.ids.toList(growable: false);
-    final titles = chapters.titles.toList(growable: false);
+    final order = _captureOrder(chapters);
+    final title = order.titles![ep - 1];
     final send = source.sendChapterCommentFunc,
         like = source.likeCommentFunc,
         vote = source.voteCommentFunc;
@@ -572,21 +628,12 @@ class ReaderState extends State<Reader>
         identical(widget.chapters, chapters) &&
         identical(ComicSource.find(sourceKey), source) &&
         (sources == null || identical(ComicSourceManager.current, sources)) &&
-        listEquals(chapters.ids.toList(growable: false), ids) &&
-        listEquals(chapters.titles.toList(growable: false), titles);
+        order.current;
     return ReaderChapterCommentsRequest(
-      identity: (
-        this,
-        source,
-        comic,
-        chapterId,
-        ep,
-        widget.name,
-        titles[ep - 1],
-      ),
+      identity: (this, source, comic, chapterId, ep, widget.name, title),
       sourceKey: sourceKey,
       comicTitle: widget.name,
-      chapterTitle: titles[ep - 1],
+      chapterTitle: title,
       isCurrent: current,
       observeValidity: (listener) => current()
           ? _observeCommentsValidity(listener, sources, current)
@@ -695,8 +742,7 @@ class ReaderState extends State<Reader>
     final sourceKey = comicType.sourceKey;
     final source = ComicSource.find(sourceKey);
     final chapters = widget.chapters;
-    final ids = chapters?.ids.toList(growable: false);
-    final titles = chapters?.titles.toList(growable: false);
+    final order = _captureOrder(chapters);
     return ReaderImageExportRequest(
       images: snapshot,
       sourceKey: sourceKey,
@@ -714,8 +760,7 @@ class ReaderState extends State<Reader>
           chapter == ep &&
           eid == chapterId &&
           identical(widget.chapters, chapters) &&
-          listEquals(chapters?.ids.toList(growable: false), ids) &&
-          listEquals(chapters?.titles.toList(growable: false), titles) &&
+          order.current &&
           listEquals(images, snapshot) &&
           identical(ComicSource.find(sourceKey), source),
     );
@@ -847,8 +892,7 @@ class ReaderState extends State<Reader>
     final comic = cid, comicType = type, ep = chapter, currentMode = mode;
     final sourceKey = comicType.sourceKey;
     final source = ComicSource.find(sourceKey);
-    final ids = chapters.ids.toList(growable: false);
-    final titles = chapters.titles.toList(growable: false);
+    final order = _captureOrder(chapters);
     final supported = !currentMode.isGallery && !currentMode.isWaterfall;
     return ReaderChapterNavigationRequest(
       identity: (
@@ -876,8 +920,7 @@ class ReaderState extends State<Reader>
           type.sourceKey == sourceKey &&
           identical(widget.chapters, chapters) &&
           identical(ComicSource.find(sourceKey), source) &&
-          listEquals(chapters.ids.toList(growable: false), ids) &&
-          listEquals(chapters.titles.toList(growable: false), titles),
+          order.current,
       canPrevious: supported && !isFirstChapterOfGroup,
       canNext: supported && !isLastChapterOfGroup,
       reversed: currentMode == ReaderMode.continuousRightToLeft,
@@ -894,8 +937,7 @@ class ReaderState extends State<Reader>
         ? null
         : ComicSourceManager.current;
     final local = LocalManager();
-    final ids = chapters?.ids.toList(growable: false);
-    final titles = chapters?.titles.toList(growable: false);
+    final order = _captureOrder(chapters);
     final route = ModalRoute.of(context);
     bool current() =>
         mounted &&
@@ -909,11 +951,11 @@ class ReaderState extends State<Reader>
         (comicType == ComicType.local ||
             (identical(ComicSource.find(comicType.sourceKey), source) &&
                 identical(ComicSourceManager.current, sources))) &&
-        listEquals(chapters?.ids.toList(growable: false), ids);
+        order.idsCurrent;
     return ReaderChapterRequest(
       identity: _ReaderInputTarget(
         (this, comic, comicType, chapters, source, sources, local),
-        ids,
+        order.ids,
         null,
       ),
       chapters: chapters,
@@ -922,7 +964,7 @@ class ReaderState extends State<Reader>
           current() &&
           !_session.isHeld &&
           (route?.isCurrent ?? true) &&
-          listEquals(chapters?.titles.toList(growable: false), titles),
+          order.titlesCurrent,
       load: (chapter, snapshot, scope) => loadReaderChapterImages(
         comicId: comic,
         type: comicType,
@@ -1014,15 +1056,11 @@ class ReaderState extends State<Reader>
   }
 
   void _onPageNavigationChanged() {
-    if (!mode.isGallery) {
-      update();
-      return;
-    }
     if (!_stateDisposed) _targetValidity.value++;
     if (_sessionClosing != null || _sessionFrozen) return;
     _updateScreenAwake();
     _cancelOutdatedLayout();
-    updateGalleryShell();
+    updatePageShell(rebuildContentOnFallback: !mode.isGallery);
   }
 
   void update() {

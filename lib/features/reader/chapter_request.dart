@@ -21,8 +21,18 @@ class ReaderChapterRequest {
   final bool Function() canInteract;
   final Future<List<String>> Function(int, ComicChapters?, RequestScope) _load;
 
-  String chapterId(int chapter) =>
-      _chapters?.ids.elementAtOrNull(chapter - 1) ?? '0';
+  // A continuous strip asks for the same chapter while building rows and
+  // hit-testing. Only this request's frozen order may be reused.
+  ({int chapter, String id})? _lastChapter;
+
+  String chapterId(int chapter) {
+    final last = _lastChapter;
+    if (last != null && last.chapter == chapter) return last.id;
+    final id = _chapters?.ids.elementAtOrNull(chapter - 1) ?? '0';
+    _lastChapter = (chapter: chapter, id: id);
+    return id;
+  }
+
   String? chapterTitle(int chapter) =>
       _chapters?.titles.elementAtOrNull(chapter - 1);
 
@@ -54,8 +64,6 @@ class ReaderChapterRequest {
                 group: Map<String, String>.unmodifiable(source.getGroup(group)),
             }),
           )
-        : ComicChapters(
-            Map.unmodifiable(Map.fromIterables(source.ids, source.titles)),
-          );
+        : ComicChapters(Map<String, String>.unmodifiable(source.allChapters));
   }
 }

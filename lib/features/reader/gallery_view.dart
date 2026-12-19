@@ -971,6 +971,7 @@ class GalleryModeState extends State<ReaderGalleryView>
         comicId: data.comicId,
         chapterId: data.chapterId,
       ),
+      chapter: navigation.state.chapter,
       imageNumber: index + 1,
       readBytes: widget.readImage,
     );

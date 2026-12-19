@@ -77,6 +77,14 @@ class ReaderContinuousView extends StatefulWidget {
   State<ReaderContinuousView> createState() => ContinuousModeState();
 }
 
+// A source ID may recur in different chapter groups. Carry the ordinal with
+// the mounted row without changing the shared image cache key. Prepending a
+// chapter shifts the list index, but the source position remains valid.
+class _FlowImageProvider extends ReaderDisplayImageProvider {
+  _FlowImageProvider(super.image, super.work, this.position);
+  final ReaderImagePosition position;
+}
+
 class ContinuousModeState extends State<ReaderContinuousView>
     implements
         ReaderScreenTurnViewport,
@@ -435,7 +443,8 @@ class ContinuousModeState extends State<ReaderContinuousView>
     for (final state in imageStates) {
       if (!state.mounted || !state.readyForAutoReading) continue;
       final provider = state.widget.image;
-      if (provider is! ReaderDisplayImageProvider ||
+      if (provider is! _FlowImageProvider ||
+          provider.position.chapter != ref.position.chapter ||
           !identical(provider.work, widget.imageWork)) {
         continue;
       }
@@ -523,7 +532,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
   Iterable<
     ({
       int index,
-      ReaderImageProvider image,
+      _FlowImageProvider image,
       Rect bounds,
       bool loading,
       bool fullyVisible,
@@ -534,9 +543,11 @@ class ContinuousModeState extends State<ReaderContinuousView>
     // Match the active scroll owner, not cached indices that can predate a resize.
     final controller = _scrollController;
     if (controller == null || !controller.hasClients) return;
-    final segments = crossChapter
-        ? _waterfallFlow.segments
-        : const <WaterfallChapterSegment>[];
+    // Multiple rows normally share a viewport and its outer zoom transform.
+    // Keep the transform local to this observation, including during a drag.
+    RenderBox? previousViewport;
+    late Matrix4 transform;
+    final chapterId = crossChapter ? null : widget.chapterId(currentChapter);
     for (final state in imageStates) {
       if (!state.mounted) continue;
       final scrollable = state.context
@@ -549,22 +560,29 @@ class ContinuousModeState extends State<ReaderContinuousView>
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final RenderObject? listViewport = RenderAbstractViewport.maybeOf(box);
       if (listViewport is! RenderBox || !listViewport.hasSize) continue;
-      final image = (state.widget.image as ReaderDisplayImageProvider).image;
+      final provider = state.widget.image;
+      if (provider is! _FlowImageProvider ||
+          !identical(provider.work, widget.imageWork)) {
+        continue;
+      }
+      final image = provider.image;
       if (image.cid != data.comicId || image.sourceKey != data.sourceKey) {
         continue;
       }
-      final chapter = crossChapter
-          ? segments
-                .where((segment) => segment.eid == image.eid)
-                .firstOrNull
-                ?.chapter
-          : image.eid == widget.chapterId(currentChapter)
-          ? currentChapter
-          : null;
-      if (chapter == null) continue;
-      final index = _waterfallIndexOfChapterPage(chapter, image.page);
-      if (index == null || _imageRefAt(index)?.imageKey != image.imageKey) {
-        continue;
+      final source = provider.position;
+      final int? index;
+      if (crossChapter) {
+        index = _waterfallFlow.imageIndexOf(source, imageKey: image.imageKey);
+        if (index == null) continue;
+      } else {
+        index = source.imageNumber;
+        if (source.chapter != currentChapter ||
+            source.chapterId != chapterId ||
+            index < 1 ||
+            index > images.length ||
+            images[index - 1] != image.imageKey) {
+          continue;
+        }
       }
       final imageBounds = MatrixUtils.transformRect(
         box.getTransformTo(listViewport),
@@ -572,13 +590,16 @@ class ContinuousModeState extends State<ReaderContinuousView>
       );
       final clipped = imageBounds.intersect(Offset.zero & listViewport.size);
       if (clipped.isEmpty) continue;
-      final transform = listViewport.getTransformTo(viewport);
+      if (!identical(previousViewport, listViewport)) {
+        previousViewport = listViewport;
+        transform = listViewport.getTransformTo(viewport);
+      }
       final fullBounds = MatrixUtils.transformRect(transform, imageBounds);
       final bounds = MatrixUtils.transformRect(transform, clipped);
       final visible = bounds.intersect(Offset.zero & viewport.size);
       yield (
         index: index,
-        image: image,
+        image: provider,
         bounds: bounds,
         loading: state.autoReadingImageState == AutoReadingImageState.loading,
         fullyVisible:
@@ -1106,7 +1127,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
       child: ComicImage(
         // Match Prime's bilinear filtering while large pages are moving.
         filterQuality: FilterQuality.low,
-        image: ReaderDisplayImageProvider(image, widget.imageWork),
+        image: _FlowImageProvider(image, widget.imageWork, imageRef.position),
         width: double.infinity,
         verticalOverflowBuilder: data.vertical ? null : _buildTallImage,
         fit: BoxFit.contain,
@@ -1604,9 +1625,11 @@ class ContinuousModeState extends State<ReaderContinuousView>
 
   @override
   ReaderImageRead? getImageReadByOffset(Offset offset) {
-    final image = _imageAt(offset);
-    if (image == null) return null;
+    final provider = _imageAt(offset);
+    if (provider == null) return null;
+    final image = provider.image;
     return ReaderImageRead(
+      chapter: provider.position.chapter,
       address: ReaderImageAddress(
         imageKey: image.imageKey,
         sourceKey: image.sourceKey,
@@ -1620,8 +1643,12 @@ class ContinuousModeState extends State<ReaderContinuousView>
 
   @override
   int? getImageIndexByOffset(Offset offset) {
-    final image = _imageAt(offset);
-    if (image == null || image.eid != widget.chapterId(currentChapter)) {
+    final provider = _imageAt(offset);
+    if (provider == null || provider.position.chapter != currentChapter) {
+      return null;
+    }
+    final image = provider.image;
+    if (image.eid != widget.chapterId(currentChapter)) {
       return null;
     }
     final index = image.page - 1;
@@ -1632,7 +1659,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
         : null;
   }
 
-  ReaderImageProvider? _imageAt(Offset offset) {
+  _FlowImageProvider? _imageAt(Offset offset) {
     if (_disposed || !mounted) return null;
     final viewport = context.findRenderObject();
     if (viewport is! RenderBox || !viewport.attached || !viewport.hasSize) {
@@ -1642,7 +1669,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
     final viewportBounds = Offset.zero & viewport.size;
     if (!viewportBounds.contains(point)) return null;
 
-    ReaderImageProvider? marginImage;
+    _FlowImageProvider? marginImage;
     for (final candidate in _visibleImageBounds(viewport)) {
       final bounds = candidate.bounds.intersect(viewportBounds);
       if (!bounds.isFinite || bounds.isEmpty) continue;

@@ -7,11 +7,14 @@ import 'image_position.dart';
 class ReaderImageRead {
   const ReaderImageRead({
     required this.address,
+    required this.chapter,
     required this.imageNumber,
     required this.readBytes,
   });
 
   final ReaderImageAddress address;
+  // One-based reader chapter. Source IDs can repeat in other groups.
+  final int chapter;
   final int imageNumber;
   final Future<Uint8List?> Function(ReaderImageAddress) readBytes;
 

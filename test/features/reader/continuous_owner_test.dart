@@ -127,6 +127,7 @@ void main() {
           state.getImageReadByOffset(nextPoint)?.address.chapterId,
           'id-2',
         );
+        expect(state.getImageReadByOffset(nextPoint)?.chapter, 2);
         expect(state.getImageReadByOffset(nextPoint)?.imageNumber, 1);
         await tester.runAsync(() => state.getImageByOffset(nextPoint));
         expect(fixture.reads.single.chapterId, 'id-2');
@@ -147,6 +148,25 @@ void main() {
       }
     },
   );
+
+  testWidgets('a repeated source ID still selects the visible group', (
+    tester,
+  ) async {
+    final fixture = _Fixture()..repeatId = true;
+    try {
+      await fixture.mount(tester);
+      final flow = fixture.state;
+      expect(fixture.navigation.toPage(3, animated: false), isTrue);
+      await fixture.waitForImages(tester);
+      expect(fixture.loads, [2]);
+      flow.itemScrollController.jumpTo(index: 4);
+      await fixture.waitForImages(tester);
+      flow.onPositionChanged();
+      expect((flow.currentChapter, flow.currentPage), (2, 1));
+    } finally {
+      await fixture.dispose(tester);
+    }
+  });
 
   testWidgets('owner replacement releases the old navigation frame hold', (
     tester,
@@ -418,6 +438,7 @@ class _Fixture {
   final Size size;
   final double textScale;
   var comicId = 'book';
+  var repeatId = false;
   final reads = <ReaderImageAddress>[];
   late final File file = File('${directory.path}/page.png')
     ..writeAsBytesSync(
@@ -477,7 +498,7 @@ class _Fixture {
           loads.add(chapter);
           return load?.call(chapter, scope) ?? Future.value([imageKey]);
         },
-        chapterId: (chapter) => 'id-$chapter',
+        chapterId: (chapter) => repeatId ? 'shared' : 'id-$chapter',
         chapterTitle: (chapter) => 'Title $chapter',
         onViewportChanged: viewport.update,
         onUpdate: () {},

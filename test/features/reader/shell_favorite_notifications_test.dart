@@ -175,10 +175,23 @@ void main() {
       final phone = tester.widget<ReaderBottomBar>(toolbar);
       expect(find.byIcon(Icons.favorite), findsOneWidget);
       final before = reads;
+      expect(
+        shell.currentState!.updatePageNavigation(
+          chapter: 2,
+          page: page,
+          animating: false,
+          onCommentsPage: false,
+          readProgress: progress,
+        ),
+        isFalse,
+        reason: 'A new chapter can start on the same page as the last one',
+      );
+      expect(reads, before);
       page = 3;
       pending = Completer<bool>();
       expect(
-        shell.currentState!.updateGalleryNavigation(
+        shell.currentState!.updatePageNavigation(
+          chapter: 1,
           page: page,
           animating: false,
           onCommentsPage: false,

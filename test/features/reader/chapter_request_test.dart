@@ -39,6 +39,10 @@ void main() {
       source['second']!.clear();
       final scope = RequestScope();
       try {
+        expect(request.chapterId(2), 'same');
+        expect(request.chapterId(2), 'same');
+        expect(request.chapterId(3), '0');
+        expect(request.chapterId(1), 'same');
         expect(request.chapterTitle(1), 'First');
         expect(request.chapterTitle(2), 'Second');
         expect(await request.load(2, scope), ['same']);

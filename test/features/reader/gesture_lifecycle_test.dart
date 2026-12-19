@@ -53,6 +53,7 @@ class _Viewport implements ReaderImageViewController {
       comicId: 'book',
       chapterId: 'chapter',
     ),
+    chapter: 1,
     imageNumber: 2,
     readBytes: (_) => getImageByOffset(point),
   );
