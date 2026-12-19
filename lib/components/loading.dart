@@ -407,6 +407,21 @@ class _FiveDotLoadingAnimationState extends State<FiveDotLoadingAnimation>
     super.dispose();
   }
 
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: _LoadingDotsPainter.preferredSize,
+        painter: _LoadingDotsPainter(_controller),
+      ),
+    );
+  }
+}
+
+class _LoadingDotsPainter extends CustomPainter {
+  _LoadingDotsPainter(this.motion) : super(repaint: motion);
+
+  final Animation<double> motion;
   static const _colors = [
     Colors.red,
     Colors.green,
@@ -414,43 +429,36 @@ class _FiveDotLoadingAnimationState extends State<FiveDotLoadingAnimation>
     Colors.yellow,
     Colors.purple,
   ];
-
-  static const _padding = 12.0;
-
-  static const _dotSize = 12.0;
-
-  static const _height = 24.0;
+  static const _gap = 12.0;
+  static const _diameter = 12.0;
+  static const preferredSize = Size(_diameter * 5 + _gap * 6, 24);
 
   @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return SizedBox(
-          width: _dotSize * 5 + _padding * 6,
-          height: _height,
-          child: Stack(children: List.generate(5, (index) => buildDot(index))),
-        );
-      },
-    );
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint();
+    const radius = _diameter / 2;
+    final value = motion.value;
+    final clip =
+        size.width < preferredSize.width || size.height < preferredSize.height;
+    if (clip) {
+      canvas.save();
+      canvas.clipRect(Offset.zero & size);
+    }
+    for (var i = 0; i < _colors.length; i++) {
+      final phase = (value - i * .8).clamp(0, 2);
+      final rise =
+          math.sin(math.pi / 2 * phase) * (preferredSize.height - _diameter);
+      final x = i * (_diameter + _gap) + _gap + radius;
+      canvas.drawCircle(
+        Offset(x, size.height - rise - radius),
+        radius,
+        paint..color = _colors[i],
+      );
+    }
+    if (clip) canvas.restore();
   }
 
-  Widget buildDot(int index) {
-    var value = _controller.value;
-    var startValue = index * 0.8;
-    return Positioned(
-      left: index * _dotSize + (index + 1) * _padding,
-      bottom:
-          (math.sin(math.pi / 2 * (value - startValue).clamp(0, 2))) *
-          (_height - _dotSize),
-      child: Container(
-        width: _dotSize,
-        height: _dotSize,
-        decoration: BoxDecoration(
-          color: _colors[index],
-          shape: BoxShape.circle,
-        ),
-      ),
-    );
-  }
+  @override
+  bool shouldRepaint(_LoadingDotsPainter oldDelegate) =>
+      motion != oldDelegate.motion;
 }

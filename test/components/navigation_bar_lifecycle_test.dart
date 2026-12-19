@@ -20,6 +20,139 @@ class _TrackedAnimation extends AnimationController {
 }
 
 void main() {
+  testWidgets(
+    'a moving rail keeps its navigator and only switches chrome at the boundary',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(390, 700);
+      addTearDown(tester.view.reset);
+      final pane = GlobalKey<NaviPaneState>();
+      final navigator = GlobalKey<NavigatorState>();
+      final observer = NaviObserver();
+      var pages = 0;
+      var icons = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: NaviPane(
+            key: pane,
+            paneItems: [
+              for (var i = 0; i < 5; i++)
+                PaneItemEntry(
+                  label: 'Tab $i',
+                  icon: Icons.home_outlined,
+                  activeIcon: Icons.home,
+                  iconBuilder: (_, icon) {
+                    icons++;
+                    return icon;
+                  },
+                ),
+            ],
+            paneActions: const [],
+            pageBuilder: (i) {
+              pages++;
+              return Text('Page $i');
+            },
+            observer: observer,
+            navigatorKey: navigator,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = pane.currentState!;
+      final route = observer.routes.single;
+      final bar = find.byKey(const ValueKey('navi-bottom-bar'));
+      for (final width in [812.0, 1366.0, 812.0, 390.0]) {
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pump();
+        final original = navigator.currentWidget;
+        icons = 0;
+        pages = 0;
+        var ticks = 0;
+        while (state.controller.isAnimating && ticks++ < 40) {
+          await tester.pump(const Duration(microseconds: 8333));
+          expect(navigator.currentWidget, same(original));
+          final value = state.controller.value;
+          expect(bar, value < 2 ? findsOneWidget : findsNothing);
+          final left =
+              72 * (value - 1).clamp(0, 1) + 152 * (value - 2).clamp(0, 1);
+          expect(
+            tester.getRect(find.byKey(navigator)).left,
+            closeTo(left, .001),
+          );
+        }
+        expect(ticks, inInclusiveRange(2, 39));
+        expect(icons, lessThanOrEqualTo(5));
+        expect(pages, lessThanOrEqualTo(1));
+        expect(observer.routes.single, same(route));
+        expect(
+          find.text('Tab 4'),
+          width == 1366 ? findsOneWidget : findsNothing,
+        );
+      }
+    },
+  );
+
+  testWidgets('tapping back mid-transition reverses the current highlight', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 700);
+    addTearDown(tester.view.reset);
+    final pane = GlobalKey<NaviPaneState>();
+    var icons = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: NaviPane(
+          key: pane,
+          paneItems: [
+            for (var i = 0; i < 2; i++)
+              PaneItemEntry(
+                label: 'Tab $i',
+                icon: Icons.home_outlined,
+                activeIcon: Icons.home,
+                iconBuilder: (_, icon) {
+                  icons++;
+                  return KeyedSubtree(key: ValueKey('icon-$i'), child: icon);
+                },
+              ),
+          ],
+          paneActions: const [],
+          pageBuilder: (i) => Text('Page $i'),
+          observer: NaviObserver(),
+          navigatorKey: GlobalKey<NavigatorState>(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final second = find.descendant(
+      of: find.byKey(const ValueKey('navi-bottom-bar')),
+      matching: find.byKey(const ValueKey('icon-1')),
+    );
+    double width() => tester
+        .element(second)
+        .findAncestorWidgetOfExactType<Container>()!
+        .constraints!
+        .maxWidth;
+    expect(width(), 32);
+    pane.currentState!.updatePage(1);
+    await tester.pump();
+    icons = 0;
+    await tester.pump(const Duration(milliseconds: 60));
+    final halfway = width();
+    expect(halfway, inExclusiveRange(32, 64));
+    expect(icons, 0);
+    pane.currentState!.updatePage(0);
+    await tester.pump();
+    expect(width(), closeTo(halfway, .001));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(width(), lessThan(halfway));
+    await tester.pumpAndSettle();
+    expect(width(), 32);
+    expect(find.text('Page 0'), findsOneWidget);
+  });
+
   test(
     'observer notifications tolerate listener removal and defer new listeners',
     () {

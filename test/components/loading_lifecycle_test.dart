@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +33,48 @@ class _ProbeState extends LoadingState<_Probe, String> {
 }
 
 void main() {
+  testWidgets('loading dots move without rebuilding or changing their bounds', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(child: ListLoadingIndicator()),
+      ),
+    );
+    final dots = find.byType(FiveDotLoadingAnimation);
+    expect(tester.getSize(dots), const Size(132, 24));
+    final canvas = find.descendant(
+      of: dots,
+      matching: find.byType(CustomPaint),
+    );
+    expect(
+      canvas,
+      paints
+        ..circle(x: 18, y: 18, radius: 6, color: Colors.red)
+        ..circle(x: 42, y: 18, radius: 6, color: Colors.green)
+        ..circle(x: 66, y: 18, radius: 6, color: Colors.blue)
+        ..circle(x: 90, y: 18, radius: 6, color: Colors.yellow)
+        ..circle(x: 114, y: 18, radius: 6, color: Colors.purple),
+    );
+    final paint = tester.widget<CustomPaint>(canvas);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(tester.widget<CustomPaint>(canvas), same(paint));
+    expect(
+      canvas,
+      paints..circle(
+        x: 18,
+        y: 18 - 12 * math.sin(.65 * math.pi / 2),
+        radius: 6,
+        color: Colors.red,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1050));
+    expect(canvas, paints..circle(x: 18, y: 18, radius: 6, color: Colors.red));
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.binding.transientCallbackCount, 0);
+  });
+
   Widget host(_Probe child) => MaterialApp(home: child);
 
   testWidgets('unmount cancels request and ignores late success', (

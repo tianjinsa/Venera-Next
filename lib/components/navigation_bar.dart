@@ -264,6 +264,16 @@ class NaviPaneState extends State<NaviPane>
 
   static const _kTopBarHeight = 48.0;
 
+  // The nested route only changes chrome when the rail takes over.
+  bool _showBars = true;
+
+  void _syncBars() {
+    final visible = controller.value < 2;
+    if (visible == _showBars) return;
+    _showBars = visible;
+    mainViewUpdateHandler?.call();
+  }
+
   void onNavigatorStateChange() {
     onRebuild(context);
   }
@@ -291,7 +301,7 @@ class NaviPaneState extends State<NaviPane>
       lowerBound: 0,
       upperBound: 3,
       vsync: this,
-    );
+    )..addListener(_syncBars);
     widget.observer.addListener(onNavigatorStateChange);
     super.initState();
   }
@@ -364,6 +374,10 @@ class NaviPaneState extends State<NaviPane>
         right: math.max(padding.right, gestures.right),
       );
     }
+    // Reuse the two rail layouts for this build only. Theme, safe-area,
+    // focus, tab and observer changes still get fresh widget configurations.
+    late final folded = _tvFocusRegion(_buildRail(showTitle: false));
+    late final expanded = _tvFocusRegion(_buildRail(showTitle: true));
     return _NaviPopScope(
       action: () {
         if (appNavigation.mainNavigatorKey!.currentState!.canPop()) {
@@ -375,22 +389,24 @@ class NaviPaneState extends State<NaviPane>
       popGesture: App.isIOS && context.width >= changePoint,
       child: AnimatedBuilder(
         animation: controller,
+        child: buildMainView(),
         builder: (context, child) {
           final value = controller.value;
+          final extraWidth =
+              (_kSideBarWidth - _kFoldedSideBarWidth) * (value - 2).clamp(0, 1);
           Widget content = Stack(
             children: [
               Positioned(
                 left: _kFoldedSideBarWidth * ((value - 2.0).clamp(-1.0, 0.0)),
                 top: 0,
                 bottom: 0,
-                child: _tvFocusRegion(buildLeft()),
+                width: _kFoldedSideBarWidth + extraWidth,
+                child: value == 3 ? expanded : folded,
               ),
               Positioned.fill(
                 left:
-                    _kFoldedSideBarWidth * ((value - 1).clamp(0, 1)) +
-                    (_kSideBarWidth - _kFoldedSideBarWidth) *
-                        ((value - 2).clamp(0, 1)),
-                child: buildMainView(),
+                    _kFoldedSideBarWidth * (value - 1).clamp(0, 1) + extraWidth,
+                child: child!,
               ),
             ],
           );
@@ -578,82 +594,72 @@ class NaviPaneState extends State<NaviPane>
     );
   }
 
-  Widget buildLeft() {
-    final value = controller.value;
+  Widget _buildRail({required bool showTitle}) {
     final topPadding = MediaQuery.paddingOf(context).top;
     final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
     final dividerColor = Theme.of(context).colorScheme.outlineVariant;
     const paddingHorizontal = 12.0;
-    return Material(
-      child: SizedBox(
-        width:
-            _kFoldedSideBarWidth +
-            (_kSideBarWidth - _kFoldedSideBarWidth) * ((value - 2).clamp(0, 1)),
-        height: double.infinity,
-        child: Stack(
+    final tv = TvNavigation.enabledOf(context);
+    final entries = Column(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                paddingHorizontal,
-                topPadding + 16,
-                paddingHorizontal,
-                bottomPadding + 16,
+            for (var i = 0; i < widget.paneItems.length; i++)
+              _SideNaviWidget(
+                key: ValueKey(i),
+                autofocus: tv && i == 0,
+                enabled: currentPage == i,
+                entry: widget.paneItems[i],
+                showTitle: showTitle,
+                onTap: () => updatePage(i),
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  primary: false,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: constraints.maxHeight,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: List<Widget>.generate(
-                            widget.paneItems.length,
-                            (index) => _SideNaviWidget(
-                              autofocus:
-                                  TvNavigation.enabledOf(context) && index == 0,
-                              enabled: currentPage == index,
-                              entry: widget.paneItems[index],
-                              showTitle: value == 3,
-                              onTap: () {
-                                updatePage(index);
-                              },
-                              key: ValueKey(index),
-                            ),
-                          ),
-                        ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: List<Widget>.generate(
-                            widget.paneActions.length,
-                            (index) => _PaneActionWidget(
-                              entry: widget.paneActions[index],
-                              showTitle: value == 3,
-                              key: ValueKey(index + widget.paneItems.length),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          ],
+        ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < widget.paneActions.length; i++)
+              _PaneActionWidget(
+                key: ValueKey(i + widget.paneItems.length),
+                entry: widget.paneActions[i],
+                showTitle: showTitle,
+              ),
+          ],
+        ),
+      ],
+    );
+    return Material(
+      child: Stack(
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              paddingHorizontal,
+              topPadding + 16,
+              paddingHorizontal,
+              bottomPadding + 16,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                primary: false,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: entries,
                 ),
               ),
             ),
-            Positioned(
-              top: topPadding,
-              right: 0,
-              bottom: 0,
-              child: ColoredBox(
-                color: dividerColor,
-                child: const SizedBox(width: 1),
-              ),
+          ),
+          Positioned(
+            top: topPadding,
+            right: 0,
+            bottom: 0,
+            child: ColoredBox(
+              color: dividerColor,
+              child: const SizedBox(width: 1),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -787,9 +793,9 @@ class _SingleBottomNaviWidgetState extends State<_SingleBottomNaviWidget>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled != widget.enabled) {
       if (widget.enabled) {
-        controller.forward(from: 0);
+        controller.forward();
       } else {
-        controller.reverse(from: 1);
+        controller.reverse();
       }
     }
   }
@@ -806,46 +812,42 @@ class _SingleBottomNaviWidgetState extends State<_SingleBottomNaviWidget>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, child) {
-        return MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (details) => setState(() => isHovering = true),
-          onExit: (details) => setState(() => isHovering = false),
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: widget.onTap,
-            child: buildContent(),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget buildContent() {
-    final value = controller.value;
-    final colorScheme = Theme.of(context).colorScheme;
-    final icon = widget.entry.buildIcon(context, widget.enabled);
-    return Center(
-      child: Container(
-        width: 64,
-        height: 28,
-        decoration: BoxDecoration(
-          borderRadius: const BorderRadius.all(Radius.circular(32)),
-          color: isHovering ? colorScheme.surfaceContainer : Colors.transparent,
-        ),
+    final colors = Theme.of(context).colorScheme;
+    const radius = BorderRadius.all(Radius.circular(32));
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => isHovering = true),
+      onExit: (_) => setState(() => isHovering = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: widget.onTap,
         child: Center(
           child: Container(
-            width: 32 + value * 32,
+            width: 64,
             height: 28,
             decoration: BoxDecoration(
-              borderRadius: const BorderRadius.all(Radius.circular(32)),
-              color: value != 0
-                  ? colorScheme.secondaryContainer
-                  : Colors.transparent,
+              borderRadius: radius,
+              color: isHovering ? colors.surfaceContainer : Colors.transparent,
             ),
-            child: Center(child: icon),
+            child: Center(
+              child: AnimatedBuilder(
+                animation: controller,
+                child: Center(
+                  child: widget.entry.buildIcon(context, widget.enabled),
+                ),
+                builder: (context, icon) => Container(
+                  width: 32 + controller.value * 32,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    color: controller.value != 0
+                        ? colors.secondaryContainer
+                        : Colors.transparent,
+                  ),
+                  child: icon,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -1054,7 +1056,7 @@ class _NaviMainViewState extends State<_NaviMainView> {
 
   @override
   Widget build(BuildContext context) {
-    final shouldShowAppBar = state.controller.value < 2;
+    final shouldShowAppBar = state._showBars;
     final mobile = MobileUi.enabledOf(context);
     final useMobileDock =
         mobile &&
