@@ -16,38 +16,16 @@ class ChapterSwipeIndicator extends StatelessWidget {
 
   final bool isPrev;
 
-  double get _progress {
-    final positions = controller?.positions;
-    if (positions == null || positions.length != 1) return 0;
-    final position = positions.single;
-    if (!position.hasPixels || !position.hasContentDimensions) return 0;
-    final offset = isPrev
-        ? position.minScrollExtent - position.pixels
-        : position.pixels - position.maxScrollExtent;
-    return offset.isFinite
-        ? (offset / chapterSwipeThreshold).clamp(0.0, 1.0)
-        : 0;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final scroll = controller;
-    if (scroll == null) return _buildIndicator(context);
-    // Flutter owns this subscription; the scroll controller belongs to the view.
-    return ListenableBuilder(
-      listenable: scroll,
-      builder: (context, _) => _buildIndicator(context),
-    );
-  }
-
-  Widget _buildIndicator(BuildContext context) {
     final msg = isPrev
         ? "Swipe down for previous chapter".tl
         : "Swipe up for next chapter".tl;
 
     return CustomPaint(
       painter: _ProgressPainter(
-        value: _progress,
+        controller: controller,
+        isPrev: isPrev,
         backgroundColor: context.colorScheme.surfaceContainerLow,
         color: context.colorScheme.surfaceContainerHighest,
       ),
@@ -68,17 +46,32 @@ class ChapterSwipeIndicator extends StatelessWidget {
 }
 
 class _ProgressPainter extends CustomPainter {
-  final double value;
+  final ScrollController? controller;
+  final bool isPrev;
 
   final Color backgroundColor;
 
   final Color color;
 
   const _ProgressPainter({
-    required this.value,
+    required this.controller,
+    required this.isPrev,
     required this.backgroundColor,
     required this.color,
-  });
+  }) : super(repaint: controller);
+
+  double get _progress {
+    final positions = controller?.positions;
+    if (positions == null || positions.length != 1) return 0;
+    final position = positions.single;
+    if (!position.hasPixels || !position.hasContentDimensions) return 0;
+    final offset = isPrev
+        ? position.minScrollExtent - position.pixels
+        : position.pixels - position.maxScrollExtent;
+    return offset.isFinite
+        ? (offset / chapterSwipeThreshold).clamp(0.0, 1.0)
+        : 0;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -95,7 +88,7 @@ class _ProgressPainter extends CustomPainter {
       RRect.fromLTRBR(
         0,
         0,
-        size.width * value,
+        size.width * _progress,
         size.height,
         Radius.circular(16),
       ),
@@ -106,7 +99,8 @@ class _ProgressPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) {
     return oldDelegate is! _ProgressPainter ||
-        oldDelegate.value != value ||
+        oldDelegate.controller != controller ||
+        oldDelegate.isPrev != isPrev ||
         oldDelegate.backgroundColor != backgroundColor ||
         oldDelegate.color != color;
   }

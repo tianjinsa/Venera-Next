@@ -35,48 +35,64 @@ class _ReaderChapterNavigationButtonState
     final icon = Icon(
       _pointsLeft ? Icons.arrow_back_ios_outlined : Icons.arrow_forward_ios,
     );
-    return AnimatedPositioned(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
-      right: 16 + MediaQuery.paddingOf(context).right,
-      bottom: visible ? 36 + MediaQuery.paddingOf(context).bottom : -58,
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: ExcludeFocus(
+    const size = 58.0;
+    final padding = MediaQuery.paddingOf(context);
+    final right = 16 + padding.right;
+    final bottom = visible ? 36 + padding.bottom : -size;
+    final button = IgnorePointer(
+      ignoring: !visible,
+      child: ExcludeFocus(
+        excluding: !visible,
+        child: ExcludeSemantics(
           excluding: !visible,
-          child: ExcludeSemantics(
-            excluding: !visible,
-            child: SizedBox.square(
-              dimension: 58,
-              child: widget.usePrism
-                  ? Center(
-                      child: prism.TonalButtonTheme(
-                        glass: prism.LiquidGlassScope.of(context),
-                        child: prism.IconButton(
-                          tooltip: label,
-                          onPressed: visible ? action!.select : null,
-                          icon: icon,
-                        ),
-                      ),
-                    )
-                  : Material(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(16),
-                      elevation: visible ? 2 : 0,
-                      child: IconButton(
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size.square(58),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          foregroundColor: colors.onPrimaryContainer,
-                        ),
+          child: SizedBox.square(
+            dimension: size,
+            child: widget.usePrism
+                ? Center(
+                    child: prism.TonalButtonTheme(
+                      glass: prism.LiquidGlassScope.of(context),
+                      child: prism.IconButton(
                         tooltip: label,
                         onPressed: visible ? action!.select : null,
                         icon: icon,
                       ),
                     ),
+                  )
+                : Material(
+                    color: colors.primaryContainer,
+                    borderRadius: BorderRadius.circular(16),
+                    elevation: visible ? 2 : 0,
+                    child: IconButton(
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size.square(size),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        foregroundColor: colors.onPrimaryContainer,
+                      ),
+                      tooltip: label,
+                      onPressed: visible ? action!.select : null,
+                      icon: icon,
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    // Keep the stack's layout fixed even during a reversal. The translation
+    // moves the hit target with the glyph; the gates above retire it on exit.
+    return Positioned.fill(
+      child: RepaintBoundary(
+        child: ClipRect(
+          child: Align(
+            alignment: Alignment.bottomRight,
+            child: AnimatedSlide(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              offset: Offset(-right / size, -bottom / size),
+              child: button,
             ),
           ),
         ),

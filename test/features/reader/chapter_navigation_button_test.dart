@@ -7,7 +7,106 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/reader/chapter_navigation.dart';
 import 'package:venera_next/features/reader/chapter_navigation_button.dart';
 
+class _ReadingStack extends Stack {
+  const _ReadingStack({required super.children}) : super(fit: StackFit.expand);
+  @override
+  RenderStack createRenderObject(BuildContext context) =>
+      _LayoutCounter(textDirection: Directionality.of(context));
+}
+
+class _LayoutCounter extends RenderStack {
+  _LayoutCounter({required super.textDirection}) : super(fit: StackFit.expand);
+  int layouts = 0;
+  int paints = 0;
+
+  @override
+  void performLayout() {
+    layouts++;
+    super.performLayout();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    paints++;
+    super.paint(context, offset);
+  }
+}
+
 void main() {
+  testWidgets('chapter button reverses without laying out the reading stack', (
+    tester,
+  ) async {
+    final changes = ValueNotifier(0);
+    final controller = ReaderChapterNavigationController(
+      onChanged: () => changes.value++,
+    );
+    final selected = <int>[];
+    final request = ReaderChapterNavigationRequest(
+      identity: Object(),
+      isCurrent: () => true,
+      canPrevious: true,
+      canNext: true,
+      reversed: false,
+      select: selected.add,
+    );
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              padding: EdgeInsets.only(right: 12, bottom: 26),
+            ),
+            child: Scaffold(
+              body: ValueListenableBuilder<int>(
+                valueListenable: changes,
+                builder: (_, _, _) => _ReadingStack(
+                  children: [
+                    const ColoredBox(color: Colors.black),
+                    ReaderChapterNavigationButton(action: controller.action),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final stack = tester.renderObject<_LayoutCounter>(
+        find.byType(_ReadingStack),
+      );
+      final icon = find.byType(IconButton);
+      double bottom() => tester.getRect(icon).bottom;
+      expect(bottom(), closeTo(658, .01));
+      controller.report(request, 1);
+      await tester.pump();
+      stack.layouts = stack.paints = 0;
+      for (var i = 1; i <= 9; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(bottom(), closeTo(658 - 120 * i / 18, .01));
+      }
+      final first = (stack.layouts, stack.paints);
+      expect(icon.hitTestable(), findsOneWidget);
+      controller.report(request, 0);
+      await tester.pump();
+      expect(bottom(), closeTo(598, .01));
+      expect(icon.hitTestable(), findsNothing);
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(bottom(), closeTo(628, .01));
+      controller.report(request, -1);
+      await tester.pump();
+      expect(bottom(), closeTo(628, .01));
+      await tester.pumpAndSettle();
+      expect(bottom(), closeTo(538, .01));
+      expect(tester.getRect(icon).right, closeTo(772, .01));
+      await tester.tap(icon);
+      expect(selected, [-1]);
+      expect(first, (0, 0));
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      changes.dispose();
+    }
+  });
+
   testWidgets(
     'hiding removes interaction immediately while the visual exit animates',
     (tester) async {
@@ -48,9 +147,7 @@ void main() {
         await tester.pump();
         expect(tester.getRect(find.byType(IconButton)).bottom, lessThan(600));
         expect(
-          tester
-              .widget<AnimatedPositioned>(find.byType(AnimatedPositioned))
-              .duration,
+          tester.widget<AnimatedSlide>(find.byType(AnimatedSlide)).duration,
           const Duration(milliseconds: 180),
         );
         expect(
@@ -177,9 +274,7 @@ void main() {
           final data = tester.getSemantics(button).getSemanticsData();
           expect(data.label + data.tooltip, contains('Next chapter'));
           expect(
-            tester
-                .widget<AnimatedPositioned>(find.byType(AnimatedPositioned))
-                .duration,
+            tester.widget<AnimatedSlide>(find.byType(AnimatedSlide)).duration,
             Duration.zero,
           );
           final colors = Theme.of(tester.element(button)).colorScheme;

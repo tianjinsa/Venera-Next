@@ -127,6 +127,28 @@ void main() {
     addTearDown(() => appdata.settings['language'] = language);
   });
 
+  testWidgets('overscroll repaints without rebuilding the chapter label', (
+    tester,
+  ) async {
+    final f = _Fixture(tester);
+    f.selected = f.first;
+    try {
+      await f.mount();
+      final label = find.text('Swipe down for previous chapter');
+      final original = tester.widget(label);
+      var rebuilt = 0;
+      for (var i = 1; i <= 20; i++) {
+        f.first.jumpTo(-i * 8.0);
+        await tester.pump();
+        if (!identical(original, tester.widget(label))) rebuilt++;
+      }
+      expect(await _filledPixels(tester), 200);
+      expect(rebuilt, 0);
+    } finally {
+      await f.dispose();
+    }
+  });
+
   testWidgets(
     'overscroll fills the matching edge and clamps at the threshold',
     (tester) async {
