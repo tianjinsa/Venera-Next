@@ -399,8 +399,8 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     if (widget.mobile) return _mobileContent(context, all);
     return Column(
       children: [
-        SizedBox(
-          height: 56,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
           child: Row(
             children: [
               const SizedBox(width: 16),
@@ -456,13 +456,16 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   '所选内容约 ${agentFormatBytes(_selectedBytes)}',
+                  textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TextButton(
                       key: const ValueKey('agent-history-select-all'),

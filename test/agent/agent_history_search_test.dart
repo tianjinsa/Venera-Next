@@ -36,14 +36,16 @@ AgentConversation _row(int index, {int bytes = 10}) => AgentConversation(
 );
 
 void main() {
-  for (final mobile in [false, true]) {
-    testWidgets('history protects selection while searching, mobile=$mobile', (
+  for (final (mobile, scale) in [(false, 1.0), (true, 1.0), (false, 2.0)]) {
+    testWidgets('history protects selection, mobile=$mobile, text=$scale', (
       tester,
     ) async {
       tester.view
         ..devicePixelRatio = 1
-        ..physicalSize = const Size(390, 844);
+        ..physicalSize = Size(mobile ? 390 : 240, 844);
       addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final search = TextEditingController(text: 'query');
       addTearDown(search.dispose);
       final original = _Rows(List.generate(1000, _row));
@@ -91,6 +93,12 @@ void main() {
       await tester.longPress(first);
       await tester.pumpAndSettle();
       final reads = original.reads;
+      expect(tester.getRect(all).overlaps(tester.getRect(delete)), isFalse);
+      expect(
+        tester.getRect(delete).right,
+        lessThanOrEqualTo(mobile ? 390 : 240),
+      );
+      expect(delete.hitTestable(), findsOneWidget);
       expect(find.text('所选内容约 10 B'), findsOneWidget);
       await tester.tap(second);
       await tester.pumpAndSettle();
