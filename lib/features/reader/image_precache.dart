@@ -51,18 +51,42 @@ class ReaderImagePrecache {
     Iterable<ReaderImageProvider> retain = const [],
   }) {
     if (_disposal != null) return;
-    final wanted = providers.toSet().toList();
+    if (_wanted.isEmpty &&
+        _pending.isEmpty &&
+        providers is List<ReaderImageProvider> &&
+        providers.isEmpty) {
+      return;
+    }
+    // Continuous scrolling reports an empty or single-image window on
+    // every position update. Neither needs a hash set for deduplication.
+    final List<ReaderImageProvider> wanted = switch (providers) {
+      [] => const [],
+      [final ReaderImageProvider item] => [item],
+      _ => providers.toSet().toList(),
+    };
     if (!listEquals(wanted, _wanted) || configuration != _configuration) {
       _attempted.clear();
     }
     _wanted = wanted;
     _configuration = configuration;
-    final retained = retain.toSet();
-    for (final entry in _pending.values.toList()) {
-      if (!wanted.contains(entry.provider) &&
-          !(_active.contains(entry) && retained.contains(entry.provider))) {
-        entry.task.cancel();
+    if (_pending.isNotEmpty) {
+      // A single active match already owns the only requested decode. Its
+      // release pumps the queue even if native cancellation is in progress.
+      if (wanted.length == 1 &&
+          _pending.length == 1 &&
+          _active.length == 1 &&
+          _active.single.provider == wanted.single) {
+        return;
       }
+      late final retained = retain.toSet();
+      for (final entry in _pending.values.toList()) {
+        if (!wanted.contains(entry.provider) &&
+            !(_active.contains(entry) && retained.contains(entry.provider))) {
+          entry.task.cancel();
+        }
+      }
+    } else if (wanted.isEmpty) {
+      return;
     }
     _startNext();
   }
@@ -158,6 +182,10 @@ class ReaderImagePrecache {
           continue;
         }
         if (!_enqueue(provider, _configuration)) break;
+      }
+      if (_active.length == _pending.length ||
+          _active.length >= concurrencyLimit) {
+        return;
       }
       // Use the latest direction's order, rather than old insertion order.
       final ordered = {

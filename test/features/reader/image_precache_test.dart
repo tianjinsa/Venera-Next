@@ -127,6 +127,36 @@ void main() {
     expect(BaseImageProvider.debugActiveLoadCount, 0);
   });
 
+  test(
+    'single-image windows own a snapshot and release stale queued work',
+    () async {
+      final bytes = Completer<Uint8List>();
+      releasePending.add(() {
+        if (!bytes.isCompleted) bytes.complete(_png);
+      });
+      final precache = owner(work());
+      final first = provider((_) => bytes.future);
+      final stale = provider((_) async => _png);
+      final next = provider((_) async => _png);
+      final window = [first];
+      precache.replace(window, ImageConfiguration.empty);
+      for (var i = 0; i < 30; i++) {
+        precache.replace(window, ImageConfiguration.empty);
+      }
+      expect(first.loads, 1);
+      precache.preload(stale, ImageConfiguration.empty);
+      precache.replace(window, ImageConfiguration.empty);
+      window[0] = next;
+      bytes.complete(_png);
+      for (var i = 0; i < 8; i++) {
+        await frame();
+      }
+      expect([first.loads, stale.loads, next.loads], [1, 0, 0]);
+      precache.replace(window, ImageConfiguration.empty);
+      expect(next.loads, 1);
+    },
+  );
+
   test('speculative reads are serial, bounded and deduplicated', () async {
     final bytes = Completer<Uint8List>();
     releasePending.add(() {

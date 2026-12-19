@@ -12,13 +12,15 @@ class ContinuousScrollController extends ScrollController {
   ContinuousScrollController(
     this.items, {
     required this.onPositionChanged,
+    this.onItemsChanged,
     this.canAnchor,
   }) : super(keepScrollOffset: false) {
-    items.addListener(syncPosition);
+    items.addListener(_itemsChanged);
   }
 
   final ValueListenable<Iterable<ItemPosition>> items;
   final VoidCallback onPositionChanged;
+  final VoidCallback? onItemsChanged;
   final bool Function(int index)? canAnchor;
   final _anchors = <_ContinuousScrollAnchorState>{};
   bool _scheduled = false;
@@ -184,8 +186,42 @@ class ContinuousScrollController extends ScrollController {
     SchedulerBinding.instance.ensureVisualUpdate();
   }
 
+  void _itemsChanged() {
+    syncPosition();
+    if (!_disposed) onItemsChanged?.call();
+  }
+
   void syncPosition() {
     if (_disposed) return;
+    final current = hasClients ? position : null;
+    final selected = _selectPosition(current);
+    _captureLayoutAnchor(selected);
+    if (identical(selected, current)) return;
+    if (current != null) detach(current);
+    if (selected != null) attach(selected);
+    onPositionChanged();
+    notifyListeners();
+  }
+
+  ScrollPosition? _selectPosition(ScrollPosition? current) {
+    // Most frames have just one live list, including the frame before the
+    // first bounds arrive. Avoid computing every row's transform to pick it.
+    ScrollPosition? sole;
+    for (final anchor in _anchors) {
+      if (!anchor.mounted) continue;
+      final scroll = Scrollable.maybeOf(anchor.context)?.position;
+      if (scroll == null) continue;
+      if (sole != null && !identical(sole, scroll)) {
+        return _matchPublishedBounds(current);
+      }
+      sole = scroll;
+    }
+    return sole;
+  }
+
+  // A long jump temporarily mounts two lists. Only the list matching the
+  // published geometry can take ownership. Keep the current one on a tie.
+  ScrollPosition? _matchPublishedBounds(ScrollPosition? current) {
     final expected = {for (final item in items.value) item.index: item};
     final matches = <ScrollPosition, int>{};
     final live = <ScrollPosition>{};
@@ -218,7 +254,6 @@ class ContinuousScrollController extends ScrollController {
         matches.update(scroll, (count) => count + 1, ifAbsent: () => 1);
       }
     }
-    final current = hasClients ? position : null;
     var selected = current;
     var best = matches[current] ?? 0;
     for (final entry in matches.entries) {
@@ -227,23 +262,14 @@ class ContinuousScrollController extends ScrollController {
         best = entry.value;
       }
     }
-    if (selected != null && !live.contains(selected)) selected = null;
-    // Item positions arrive after layout. A single live list has unambiguous
-    // ownership even before that notification; two animated lists do not.
-    if (selected == null && live.length == 1) selected = live.single;
-    _captureLayoutAnchor(selected);
-    if (identical(selected, current)) return;
-    if (current != null) detach(current);
-    if (selected != null) attach(selected);
-    onPositionChanged();
-    notifyListeners();
+    return live.contains(selected) ? selected : null;
   }
 
   @override
   void dispose() {
     _disposed = true;
     resetLayoutAnchor();
-    items.removeListener(syncPosition);
+    items.removeListener(_itemsChanged);
     _anchors.clear();
     for (final position in positions.toList()) {
       detach(position);

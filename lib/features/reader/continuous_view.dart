@@ -123,7 +123,11 @@ class ContinuousModeState extends State<ReaderContinuousView>
   var fingers = 0;
   bool disableScroll = false;
 
-  late List<bool> cached;
+  // A continuous viewport can survive replacement of its chapter images.
+  // The flags belong to the immutable list that supplied the page numbers.
+  List<String>? _downloadImages;
+  List<bool> _downloaded = const [];
+  (int, int, int?, int)? _waterfallWindow;
 
   late var _waterfall = _createWaterfall();
 
@@ -411,6 +415,7 @@ class ContinuousModeState extends State<ReaderContinuousView>
     _scrollController = ContinuousScrollController(
       itemPositionsListener.itemPositions,
       canAnchor: _isDecodedFlowImage,
+      onItemsChanged: _reportVisibleImages,
       onPositionChanged: () {
         _smoothPosition = null;
         _smoothGeneration++;
@@ -419,11 +424,9 @@ class ContinuousModeState extends State<ReaderContinuousView>
     )..addListener(onScroll);
     widget.onViewportChanged(this, true);
     _initSegments();
-    itemPositionsListener.itemPositions.addListener(onPositionChanged);
     _photoPositionSubscription = photoViewController.outputStateStream.listen(
       (_) => _schedulePositionUpdate(),
     );
-    cached = List.filled(maxPage + 2, false);
     _initialCacheTimer = Timer(
       const Duration(milliseconds: 100),
       () => cacheImages(currentPage),
@@ -474,6 +477,9 @@ class ContinuousModeState extends State<ReaderContinuousView>
       _scrollController?.resetLayoutAnchor();
       unawaited(_imageDownloads.dispose());
       _imageDownloads = ReaderImageDownloads(work: widget.imageWork);
+      _downloadImages = null;
+      _downloaded = const [];
+      _waterfallWindow = null;
       unawaited(_imagePrecache.dispose());
       _imagePrecache = ReaderImagePrecache(work: widget.imageWork);
       unawaited(_waterfall.dispose());
@@ -507,7 +513,6 @@ class ContinuousModeState extends State<ReaderContinuousView>
     unawaited(_waterfall.dispose());
     unawaited(_imageDownloads.dispose());
     unawaited(_imagePrecache.dispose());
-    itemPositionsListener.itemPositions.removeListener(onPositionChanged);
     unawaited(_photoPositionSubscription?.cancel());
     photoViewController.dispose();
     super.dispose();
@@ -613,7 +618,14 @@ class ContinuousModeState extends State<ReaderContinuousView>
 
   void onPositionChanged() {
     if (_disposed || !mounted) return;
+    // Zoom, image size and explicit navigation can change without a list
+    // notification. Published item bounds have already synced the owner.
     _scrollController?.syncPosition();
+    _reportVisibleImages();
+  }
+
+  void _reportVisibleImages() {
+    if (_disposed || !mounted) return;
     final viewport = context.findRenderObject();
     if (viewport is! RenderBox || !viewport.attached || !viewport.hasSize) {
       return;
@@ -692,9 +704,13 @@ class ContinuousModeState extends State<ReaderContinuousView>
             !visible.any((image) => image.loading)
         ? _imageRefAt(lastVisible + 1)
         : null;
-    _imagePrecache.replace([
-      if (next != null) _imageProvider(next),
-    ], createLocalImageConfiguration(context));
+    if (next == null) {
+      _imagePrecache.replace(const [], ImageConfiguration.empty);
+    } else {
+      _imagePrecache.replace([
+        _imageProvider(next),
+      ], createLocalImageConfiguration(context));
+    }
     if (crossChapter) {
       _ensureWaterfallImagesBefore(firstVisible);
       _ensureWaterfallImagesAfter(lastVisible);
@@ -913,24 +929,45 @@ class ContinuousModeState extends State<ReaderContinuousView>
 
   void cacheImages(int current) {
     if (!mounted ||
+        _disposed ||
+        preCacheCount <= 0 ||
         ReaderImageCachePolicy.precacheMode.value !=
             ReaderPrecacheMode.normal) {
       return;
     }
-    for (int i = current + 1; i <= current + preCacheCount; i++) {
-      if (crossChapter) {
-        var imageRef = _imageRefAt(i);
-        if (imageRef == null) continue;
-        var segment = _segmentOfChapter(imageRef.position.chapter);
-        if (segment != null &&
-            !segment.cached.contains(imageRef.position.imageNumber)) {
-          _predownload(imageRef);
-          segment.cached.add(imageRef.position.imageNumber);
+    final end = math.min(current + preCacheCount, _flowImageCount);
+    if (current >= end) return;
+    if (crossChapter) {
+      // Scrolling within a tall page reports the same window each frame.
+      // Appending can extend its end, prepending changes the first chapter,
+      // and navigation increments the revision even for equal-length lists.
+      final window = (
+        current,
+        end,
+        _waterfallFlow.firstChapter,
+        _waterfall.revision,
+      );
+      if (window == _waterfallWindow) return;
+      for (var i = current + 1; i <= end; i++) {
+        final ref = _imageRefAt(i);
+        if (ref == null) continue;
+        final segment = _segmentOfChapter(ref.position.chapter);
+        if (segment != null && segment.cached.add(ref.position.imageNumber)) {
+          _predownload(ref);
         }
-      } else if (i <= maxPage && !cached[i]) {
-        _predownload(_imageRefAt(i)!);
-        cached[i] = true;
       }
+      _waterfallWindow = window;
+      return;
+    }
+    final source = images;
+    if (!identical(source, _downloadImages)) {
+      _downloadImages = source;
+      _downloaded = List.filled(source.length + 1, false);
+    }
+    for (var i = current + 1; i <= end; i++) {
+      if (_downloaded[i]) continue;
+      _predownload(_imageRefAt(i)!);
+      _downloaded[i] = true;
     }
   }
 

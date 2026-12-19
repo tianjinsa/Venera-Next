@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:venera_next/features/reader/comic_image.dart';
 import 'package:venera_next/features/reader/continuous_data.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:venera_next/features/reader/continuous_scroll.dart';
 import 'package:venera_next/features/reader/continuous_view.dart';
 import 'package:venera_next/features/reader/display_image_provider.dart';
 import 'package:venera_next/features/reader/image_position.dart';
@@ -17,6 +19,86 @@ import 'package:venera_next/network/request_scope.dart';
 
 void main() {
   final binding = _FrameGateBinding();
+
+  testWidgets('only competing continuous lists need published geometry', (
+    tester,
+  ) async {
+    var reads = 0;
+    Iterable<ItemPosition> bounds(int index) sync* {
+      reads++;
+      yield ItemPosition(index: index, itemLeadingEdge: 0, itemTrailingEdge: 1);
+    }
+
+    final items = ValueNotifier<Iterable<ItemPosition>>(bounds(1));
+    final owner = ContinuousScrollController(items, onPositionChanged: () {});
+    final first = ScrollController(), second = ScrollController();
+    Widget list(ScrollController scroll, int index) => SizedBox(
+      height: 200,
+      child: ListView(
+        controller: scroll,
+        padding: EdgeInsets.zero,
+        children: [
+          ContinuousScrollAnchor(
+            controller: owner,
+            index: index,
+            child: const SizedBox(height: 200),
+          ),
+        ],
+      ),
+    );
+    Future<void> show(bool both) => tester.pumpWidget(
+      MaterialApp(
+        home: Column(children: [list(first, 1), if (both) list(second, 2)]),
+      ),
+    );
+    try {
+      await show(false);
+      expect(owner.position, same(first.position));
+      for (var i = 0; i < 20; i++) {
+        items.value = bounds(1);
+      }
+      expect(reads, 0);
+      await show(true);
+      items.value = bounds(2);
+      expect(owner.position, same(second.position));
+      items.value = bounds(1);
+      expect(owner.position, same(first.position));
+      expect(reads, greaterThanOrEqualTo(2));
+      items.value = bounds(2);
+      await show(false);
+      expect(owner.position, same(first.position));
+      final before = reads;
+      items.value = bounds(2);
+      expect(reads, before);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      owner.dispose();
+      first.dispose();
+      second.dispose();
+      items.dispose();
+    }
+  });
+
+  testWidgets('continuous preloading follows replacement image lists', (
+    tester,
+  ) async {
+    final fixture = _Fixture()
+      ..crossChapter = false
+      ..preloadCount = 4;
+    try {
+      await fixture.mount(tester);
+      final view = fixture.state;
+      view.cacheImages(1);
+      fixture.navigation.replaceChapterImages(List.filled(8, fixture.imageKey));
+      await tester.pumpWidget(fixture.build());
+      expect(fixture.state, same(view));
+      view.cacheImages(4);
+      await fixture.waitForImages(tester);
+      expect(tester.takeException(), isNull);
+    } finally {
+      await fixture.dispose(tester);
+    }
+  });
 
   testWidgets(
     'screen turns wait for the waterfall owner at a pending boundary',
@@ -438,6 +520,8 @@ class _Fixture {
   final Size size;
   final double textScale;
   var comicId = 'book';
+  bool crossChapter = true;
+  int preloadCount = 0;
   var repeatId = false;
   final reads = <ReaderImageAddress>[];
   late final File file = File('${directory.path}/page.png')
@@ -478,11 +562,11 @@ class _Fixture {
         data: ReaderContinuousData(
           vertical: true,
           reverse: false,
-          crossChapter: true,
+          crossChapter: crossChapter,
           firstChapter: true,
           lastChapter: false,
           maxChapter: 2,
-          preloadCount: 0,
+          preloadCount: preloadCount,
           splitWideImages: false,
           invertSplit: false,
           scrollSpeed: 1,
