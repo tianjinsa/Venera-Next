@@ -148,6 +148,49 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('keyboard insets reuse mobile conversation rows', (tester) async {
+    addTearDown(tester.view.resetViewInsets);
+    for (var i = 0; i < 4; i++) {
+      store.saveMessage(
+        AgentMessage(
+          id: 'ime-$i',
+          conversationId: controller.conversation.id,
+          role: 'user',
+          createdAt: i + 1,
+          state: 'done',
+          parts: [
+            {'type': 'text', 'text': '消息 $i'},
+          ],
+        ),
+      );
+    }
+    controller.reload();
+    await pumpAgent(tester, glass: 'standard');
+    SliverPadding tail() =>
+        tester.widget<CustomScrollView>(messages).slivers.last as SliverPadding;
+    final original = tail();
+    final position = tester
+        .widget<CustomScrollView>(messages)
+        .controller!
+        .position;
+    final before = tester.getRect(messages);
+    for (final height in [120.0, 180.0, 240.0, 300.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: height);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tail().child, same(original.child));
+    }
+    await tester.pumpAndSettle();
+    expect(tester.getRect(messages), before);
+    expect(
+      tail().padding.resolve(TextDirection.ltr).bottom,
+      greaterThan(original.padding.resolve(TextDirection.ltr).bottom + 180),
+    );
+    expect(position.extentAfter, lessThan(1));
+    expect(input.hitTestable(), findsOneWidget);
+    expect(tail().child, same(original.child));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'tab lays out at the tail or the saved reading position on its first frame',
     (tester) async {

@@ -35,6 +35,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool get enableTwoViews => context.width > 720;
 
+  // Keep the route indices shared by both layouts and external shortcuts.
+  static const _groupStarts = [0, 3, 7];
+
+  Duration get _motion => MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 200);
+
   final categories = <String>[
     "Explore",
     "Reading",
@@ -86,39 +93,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, animation) {
-                return LayoutBuilder(
-                  builder: (context, constrains) {
-                    return AnimatedBuilder(
-                      animation: animation,
-                      builder: (context, _) {
-                        var width = constrains.maxWidth;
-                        var value = animation.isForwardOrCompleted
-                            ? 1 - animation.value
-                            : 1;
-                        var left = width * value;
-                        return Stack(
-                          children: [
-                            Positioned(
-                              top: 0,
-                              bottom: 0,
-                              left: left,
-                              width: width,
-                              child: child,
-                            ),
-                          ],
-                        );
-                      },
-                    );
-                  },
-                );
-              },
-              child: buildRight(),
-            ),
-          ),
+          Expanded(child: buildRight()),
         ],
       );
     } else {
@@ -128,6 +103,16 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget buildLeft() {
     if (!enableTwoViews && MobileUi.enabledOf(context)) {
+      final rows = [
+        for (final (index, category) in categories.indexed)
+          SettingRow(
+            leading: Icon(icons[index], size: 22, color: colors.primary),
+            title: Text(category.tl),
+            trailing: const prism.GlyphIcon(prism.Glyphs.chevronForward),
+            onTap: () =>
+                context.to(() => _SettingsDetailPage(pageIndex: index)),
+          ),
+      ];
       return Column(
         children: [
           MobileToolbar(title: Text('Settings'.tl), showBack: true),
@@ -137,18 +122,18 @@ class _SettingsPageState extends State<SettingsPage> {
                 top: settingsPageInsets.top,
                 bottom: context.padding.bottom + settingsPageInsets.bottom,
               ),
-              children: settingGroup(context, [
-                for (final (index, category) in categories.indexed)
-                  SettingRow(
-                    leading: Icon(icons[index], size: 22),
-                    title: Text(category.tl),
-                    trailing: const prism.GlyphIcon(
-                      prism.Glyphs.chevronForward,
+              children: [
+                for (final (group, start) in _groupStarts.indexed) ...[
+                  if (group > 0) settingGroupGap,
+                  ...settingGroup(
+                    context,
+                    rows.sublist(
+                      start,
+                      _groupStarts.elementAtOrNull(group + 1),
                     ),
-                    onTap: () =>
-                        context.to(() => _SettingsDetailPage(pageIndex: index)),
                   ),
-              ]),
+                ],
+              ],
             ),
           ),
         ],
@@ -190,55 +175,70 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget buildCategories() {
-    Widget buildItem(String name, int id) {
-      final bool selected = id == currentPage;
+    final wide = enableTwoViews;
+    final radius = wide ? BorderRadius.circular(12) : BorderRadius.zero;
+    final duration = _motion;
 
-      Widget content = AnimatedContainer(
+    Widget buildItem(String name, int id) {
+      final selected = wide && id == currentPage;
+      final foreground = selected
+          ? colors.onPrimaryContainer
+          : colors.onSurface;
+
+      final content = AnimatedContainer(
         key: ValueKey(id),
-        duration: const Duration(milliseconds: 200),
+        duration: duration,
         width: double.infinity,
-        height: 46,
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? colors.primaryContainer.toOpacity(0.36) : null,
-          border: Border(
-            left: BorderSide(
-              color: selected ? colors.primary : Colors.transparent,
-              width: 2,
-            ),
-          ),
+          color: selected ? colors.primaryContainer : Colors.transparent,
+          borderRadius: radius,
         ),
         child: Row(
           children: [
-            Icon(icons[id]),
+            Icon(
+              icons[id],
+              size: 22,
+              color: selected ? foreground : colors.onSurfaceVariant,
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Text(
                 name,
-                style: ts.s16,
-                maxLines: 1,
+                style: ts.s16.copyWith(
+                  color: foreground,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                ),
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (selected) const Icon(Icons.arrow_right),
+            if (selected) Icon(Icons.arrow_right, color: foreground),
           ],
         ),
       );
 
       return Padding(
-        padding: enableTwoViews
-            ? const EdgeInsets.fromLTRB(8, 0, 8, 0)
+        padding: wide
+            ? EdgeInsets.fromLTRB(
+                8,
+                id > 0 && _groupStarts.contains(id) ? 8 : 0,
+                8,
+                0,
+              )
             : EdgeInsets.zero,
         child: ClickInkWell(
+          borderRadius: radius,
           onTap: () {
-            if (enableTwoViews) {
-              setState(() => currentPage = id);
+            if (wide) {
+              if (!selected) setState(() => currentPage = id);
             } else {
               context.to(() => _SettingsDetailPage(pageIndex: id));
             }
           },
-          child: content,
-        ).paddingVertical(4),
+          child: Semantics(selected: wide ? selected : null, child: content),
+        ).paddingVertical(2),
       );
     }
 
@@ -253,15 +253,27 @@ class _SettingsPageState extends State<SettingsPage> {
     if (currentPage == -1) {
       return const SizedBox();
     }
-    return Navigator(
-      onGenerateRoute: (settings) {
-        return PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) {
-            return _buildSettingsContent(currentPage);
-          },
-          transitionDuration: Duration.zero,
-        );
-      },
+    final page = currentPage;
+    // The nested route owns the selected category. Translate its painted
+    // surface without re-laying out a full-width Stack on every tick.
+    return ClipRect(
+      child: TweenAnimationBuilder<Offset>(
+        key: ValueKey(page),
+        tween: Tween(begin: const Offset(1, 0), end: Offset.zero),
+        curve: Curves.easeOutCubic,
+        duration: _motion,
+        builder: (_, offset, child) =>
+            FractionalTranslation(translation: offset, child: child),
+        child: RepaintBoundary(
+          child: Navigator(
+            onGenerateRoute: (settings) => PageRouteBuilder(
+              settings: settings,
+              pageBuilder: (_, _, _) => _buildSettingsContent(page),
+              transitionDuration: Duration.zero,
+            ),
+          ),
+        ),
+      ),
     );
   }
 

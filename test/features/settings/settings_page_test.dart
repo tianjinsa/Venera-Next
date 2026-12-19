@@ -29,6 +29,63 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('wide settings switches detail routes on every selection', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1000, 780);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+    await tester.tap(find.byIcon(Icons.color_lens));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppearanceSettings), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.public));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final mid = tester.getTopLeft(find.byType(NetworkSettings)).dx;
+    await tester.pumpAndSettle();
+    final end = tester.getTopLeft(find.byType(NetworkSettings)).dx;
+    expect(mid, greaterThan(end));
+    expect(mid, lessThan(1000));
+    expect(find.byType(NetworkSettings), findsOneWidget);
+    expect(find.byType(AppearanceSettings), findsNothing);
+    await tester.tap(find.byIcon(Icons.color_lens));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppearanceSettings), findsOneWidget);
+    expect(find.byType(NetworkSettings), findsNothing);
+  });
+
+  testWidgets('wide settings honors reduced motion and exposes selection', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1000, 780);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(size: Size(1000, 780), disableAnimations: true),
+          child: SettingsPage(initialPage: 3),
+        ),
+      ),
+    );
+    final start = tester.getTopLeft(find.byType(AppearanceSettings)).dx;
+    expect(start, lessThan(300));
+    await tester.tap(find.byIcon(Icons.public));
+    await tester.pump();
+    expect(tester.getTopLeft(find.byType(NetworkSettings)).dx, start);
+    expect(find.byType(AppearanceSettings), findsNothing);
+    final selected = find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.selected == true,
+    );
+    expect(
+      find.descendant(of: selected, matching: find.byIcon(Icons.public)),
+      findsOneWidget,
+    );
+  });
+
   Future<void> showMobile(WidgetTester tester, Widget page) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -55,6 +112,25 @@ void main() {
   double gap(WidgetTester tester, int index) =>
       tester.getTopLeft(cards.at(index + 1)).dy -
       tester.getBottomLeft(cards.at(index)).dy;
+
+  testWidgets(
+    'mobile settings separates navigation groups and preserves destinations',
+    (tester) async {
+      await showMobile(tester, const SettingsPage());
+      expect(cards, findsNWidgets(9));
+      for (var i = 0; i < 8; i++) {
+        expect(gap(tester, i), i == 2 || i == 6 ? settingGroupSpacing : 0);
+      }
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppearanceSettings), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Network'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NetworkSettings), findsOneWidget);
+    },
+  );
 
   testWidgets('mobile appearance keeps related rows joined and home separate', (
     tester,

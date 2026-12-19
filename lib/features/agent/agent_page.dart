@@ -882,6 +882,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
           ? _turnStarts.length - (controller.busy ? 1 : 0)
           : 0;
     }
+    final buildMessages = _messageBuilder(controller, model);
     return Column(
       children: [
         if (MobileUi.enabledOf(context))
@@ -980,7 +981,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         Expanded(
           child: MobileUi.enabledOf(context)
               ? AgentChatOverlay(
-                  body: (clearance) => _messages(controller, model, clearance),
+                  body: buildMessages,
                   controls: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -992,7 +993,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
                 )
               : Column(
                   children: [
-                    Expanded(child: _messages(controller, model, 0)),
+                    Expanded(child: buildMessages(0)),
                     ..._actions(controller),
                     AgentFloatingComposer(
                       child: Material(
@@ -1014,33 +1015,37 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _messages(
+  Widget Function(double) _messageBuilder(
     AgentController controller,
     AgentModel? model,
-    double bottomClearance,
-  ) => controller.messages.isEmpty
-      ? Padding(
-          padding: EdgeInsets.only(bottom: bottomClearance),
-          child: _empty(model == null),
-        )
-      : Listener(
-          key: ValueKey(controller.conversation.id),
-          // Holding a fling is not reported as an active scroll, but
-          // must still keep streaming output from moving the viewport.
-          onPointerDown: (event) => _scrollPointers.add(event.pointer),
-          onPointerUp: _onScrollPointerEnd,
-          onPointerCancel: _onScrollPointerEnd,
-          child: NotificationListener<ScrollMetricsNotification>(
-            onNotification: _onMessageMetrics,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onMessageScroll,
-              child: AgentMarkdownScope(
-                queue: _markdown!,
-                child: _timeline(controller, bottomClearance),
-              ),
-            ),
+  ) {
+    if (controller.messages.isEmpty) {
+      final empty = _empty(model == null);
+      return (clearance) => Padding(
+        padding: EdgeInsets.only(bottom: clearance),
+        child: empty,
+      );
+    }
+    final timeline = _timeline(controller);
+    return (clearance) => Listener(
+      key: ValueKey(controller.conversation.id),
+      // Holding a fling is not reported as an active scroll, but
+      // must still keep streaming output from moving the viewport.
+      onPointerDown: (event) => _scrollPointers.add(event.pointer),
+      onPointerUp: _onScrollPointerEnd,
+      onPointerCancel: _onScrollPointerEnd,
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMessageMetrics,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onMessageScroll,
+          child: AgentMarkdownScope(
+            queue: _markdown!,
+            child: timeline(clearance),
           ),
-        );
+        ),
+      ),
+    );
+  }
 
   // On entry only mount the newest turn first. Extend upward on subsequent
   // frames, reusing already built turns. A saved deep anchor needs its full
@@ -1064,7 +1069,10 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
 
   bool _readingHistory() => !_followOutput && !_preparing;
 
-  Widget _timeline(AgentController controller, double bottomClearance) {
+  // Build the delegates once for this controller update. Keyboard and
+  // composer height changes only need to move the end padding, not recreate
+  // the visible turns or restart their Markdown work.
+  Widget Function(double) _timeline(AgentController controller) {
     if (_timelineConversation != controller.conversation.id &&
         (_deferred || _selectedTail) &&
         _scroll.restored == null &&
@@ -1080,7 +1088,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
       index: earlier - i - 1,
       child: _turn(controller, center - i - 1),
     );
-    final slivers = <Widget>[
+    final history = <Widget>[
       if (center > earlier)
         SliverToBoxAdapter(
           child: Center(
@@ -1105,26 +1113,17 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             ),
           ),
         ),
-      SliverPadding(
-        key: _tail,
-        padding: EdgeInsets.fromLTRB(
-          20,
-          center == 0 ? 12 : 0,
-          20,
-          bottomClearance + 4,
-        ),
-        sliver: AgentTurnList(
-          key: _recentList,
-          itemCount: _turnStarts.length - center,
-          reading: _readingHistory,
-          itemBuilder: (_, i) => IndexedSemantics(
-            index: earlier + i,
-            child: _turn(controller, center + i),
-          ),
-        ),
-      ),
     ];
-    return ValueListenableBuilder<bool>(
+    final recent = AgentTurnList(
+      key: _recentList,
+      itemCount: _turnStarts.length - center,
+      reading: _readingHistory,
+      itemBuilder: (_, i) => IndexedSemantics(
+        index: earlier + i,
+        child: _turn(controller, center + i),
+      ),
+    );
+    return (clearance) => ValueListenableBuilder<bool>(
       valueListenable: _belowBottom,
       builder: (_, away, _) => CustomScrollView(
         key: const ValueKey('agent-messages'),
@@ -1137,7 +1136,19 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
             : const ScrollCacheExtent.pixels(100),
         anchor: center == 0 ? 0 : 1,
         semanticChildCount: earlier + _turnStarts.length - center,
-        slivers: slivers,
+        slivers: [
+          ...history,
+          SliverPadding(
+            key: _tail,
+            padding: EdgeInsets.fromLTRB(
+              20,
+              center == 0 ? 12 : 0,
+              20,
+              clearance + 4,
+            ),
+            sliver: recent,
+          ),
+        ],
       ),
     );
   }
