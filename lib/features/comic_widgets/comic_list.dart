@@ -86,16 +86,15 @@ class SliverGridComics extends StatefulWidget {
 class SliverGridComicsState extends State<SliverGridComics> {
   List<Comic> comics = [];
   List<int> heroIDs = [];
-  Map<(String, String), int>? _indexes;
+  Map<int, int>? _indexes;
 
-  int? _indexOf((String, String) key) {
-    // The initial mount does not remap children. Avoid resolving every source
-    // in a large folder until a delegate actually needs to preserve a child.
+  int? _indexOf(int heroID) {
+    // A source can return the same comic on two pages. Each occurrence has
+    // its own stable Hero, and must map back to its own element as well.
     final indexes = _indexes ??= {
-      for (var i = 0; i < comics.length; i++)
-        (comics[i].sourceKey, comics[i].id): i,
+      for (var i = 0; i < heroIDs.length; i++) heroIDs[i]: i,
     };
-    return indexes[key];
+    return indexes[heroID];
   }
 
   static int _nextHeroID = 0;
@@ -104,17 +103,24 @@ class SliverGridComicsState extends State<SliverGridComics> {
   ComicBlockFilter? _blockFilter;
   bool? _filterWords;
 
-  Comic? get firstVisibleComic {
+  Comic? comicAtScrollOffset(double offset) {
     final grid = _gridKey.currentContext?.findRenderObject();
     if (grid is! RenderSliverGrid || grid.geometry == null || comics.isEmpty) {
       return null;
     }
     final layout = grid.gridDelegate.getLayout(grid.constraints);
-    final offset = grid.constraints.scrollOffset + grid.constraints.overlap;
     final index = layout.getMinChildIndexForScrollOffset(
       offset.clamp(0.0, double.infinity),
     );
     return comics[index.clamp(0, comics.length - 1)];
+  }
+
+  static bool _samePrefix(List<Comic> oldRows, List<Comic> next) {
+    if (oldRows.length > next.length) return false;
+    for (var i = 0; i < oldRows.length; i++) {
+      if (!identical(oldRows[i], next[i])) return false;
+    }
+    return true;
   }
 
   void _refreshComics() {
@@ -124,36 +130,52 @@ class SliverGridComicsState extends State<SliverGridComics> {
     if (identical(filter, _blockFilter) &&
         _filterWords == widget.filterBlockedWords &&
         _sourceComics.length == widget.comics.length &&
-        Iterable.generate(
-          _sourceComics.length,
-        ).every((i) => identical(_sourceComics[i], widget.comics[i]))) {
+        _samePrefix(_sourceComics, widget.comics)) {
       return;
-    }
-    final previousIDs = <(String, String), List<int>>{};
-    for (var i = 0; i < comics.length; i++) {
-      (previousIDs[(comics[i].sourceKey, comics[i].id)] ??= []).add(heroIDs[i]);
     }
     _blockFilter = filter;
     _filterWords = widget.filterBlockedWords;
     _sourceComics = List.of(widget.comics);
-    comics = [
-      for (final comic in widget.comics)
-        if (filter == null ||
-            !filter.blocks(
-              comic,
-              filterBlockedWords: widget.filterBlockedWords,
-            ))
-          comic,
-    ];
-    _indexes = null;
-    if (previousIDs.isEmpty) {
-      heroIDs = List.generate(comics.length, (_) => _nextHeroID++);
+    final next = filter == null
+        ? _sourceComics
+        : [
+            for (final comic in _sourceComics)
+              if (!filter.blocks(
+                comic,
+                filterBlockedWords: widget.filterBlockedWords,
+              ))
+                comic,
+          ];
+
+    // Compare the visible sequence after filtering. Appending a page needs
+    // no source lookups for existing rows and keeps their old callbacks valid.
+    if (_samePrefix(comics, next)) {
+      final firstNew = comics.length;
+      comics = next;
+      if (firstNew == next.length) return;
+      heroIDs = [
+        ...heroIDs,
+        for (var i = firstNew; i < next.length; i++) _nextHeroID++,
+      ];
+      final indexes = _indexes;
+      if (indexes != null) {
+        for (var i = firstNew; i < next.length; i++) {
+          indexes[heroIDs[i]] = i;
+        }
+      }
       return;
     }
+
+    final previousIDs = <(String, String), List<int>>{};
+    for (var i = comics.length - 1; i >= 0; i--) {
+      (previousIDs[(comics[i].sourceKey, comics[i].id)] ??= []).add(heroIDs[i]);
+    }
+    comics = next;
+    _indexes = null;
     heroIDs = [
       for (final comic in comics)
         switch (previousIDs[(comic.sourceKey, comic.id)]) {
-          final ids? when ids.isNotEmpty => ids.removeAt(0),
+          final ids? when ids.isNotEmpty => ids.removeLast(),
           _ => _nextHeroID++,
         },
     ];
@@ -286,7 +308,7 @@ class _SliverGridComics extends StatelessWidget {
   final List<Comic> comics;
 
   final List<int> heroIDs;
-  final int? Function((String, String)) indexOf;
+  final int? Function(int) indexOf;
 
   final Map<Comic, bool>? selection;
   final bool mobileCollection;
@@ -322,8 +344,9 @@ class _SliverGridComics extends StatelessWidget {
           var isSelected = selection == null
               ? false
               : selection![comics[index]] ?? false;
+          final key = ValueKey(heroIDs[index]);
           var comic = ComicTile(
-            key: ValueKey((comics[index].sourceKey, comics[index].id)),
+            key: key,
             comic: comics[index],
             badge: badge,
             enableLongPressed: !suppressTileActions,
@@ -342,7 +365,7 @@ class _SliverGridComics extends StatelessWidget {
           );
           if (mobileCollection) {
             return MobileCollectionTileFrame(
-              key: ValueKey((comics[index].sourceKey, comics[index].id)),
+              key: key,
               selectionMode: selectionMode,
               selected: isSelected,
               child: comic,
@@ -352,7 +375,7 @@ class _SliverGridComics extends StatelessWidget {
             return comic;
           }
           return AnimatedContainer(
-            key: ValueKey((comics[index].sourceKey, comics[index].id)),
+            key: key,
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 150),
@@ -394,7 +417,7 @@ class _SliverGridComics extends StatelessWidget {
         },
         childCount: comics.length,
         findChildIndexCallback: (key) {
-          return key is ValueKey<(String, String)> ? indexOf(key.value) : null;
+          return key is ValueKey<int> ? indexOf(key.value) : null;
         },
       ),
       gridDelegate: SliverGridDelegateWithComics(

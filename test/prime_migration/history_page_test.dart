@@ -117,6 +117,14 @@ class _CountedHistory extends History {
         'page': 3,
       });
 
+  int idReads = 0;
+
+  @override
+  String get id {
+    idReads++;
+    return super.id;
+  }
+
   int searchReads = 0;
   int tagReads = 0;
   int descriptionReads = 0;
@@ -232,6 +240,22 @@ void main() {
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('opening history search skips offscreen selection checks', (
+    tester,
+  ) async {
+    final records = List.generate(60, (i) => _CountedHistory('search-$i'));
+    history.records = records;
+    images.cache(records, thumbnailSize: detailedThumbnailSize);
+    await mount(tester);
+    final offscreen = records.skip(40);
+    for (final row in offscreen) {
+      row.idReads = 0;
+    }
+    await openSearch(tester);
+    expect(history.pageReads, 1);
+    expect(offscreen.fold(0, (sum, row) => sum + row.idReads), 0);
+  });
 
   testWidgets('history displays keyword matches and still supports search', (
     tester,
@@ -493,6 +517,14 @@ void main() {
       );
       await gesture.moveBy(const Offset(0, 30));
       await tester.pump();
+      for (final delta in [65.0, 42.0, -70.0]) {
+        final before = scrollbar.dragLabelBuilder!();
+        await gesture.moveBy(Offset(0, delta));
+        await tester.pump(const Duration(milliseconds: 16));
+        final current = scrollbar.dragLabelBuilder!()!;
+        expect(current, isNot(before));
+        expect(find.text(current), findsOneWidget, reason: 'same drag frame');
+      }
       await gesture.moveBy(const Offset(0, 2000));
       await tester.pumpAndSettle();
       expect(scrollbar.controller.offset, greaterThan(0));

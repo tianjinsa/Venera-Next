@@ -331,6 +331,7 @@ class _AppScrollBarState extends State<AppScrollBar> {
   double minExtent = 0;
   double maxExtent = 0;
   double position = 0;
+  final _progress = ValueNotifier(0.0);
 
   double viewHeight = 0;
 
@@ -349,14 +350,19 @@ class _AppScrollBarState extends State<AppScrollBar> {
     _dragGestureRecognizer = VerticalDragGestureRecognizer()
       ..onUpdate = onUpdate
       ..onStart = (_) {
-        _dragPosition = _position;
+        setState(() => _dragPosition = _position);
         _showScrollbar();
       }
       ..onEnd = (_) {
-        setState(() => _dragPosition = null);
-        _scheduleHide();
+        _endDrag();
       }
-      ..onCancel = () => setState(() => _dragPosition = null);
+      ..onCancel = _endDrag;
+  }
+
+  void _endDrag() {
+    if (_disposed || !mounted || _dragPosition == null) return;
+    setState(() => _dragPosition = null);
+    _scheduleHide();
   }
 
   @override
@@ -368,6 +374,7 @@ class _AppScrollBarState extends State<AppScrollBar> {
       _dragPosition = null;
       _observedPosition = null;
       minExtent = maxExtent = position = 0;
+      _progress.value = 0;
       _hideTimer?.cancel();
       _isVisible = false;
     }
@@ -387,6 +394,7 @@ class _AppScrollBarState extends State<AppScrollBar> {
     _hideTimer?.cancel();
     _scrollController.removeListener(onChanged);
     _dragGestureRecognizer.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
@@ -401,7 +409,7 @@ class _AppScrollBarState extends State<AppScrollBar> {
   }
 
   void _scheduleHide() {
-    if (_disposed || !mounted) return;
+    if (_disposed || !mounted || _dragPosition != null) return;
     _hideTimer?.cancel();
     _hideTimer = Timer(_hideDuration, () {
       if (!_disposed && mounted && _isVisible) {
@@ -421,7 +429,7 @@ class _AppScrollBarState extends State<AppScrollBar> {
         !track.isFinite ||
         track <= 0 ||
         details.primaryDelta == null) {
-      _dragPosition = null;
+      _endDrag();
       return;
     }
     final positionOffset =
@@ -466,40 +474,56 @@ class _AppScrollBarState extends State<AppScrollBar> {
     final min = current?.minScrollExtent ?? 0;
     final max = current?.maxScrollExtent ?? 0;
     final pixels = current?.pixels ?? 0;
-    final changed =
+    final metricsChanged =
         !identical(current, _observedPosition) ||
         min != minExtent ||
-        max != maxExtent ||
-        pixels != position;
+        max != maxExtent;
+    if (!metricsChanged && pixels == position) return;
     if (!identical(current, _observedPosition)) _dragPosition = null;
     _observedPosition = current;
     minExtent = min;
     maxExtent = max;
     position = pixels;
+    _progress.value = max > min
+        ? ((pixels - min) / (max - min)).clamp(0.0, 1.0)
+        : 0;
     if (current == null) {
       _hideTimer?.cancel();
       _isVisible = false;
-    } else if (changed) {
+    } else {
       _showScrollbar();
       _scheduleHide();
     }
-    if (changed) setState(() {});
+    if (metricsChanged) setState(() {});
+  }
+
+  Widget _dragLabel(BuildContext context, double progress, Widget? child) {
+    final label = widget.dragLabelBuilder?.call();
+    if (label == null) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    // Keep a tall date inside the track even at the bottom with large text.
+    return Align(
+      alignment: Alignment(1, 2 * progress - 1),
+      child: Material(
+        color: colors.inverseSurface,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(label, style: TextStyle(color: colors.onInverseSurface)),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
-      builder: (context, constrains) {
+      builder: (context, constraints) {
         // Controller listeners do not report attachment or layout-only metric
         // changes. Read the actual current position once this layout finishes.
         _scheduleSync();
-        var scrollHeight = (maxExtent - minExtent);
-        var height = constrains.maxHeight - widget.topPadding;
-        viewHeight = height;
-        var top = scrollHeight == 0
-            ? 0.0
-            : ((position - minExtent) / scrollHeight).clamp(0.0, 1.0) *
-                  (height - _scrollIndicatorSize);
+        viewHeight = constraints.maxHeight - widget.topPadding;
+        final track = viewHeight - _scrollIndicatorSize;
         return Stack(
           children: [
             Positioned.fill(
@@ -511,77 +535,70 @@ class _AppScrollBarState extends State<AppScrollBar> {
                 child: widget.child,
               ),
             ),
-            if (_dragPosition != null)
-              if (widget.dragLabelBuilder?.call() case final String label)
-                Positioned(
-                  top: top + widget.topPadding,
-                  right: _scrollIndicatorSize,
-                  child: IgnorePointer(
-                    child: Material(
-                      color: Theme.of(context).colorScheme.inverseSurface,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onInverseSurface,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            if (scrollHeight > 0 &&
-                height.isFinite &&
-                height > _scrollIndicatorSize)
+            if (maxExtent > minExtent && track.isFinite && track > 0) ...[
               Positioned(
-                top: top + widget.topPadding,
+                top: widget.topPadding,
                 right: 0,
-                child: AnimatedOpacity(
-                  opacity: _isVisible ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 200),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    onEnter: (_) => _showScrollbar(),
-                    onExit: (_) => _scheduleHide(),
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (event) {
-                        _dragGestureRecognizer.addPointer(event);
-                      },
-                      child: SizedBox(
-                        width: _scrollIndicatorSize / 2,
-                        height: _scrollIndicatorSize,
-                        child: CustomPaint(
-                          painter: _ScrollIndicatorPainter(
-                            backgroundColor: context.colorScheme.surface,
-                            shadowColor: context.colorScheme.shadow,
-                          ),
-                          child: Column(
-                            children: [
-                              const Spacer(),
-                              Icon(Icons.arrow_drop_up, size: 18),
-                              Icon(Icons.arrow_drop_down, size: 18),
-                              const Spacer(),
-                            ],
-                          ).paddingLeft(4),
-                        ),
-                      ),
-                    ),
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _progress,
+                  child: _buildThumb(context),
+                  builder: (context, progress, thumb) => Transform.translate(
+                    offset: Offset(0, progress * track),
+                    child: thumb,
                   ),
                 ),
               ),
+              if (_dragPosition != null && widget.dragLabelBuilder != null)
+                Positioned.fill(
+                  top: widget.topPadding,
+                  right: _scrollIndicatorSize,
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _progress,
+                      builder: _dragLabel,
+                    ),
+                  ),
+                ),
+            ],
           ],
         );
       },
     );
   }
+
+  Widget _buildThumb(BuildContext context) => AnimatedOpacity(
+    opacity: _isVisible ? 1.0 : 0.0,
+    duration: const Duration(milliseconds: 200),
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => _showScrollbar(),
+      onExit: (_) => _scheduleHide(),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) {
+          _dragGestureRecognizer.addPointer(event);
+        },
+        child: SizedBox(
+          width: _scrollIndicatorSize / 2,
+          height: _scrollIndicatorSize,
+          child: CustomPaint(
+            painter: _ScrollIndicatorPainter(
+              backgroundColor: context.colorScheme.surface,
+              shadowColor: context.colorScheme.shadow,
+            ),
+            child: Column(
+              children: [
+                const Spacer(),
+                Icon(Icons.arrow_drop_up, size: 18),
+                Icon(Icons.arrow_drop_down, size: 18),
+                const Spacer(),
+              ],
+            ).paddingLeft(4),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ScrollIndicatorPainter extends CustomPainter {
@@ -596,18 +613,14 @@ class _ScrollIndicatorPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    var path = Path()
+    final path = Path()
       ..moveTo(size.width, 0)
       ..lineTo(size.width, size.height)
       ..arcToPoint(Offset(size.width, 0), radius: Radius.circular(size.width));
     canvas.drawShadow(path, shadowColor, 2, true);
-    var backgroundPaint = Paint()
+    final backgroundPaint = Paint()
       ..color = backgroundColor
       ..style = PaintingStyle.fill;
-    path = Path()
-      ..moveTo(size.width, 0)
-      ..lineTo(size.width, size.height)
-      ..arcToPoint(Offset(size.width, 0), radius: Radius.circular(size.width));
     canvas.drawPath(path, backgroundPaint);
   }
 

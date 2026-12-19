@@ -55,7 +55,90 @@ Widget _selectionEntry(VoidCallback? selectComics) => SliverToBoxAdapter(
   ),
 );
 
+class _TrackedComic extends Comic {
+  _TrackedComic(int index)
+    : super('Item $index', '', '$index', null, null, '', 'fixture', null, null);
+
+  int reads = 0;
+
+  @override
+  String get sourceKey {
+    reads++;
+    return super.sourceKey;
+  }
+}
+
+Widget _gridHost(GlobalKey<SliverGridComicsState> key, List<Comic> rows) =>
+    MaterialApp(
+      home: Scaffold(
+        body: CustomScrollView(
+          slivers: [
+            SliverGridComics(
+              key: key,
+              comics: rows,
+              filterBlockedComics: false,
+            ),
+          ],
+        ),
+      ),
+    );
+
 void main() {
+  testWidgets(
+    'appending rows preserves heroes without resolving old offscreen sources',
+    (tester) async {
+      _prepareSelection('continuous');
+      final rows = List.generate(1200, _TrackedComic.new);
+      final grid = GlobalKey<SliverGridComicsState>();
+      await tester.pumpWidget(_gridHost(grid, rows));
+      await tester.pumpAndSettle();
+      final original = List.of(grid.currentState!.heroIDs);
+      for (var i = 0; i < 2; i++) {
+        final oldRows = rows.skip(50).toList();
+        for (final row in oldRows) {
+          row.reads = 0;
+        }
+        rows.add(_TrackedComic(rows.length));
+        await tester.pumpWidget(_gridHost(grid, rows));
+        final ids = grid.currentState!.heroIDs;
+        expect(ids.take(original.length), orderedEquals(original));
+        expect(ids.toSet(), hasLength(rows.length));
+        expect(oldRows.map((c) => c.reads), everyElement(0));
+      }
+    },
+  );
+
+  testWidgets(
+    'two copies of a comic keep distinct tiles through insertions and reorders',
+    (tester) async {
+      _prepareSelection('continuous');
+      final a = _result('Duplicate');
+      final b = _result('Duplicate');
+      final other = _result('Other');
+      final grid = GlobalKey<SliverGridComicsState>();
+      Future<void> show(List<Comic> rows) =>
+          tester.pumpWidget(_gridHost(grid, rows));
+
+      Element tile(Comic c) => tester.element(
+        find.byWidgetPredicate((w) => w is ComicTile && identical(w.comic, c)),
+      );
+      await show([a, b]);
+      final first = tile(a);
+      final second = tile(b);
+      final heroes = List.of(grid.currentState!.heroIDs);
+      await show([a, b, other]);
+      expect(tile(a), same(first));
+      expect(tile(b), same(second));
+      final last = tile(other);
+      await show([other, a, b]);
+      expect(tile(other), same(last));
+      expect(tile(a), same(first));
+      expect(tile(b), same(second));
+      expect(grid.currentState!.heroIDs.skip(1), orderedEquals(heroes));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('large comic grid prepares row menus only when opened', (
     tester,
   ) async {

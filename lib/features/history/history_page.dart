@@ -38,7 +38,13 @@ class _HistoryPageState extends State<HistoryPage> {
   final _gridKey = GlobalKey<SliverGridComicsState>();
 
   String? _dragDate() {
-    final comic = _gridKey.currentState?.firstVisibleComic;
+    if (_scrollController.positions.length != 1) return null;
+    // The only sliver before the grid is a fixed, pinned header. Its height
+    // cancels the overlap, so the current pixels give the first visible row
+    // even before layout has updated the grid's previous scroll constraints.
+    final comic = _gridKey.currentState?.comicAtScrollOffset(
+      _scrollController.offset,
+    );
     return comic is History ? comic.lastReadTime.split(' ').first : null;
   }
 
@@ -603,9 +609,10 @@ class _HistoryPageState extends State<HistoryPage> {
                   mobileCollection: true,
                   selectionMode: multiSelectMode,
                   selections: {
-                    for (final comic in comics)
-                      if (selectedComics.contains(_identity(comic)))
-                        comic: true,
+                    if (selectedComics.isNotEmpty)
+                      for (final comic in comics)
+                        if (selectedComics.contains(_identity(comic)))
+                          comic: true,
                   },
                   onLongPressed: null,
                   onTap: multiSelectMode

@@ -33,6 +33,7 @@ Widget _host(
   int clients = 1,
   double height = 500,
   bool fixedContent = false,
+  String? Function()? dragLabelBuilder,
 }) => MaterialApp(
   home: Center(
     child: SizedBox(
@@ -40,6 +41,7 @@ Widget _host(
       height: height,
       child: AppScrollBar(
         controller: controller,
+        dragLabelBuilder: dragLabelBuilder,
         child: clients == 0
             ? const SizedBox()
             : fixedContent
@@ -78,6 +80,75 @@ Future<TestGesture> _startDrag(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('scroll moves the same thumb and its drag target together', (
+    tester,
+  ) async {
+    final controller = _Controller();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_host(controller));
+    await tester.pumpAndSettle();
+    final indicator = find.ancestor(
+      of: _thumb,
+      matching: find.byType(AnimatedOpacity),
+    );
+    final initial = tester.getRect(indicator);
+    final animation = tester.widget<AnimatedOpacity>(indicator);
+    final track =
+        tester.getSize(find.byType(AppScrollBar)).height - initial.height;
+    for (final fraction in [.2, .7, 1.0, .4]) {
+      controller.jumpTo(fraction * controller.position.maxScrollExtent);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(
+        tester.getRect(indicator).top,
+        closeTo(initial.top + fraction * track, .01),
+      );
+      expect(tester.widget<AnimatedOpacity>(indicator), same(animation));
+      expect(_thumb.hitTestable(), findsOneWidget);
+    }
+    final before = controller.offset;
+    final drag = await _startDrag(tester);
+    expect(controller.offset, greaterThan(before));
+    await drag.up();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedOpacity>(indicator).opacity, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('held thumb and large date stay visible at the bottom', (
+    tester,
+  ) async {
+    final controller = _Controller();
+    addTearDown(controller.dispose);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const date = '2026-12-19';
+    await tester.pumpWidget(_host(controller, dragLabelBuilder: () => date));
+    await tester.pumpAndSettle();
+    final drag = await _startDrag(tester);
+    await drag.moveBy(const Offset(0, 2000));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(controller.offset, controller.position.maxScrollExtent);
+    final bar = tester.getRect(find.byType(AppScrollBar));
+    expect(
+      tester.getRect(find.text(date)).bottom,
+      lessThanOrEqualTo(bar.bottom),
+    );
+    final fade = find.ancestor(
+      of: _thumb,
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(fade).opacity, 1);
+    await drag.cancel();
+    await tester.pump();
+    expect(find.text(date), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedOpacity>(fade).opacity, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'replacement detaches old listener and borrows the new controller',
     (tester) async {
