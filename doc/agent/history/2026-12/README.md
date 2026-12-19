@@ -4,6 +4,7 @@
 
 同日相关实验合在一篇，跨日对照按最后日期归档。旧登记补充记录当时的取舍，旧流程和测试结果只用于追溯。
 
+- 19 日 [连续翻页保留工具栏、Agent 键盘联动和设置页切换](19-reader-agent-settings.md) · R12 A14 R11
 - 18 日 [上游 v1.20.1 选择性同步](../../upstream-v1.20.1-sync.md) · A01 O12 R12 C01 上游
 - 15 日 [Agent 历史双向翻阅与 Prism UI 更新](15-agent-scroll-prism.md) · A14 A01 R13 C01
 - 15 日 [漫画源首次调用、封面重复刷新和 Agent 输入区对齐](15-sources.md) · O02 O03 O12 A01 A14
