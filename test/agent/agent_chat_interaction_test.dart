@@ -847,7 +847,7 @@ void main() {
     final position = await startLongReply(tester);
 
     // A notification may already have queued a follow before the finger moves.
-    controller.searchHistory('');
+    controller.renameConversation(controller.conversation, '改名触发会话刷新');
     final away = await startDrag(tester, 65);
     expect(position.extentAfter, inExclusiveRange(0, 160));
     final draggedOffset = position.pixels;
@@ -1081,7 +1081,7 @@ void main() {
     expect(position.extentAfter, inExclusiveRange(0, 160));
     expect(position.isScrollingNotifier.value, isTrue);
     client.emit('\n\n惯性滚动期间到达的新内容。');
-    controller.searchHistory('');
+    controller.renameConversation(controller.conversation, '改名触发会话刷新');
     await tester.pump(const Duration(milliseconds: 16));
     expect(position.isScrollingNotifier.value, isTrue);
     expect(position.extentAfter, greaterThan(1));

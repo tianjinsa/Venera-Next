@@ -11,6 +11,8 @@ import 'package:prism_ui/navigation_dock.dart' show NavigationDock;
 import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/agent/agent_client.dart';
 import 'package:venera_next/features/agent/agent_controller.dart';
+import 'package:venera_next/features/agent/agent_history_view.dart';
+import 'package:venera_next/features/agent/agent_showcase_view.dart';
 import 'package:venera_next/features/agent/agent_integration.dart';
 import 'package:venera_next/features/agent/agent_models.dart';
 import 'package:venera_next/features/agent/agent_store.dart';
@@ -35,6 +37,83 @@ void main() {
       expect(agentInitialPage(value), 0);
     }
     expect(agentTabIndex, 2);
+  });
+
+  testWidgets('history searches leave the active chat and showcase untouched', (
+    tester,
+  ) async {
+    final root = (await tester.runAsync(
+      () => Directory.systemTemp.createTemp('agent-history-search-'),
+    ))!;
+    configureAgentTestPaths(root.path);
+    final store = (await tester.runAsync(
+      () => AgentStore.open('${root.path}/agent'),
+    ))!;
+    final controller = AgentController(store);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1200, 900);
+    try {
+      final current = controller.conversation;
+      store.saveMessage(
+        AgentMessage(
+          id: 'original',
+          conversationId: current.id,
+          role: 'user',
+          createdAt: 1,
+          parts: [
+            {'type': 'text', 'text': '可检索的正文'},
+          ],
+        ),
+      );
+      final other = store.createConversation()..title = '另一段';
+      store.saveConversation(other);
+      controller.reload();
+      controller.searchHistory('正文');
+      await tester.pumpWidget(
+        MaterialApp(home: AgentPage(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      final editor = find.descendant(
+        of: find.byType(AgentHistoryPanel),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(editor).controller.text, '正文');
+      await tester.showKeyboard(editor);
+      await tester.pumpAndSettle();
+      final timeline = find.byKey(const ValueKey('agent-messages'));
+      final input = find.byKey(const ValueKey('agent-input'));
+      final showcase = find.byType(AgentShowcasePanel);
+      final originalList = tester.widget(timeline);
+      final originalInput = tester.widget(input);
+      final originalPanel = tester.widget(showcase);
+      final originalRow = find.byKey(ValueKey('history-${current.id}'));
+      final otherRow = find.byKey(ValueKey('history-${other.id}'));
+      for (final query in ['另一段', '无匹配', '正文', '']) {
+        await tester.enterText(editor, query);
+        await tester.pumpAndSettle();
+        expect(
+          otherRow,
+          query.isEmpty || query == '另一段' ? findsOneWidget : findsNothing,
+        );
+        expect(
+          originalRow,
+          query.isEmpty || query == '正文' ? findsOneWidget : findsNothing,
+        );
+        expect(controller.conversation, same(current));
+        expect(tester.widget(timeline), same(originalList));
+        expect(tester.widget(input), same(originalInput));
+        expect(tester.widget(showcase), same(originalPanel));
+      }
+      controller.renameConversation(other, '改名');
+      await tester.pumpAndSettle();
+      expect(find.text('改名'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+      tester.view.reset();
+      await tester.runAsync(() => root.delete(recursive: true));
+    }
   });
 
   for (final width in [320.0, 800.0, 1200.0]) {

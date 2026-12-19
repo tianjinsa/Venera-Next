@@ -24,6 +24,11 @@ class AgentController extends ChangeNotifier {
   List<AgentMessage> _pendingMessages = [];
   List<AgentShowcase> showcases = [];
   String historyQuery = '';
+
+  // Filtering the history does not change the active conversation. Avoid
+  // waking the timeline, follow-scroll logic and showcase for each keystroke.
+  final _historySearchRevision = ValueNotifier<int>(0);
+  Listenable get historySearchChanges => _historySearchRevision;
   String? error;
   AgentConfirmation? confirmation;
   bool busy = false;
@@ -144,9 +149,11 @@ class AgentController extends ChangeNotifier {
   }
 
   void searchHistory(String query) {
+    if (_disposed) return;
+    final results = store.conversations(query);
     historyQuery = query;
-    conversations = store.conversations(query);
-    _notify();
+    conversations = results;
+    _historySearchRevision.value++;
   }
 
   int _selection = 0;
@@ -1046,6 +1053,7 @@ class AgentController extends ChangeNotifier {
     _notifyTimer?.cancel();
     _checkpointTimer?.cancel();
     streamRevision.dispose();
+    _historySearchRevision.dispose();
     if (_approval != null && !_approval!.isCompleted) {
       _approval!.complete(false);
     }

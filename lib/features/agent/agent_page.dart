@@ -286,6 +286,7 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
         if (widget.controller != null) controller.dispose();
         return;
       }
+      _historySearch.text = controller.historyQuery;
       controller.addListener(_onUpdate);
       setState(() {
         _controller = controller;
@@ -1874,25 +1875,28 @@ class _AgentPageState extends State<AgentPage> with WidgetsBindingObserver {
     bool mobile = false,
   }) {
     final controller = _controller!;
-    return AgentHistoryPanel(
-      conversations: controller.conversations,
-      currentId: controller.conversation.id,
-      search: _historySearch,
-      onSearch: controller.searchHistory,
-      onNew: () => _act(controller.newConversation),
-      mobile: mobile,
-      close: close,
-      onSelect:
-          select ??
-          (conversation) {
-            close?.call();
-            _selectHistory(conversation);
-          },
-      onRename: (conversation) async {
-        final text = await _editText('重命名对话', conversation.title);
-        if (text != null) controller.renameConversation(conversation, text);
-      },
-      onDelete: _deleteConversations,
+    return ListenableBuilder(
+      listenable: controller.historySearchChanges,
+      builder: (_, _) => AgentHistoryPanel(
+        conversations: controller.conversations,
+        currentId: controller.conversation.id,
+        search: _historySearch,
+        onSearch: controller.searchHistory,
+        onNew: () => _act(controller.newConversation),
+        mobile: mobile,
+        close: close,
+        onSelect:
+            select ??
+            (conversation) {
+              close?.call();
+              _selectHistory(conversation);
+            },
+        onRename: (conversation) async {
+          final text = await _editText('重命名对话', conversation.title);
+          if (text != null) controller.renameConversation(conversation, text);
+        },
+        onDelete: _deleteConversations,
+      ),
     );
   }
 

@@ -353,6 +353,20 @@ void main() {
             isTrue,
           );
           expect(find.byType(prism.SearchField), findsOneWidget);
+          final searchInput = find.descendant(
+            of: find.byType(prism.SearchField),
+            matching: find.byType(EditableText),
+          );
+          await tester.enterText(searchInput, '较早');
+          await tester.pumpAndSettle();
+          expect(find.byKey(ValueKey('history-$original')), findsNothing);
+          expect(find.byKey(ValueKey('history-${earlier.id}')), findsOneWidget);
+          expect(controller.conversation.id, original);
+          await tester.enterText(searchInput, '');
+          await tester.pumpAndSettle();
+          expect(find.byKey(ValueKey('history-$original')), findsOneWidget);
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
           final options = find.descendant(
             of: find.byKey(ValueKey('history-${earlier.id}')),
             matching: _toolbarButton('对话选项'),
