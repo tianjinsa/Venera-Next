@@ -130,6 +130,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       final incoming = tester.getRect(card);
       expect(incoming.left, lessThan(0));
+      final surface = tester.widget<Material>(card);
+      final handle = tester.widget<GestureDetector>(grabber);
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.getRect(card).left, greaterThan(incoming.left));
+      expect(tester.widget<Material>(card), same(surface));
+      expect(tester.widget<GestureDetector>(grabber), same(handle));
+      expect(grabber.hitTestable(), findsOneWidget);
       await tester.pumpAndSettle();
       final landed = tester.getRect(panel);
       expect(landed.left, 13);

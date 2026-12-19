@@ -185,7 +185,7 @@ class SliverAppbar extends StatelessWidget {
         actions: actions,
         mobileMore: mobileMore,
         mobileSearch: mobileSearch,
-        topPadding: MediaQuery.of(context).padding.top,
+        topPadding: MediaQuery.paddingOf(context).top,
         radius: radius,
         style: style,
       ),
@@ -223,12 +223,29 @@ class _MySliverAppBarDelegate extends SliverPersistentHeaderDelegate {
     this.style = AppbarStyle.blur,
   });
 
+  // The pinned header has a fixed height. Flutter still calls the delegate
+  // for each shrink offset. Keep the same subtree until its inputs change,
+  // while letting Builder track theme and platform dependencies normally.
+  late final _bar = Builder(builder: _buildBar);
+  late final _raised = Builder(
+    builder: (context) => _buildBar(context, raised: true),
+  );
+
   @override
   Widget build(
     BuildContext context,
     double shrinkOffset,
     bool overlapsContent,
   ) {
+    if (style == AppbarStyle.shadow &&
+        shrinkOffset > 0 &&
+        !MobileUi.enabledOf(context)) {
+      return _raised;
+    }
+    return _bar;
+  }
+
+  Widget _buildBar(BuildContext context, {bool raised = false}) {
     if (MobileUi.enabledOf(context)) {
       Widget toolbar(Widget? searchButton) => MobileToolbar(
         title: title,
@@ -286,7 +303,7 @@ class _MySliverAppBarDelegate extends SliverPersistentHeaderDelegate {
       return SizedBox.expand(
         child: Material(
           color: context.colorScheme.surface,
-          elevation: shrinkOffset == 0 ? 0 : 2,
+          elevation: raised ? 2 : 0,
           borderRadius: BorderRadius.circular(radius),
           child: body,
         ),
@@ -345,6 +362,7 @@ class AppTabBar extends StatefulWidget {
 class _AppTabBarState extends State<AppTabBar> {
   TabController? _controller;
   Animation<double>? _animation;
+  int? _highlightedIndex;
   bool _active = true;
   bool _restoredIndex = false;
   Object? _pendingCenter;
@@ -388,6 +406,7 @@ class _AppTabBarState extends State<AppTabBar> {
   void activate() {
     super.activate();
     _active = true;
+    _highlightedIndex = _animation?.value.round();
     _scheduleCenter();
   }
 
@@ -398,6 +417,7 @@ class _AppTabBarState extends State<AppTabBar> {
     _pendingCenter = null;
     _controller = next;
     _animation = next.animation;
+    _highlightedIndex = _animation?.value.round();
     previousIndex = null;
     offsets = [];
     _animation?.addListener(onTabChanged);
@@ -458,14 +478,6 @@ class _AppTabBarState extends State<AppTabBar> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _animation ?? _controller!,
-      builder: buildTabBar,
-    );
-  }
-
   void _tabLayoutCallback(List<double> offsets, double itemHeight) {
     final changed = !listEquals(this.offsets, offsets);
     painter!.update(offsets, itemHeight);
@@ -490,7 +502,8 @@ class _AppTabBarState extends State<AppTabBar> {
     });
   }
 
-  Widget buildTabBar(BuildContext context, Widget? _) {
+  @override
+  Widget build(BuildContext context) {
     var child = SmoothScrollProvider(
       controller: scrollController,
       builder: (context, controller, physics) {
@@ -504,10 +517,12 @@ class _AppTabBarState extends State<AppTabBar> {
               : physics,
           child: CustomPaint(
             painter: painter,
-            child: _TabRow(
-              callback: _tabLayoutCallback,
-              children: List.generate(widget.tabs.length, buildTab)
-                ..addIfNotNull(widget.actionButton?.padding(tabPadding)),
+            child: RepaintBoundary(
+              child: _TabRow(
+                callback: _tabLayoutCallback,
+                children: List.generate(widget.tabs.length, buildTab)
+                  ..addIfNotNull(widget.actionButton?.padding(tabPadding)),
+              ),
             ),
           ).paddingHorizontal(4),
         );
@@ -535,6 +550,12 @@ class _AppTabBarState extends State<AppTabBar> {
 
   void onTabChanged() {
     if (!mounted || !_active) return;
+    // The indicator follows every tick. Label colors only change when the
+    // nearest tab changes, including when a swipe reverses direction.
+    final highlighted = _animation?.value.round();
+    if (highlighted != _highlightedIndex) {
+      setState(() => _highlightedIndex = highlighted);
+    }
     final int i = _controller!.index;
     if (i == previousIndex) {
       return;
@@ -595,7 +616,7 @@ class _AppTabBarState extends State<AppTabBar> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: DefaultTextStyle(
             style: DefaultTextStyle.of(context).style.copyWith(
-              color: i == _animation?.value.round()
+              color: i == _highlightedIndex
                   ? context.colorScheme.primary
                   : context.colorScheme.onSurface,
               fontWeight: FontWeight.w500,
@@ -951,7 +972,7 @@ class _SliverSearchBarDelegate extends SliverPersistentHeaderDelegate {
 
   final FocusNode? focusNode;
 
-  const _SliverSearchBarDelegate({
+  _SliverSearchBarDelegate({
     required this.editingController,
     required this.controller,
     required this.topPadding,
@@ -962,12 +983,16 @@ class _SliverSearchBarDelegate extends SliverPersistentHeaderDelegate {
     this.focusNode,
   });
 
+  late final _bar = Builder(builder: _buildBar);
+
   @override
   Widget build(
     BuildContext context,
     double shrinkOffset,
     bool overlapsContent,
-  ) {
+  ) => _bar;
+
+  Widget _buildBar(BuildContext context) {
     if (MobileUi.enabledOf(context)) {
       return MobileGlobalSearchBar(
         editing: editingController,

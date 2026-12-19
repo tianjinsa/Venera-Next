@@ -97,8 +97,9 @@ class MobileSideSheetRoute<T> extends PopupRoute<T> {
   MobileSideSheetRoute({required BuildContext context, required this.builder})
     : _reducedMotion = MediaQuery.disableAnimationsOf(context),
       _barrierColor = prism.Theme.of(context).colorScheme.modalScrim,
-      _barrierLabel = MaterialLocalizations.of(context)
-          .modalBarrierDismissLabel,
+      _barrierLabel = MaterialLocalizations.of(
+        context,
+      ).modalBarrierDismissLabel,
       _textDirection = Directionality.of(context),
       _themes = InheritedTheme.capture(
         from: context,
@@ -195,7 +196,8 @@ class MobileSideSheetRoute<T> extends PopupRoute<T> {
       range - atStart,
     );
     final pixels = atStart + _dragTravel;
-    _extent.value = (pixels / range).clamp(0.0, 1.0);
+    final extent = (pixels / range).clamp(0.0, 1.0);
+    if (_extent.value != extent) _extent.value = extent;
     // The route's quadratic travel is unchanged. Only overdrag at the
     // narrow detent moves the route/scrim and enables swipe dismissal.
     final travel = (-pixels / (minWidth + _offscreenGap)).clamp(0.0, 1.0);
@@ -302,7 +304,7 @@ class MobileSideSheetRoute<T> extends PopupRoute<T> {
                 ),
               );
               return AnimatedBuilder(
-                animation: Listenable.merge([animation, _extent]),
+                animation: _extent,
                 child: MobileSideSheetLayout(
                   minContentWidth: math.max(0, minWidth - _rail),
                   maxContentWidth: math.max(0, maxWidth - _rail),
@@ -317,50 +319,63 @@ class MobileSideSheetRoute<T> extends PopupRoute<T> {
                   final progress = _extent.value;
                   final width = lerpDouble(minWidth, maxWidth, progress)!;
                   final shownHeight = lerpDouble(minHeight, height, progress)!;
-                  final untravelled = 1 - animation.value;
+                  // A detent change resizes the real panel. During route
+                  // travel only its paint offset and hit target move.
                   return ClipRect(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Positioned(
-                          left:
-                              -untravelled *
-                              untravelled *
-                              (width + _offscreenGap),
-                          top: (height - shownHeight) / 2,
-                          width: width,
-                          height: shownHeight,
-                          child: Semantics(
-                            key: const ValueKey('mobile-side-sheet-viewport'),
-                            scopesRoute: true,
-                            explicitChildNodes: true,
-                            child: Material(
-                              key: const ValueKey('mobile-side-sheet-surface'),
-                              color: prism.SurfaceLevel.page.colorOf(colors),
-                              elevation: 12,
-                              shape: shape,
-                              clipBehavior: Clip.antiAlias,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      right: _rail,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        width: width,
+                        height: shownHeight,
+                        child: AnimatedBuilder(
+                          animation: animation,
+                          builder: (context, panel) {
+                            final remaining = 1 - animation.value;
+                            return Transform.translate(
+                              offset: Offset(
+                                -remaining *
+                                    remaining *
+                                    (width + _offscreenGap),
+                                0,
+                              ),
+                              child: panel,
+                            );
+                          },
+                          child: RepaintBoundary(
+                            child: Semantics(
+                              key: const ValueKey('mobile-side-sheet-viewport'),
+                              scopesRoute: true,
+                              explicitChildNodes: true,
+                              child: Material(
+                                key: const ValueKey(
+                                  'mobile-side-sheet-surface',
+                                ),
+                                color: prism.SurfaceLevel.page.colorOf(colors),
+                                elevation: 12,
+                                shape: shape,
+                                clipBehavior: Clip.antiAlias,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(
+                                        right: _rail,
+                                      ),
+                                      child: content,
                                     ),
-                                    child: content,
-                                  ),
-                                  _grip(
-                                    colors.onSurfaceVariant,
-                                    progress,
-                                    minWidth,
-                                    maxWidth,
-                                  ),
-                                ],
+                                    _grip(
+                                      colors.onSurfaceVariant,
+                                      progress,
+                                      minWidth,
+                                      maxWidth,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   );
                 },

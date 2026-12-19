@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/appbar.dart';
+import 'package:venera_next/components/mobile_global_search_bar.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 
 class _TrackedAnimation extends Animation<double> {
   _TrackedAnimation(this.delegate);
@@ -104,6 +106,115 @@ Widget _search(SearchBarController controller, bool sliver, {Key? key}) =>
     : AppSearchBar(key: key, controller: controller);
 
 void main() {
+  for (final search in [false, true]) {
+    testWidgets(
+      'fixed phone bar keeps its controls while pinned (search=$search)',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        final scroll = ScrollController();
+        final input = SearchBarController(currentText: 'Title');
+        addTearDown(scroll.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [MobileUiLocalizations.delegate],
+            builder: (_, child) =>
+                MobileUiTheme(glass: 'standard', child: child!),
+            home: Scaffold(
+              body: CustomScrollView(
+                controller: scroll,
+                slivers: [
+                  if (search)
+                    SliverSearchBar(controller: input)
+                  else
+                    const SliverAppbar(
+                      title: Text('History'),
+                      mobileShowBack: true,
+                    ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 3000)),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final bar = find.byType(search ? MobileGlobalSearchBar : MobileToolbar);
+        final original = tester.widget(bar);
+        final rect = tester.getRect(bar);
+        for (final offset in [8.0, 24.0, 56.0, 12.0, 0.0]) {
+          scroll.jumpTo(offset);
+          await tester.pump();
+          expect(tester.widget(bar), same(original));
+          expect(tester.getRect(bar), rect);
+        }
+        tester.view.padding = const FakeViewPadding(top: 24);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(bar).height, rect.height + 24);
+        if (search) expect(input.text, 'Title');
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets('pinned desktop shadow still follows scroll and return', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        CustomScrollView(
+          controller: controller,
+          slivers: const [
+            SliverAppbar(title: Text('History'), style: AppbarStyle.shadow),
+            SliverToBoxAdapter(child: SizedBox(height: 3000)),
+          ],
+        ),
+      ),
+    );
+    final card = find
+        .descendant(
+          of: find.byType(SliverAppbar),
+          matching: find.byType(Material),
+        )
+        .first;
+    for (final offset in [0.0, 20.0, 100.0, 0.0]) {
+      controller.jumpTo(offset);
+      await tester.pump();
+      expect(tester.widget<Material>(card).elevation, offset == 0 ? 0 : 2);
+    }
+  });
+
+  testWidgets(
+    'tab labels follow the nearest position, including reversed swipes',
+    (tester) async {
+      final tabs = TabController(length: 3, vsync: tester);
+      addTearDown(tabs.dispose);
+      await tester.pumpWidget(_host(_tabs(tabs)));
+      await tester.pumpAndSettle();
+      final row = find.byType(SingleChildScrollView);
+      final colors = Theme.of(tester.element(row)).colorScheme;
+      for (final offset in [.2, .49, .5, .86, .53, .31, 0.0]) {
+        final previous = tabs.animation!.value.round();
+        final before = tester.widget(row);
+        tabs.offset = offset;
+        await tester.pump(const Duration(milliseconds: 16));
+        final selected = offset.round();
+        if (previous == selected) expect(tester.widget(row), same(before));
+        for (var i = 0; i < 3; i++) {
+          final tab = tester.element(find.byType(Tab).at(i));
+          expect(
+            DefaultTextStyle.of(tab).style.color,
+            i == selected ? colors.primary : colors.onSurface,
+          );
+        }
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'inherited controller replacement updates both tab owner widgets',
     (tester) async {
