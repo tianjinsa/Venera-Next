@@ -4,6 +4,7 @@
 
 同日相关实验合在一篇，跨日对照按最后日期归档。旧登记补充记录当时的取舍，旧流程和测试结果只用于追溯。
 
+- 20 日 [Agent 长历史检索与连续阅读的位置、预读和章节提示](20-history-and-reading.md) · A09 O07 R12
 - 20 日 [连续列表的翻页、导航过渡与首页图片收藏](20-paging-navigation.md) · R01 O01 O04 O06 A01 A09
 - 19 日 [漫画网格追加、历史日期与收藏侧栏动效](19-collections-motion.md) · R01 O01 O06
 - 19 日 [连续翻页保留工具栏、Agent 键盘联动和设置页切换](19-reader-agent-settings.md) · R12 A14 R11
