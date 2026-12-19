@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/history/history.dart';
+import 'package:venera_next/foundation/comic_type.dart';
 
 History _item(String id) => History.fromMap({
   'id': id,
@@ -38,7 +39,122 @@ class _QueuedHistory extends HistoryManager {
   }
 }
 
+class _TrackedHistory extends History {
+  _TrackedHistory(String id)
+    : super.fromMap({
+        'id': id,
+        'type': 42,
+        'title': id,
+        'subtitle': '',
+        'cover': '',
+        'time': 1700000000000,
+        'ep': 1,
+        'page': 1,
+      });
+  int idReads = 0;
+  bool fail = false;
+  @override
+  String get id {
+    idReads++;
+    if (fail) throw StateError('bad page');
+    return super.id;
+  }
+}
+
 void main() {
+  test('append checks only the new page and keeps the old snapshot', () async {
+    final rows = List.generate(60, (i) => _TrackedHistory('item-$i'));
+    final page2 = [
+      _item('item-0'),
+      _item('new'),
+      _item('new'),
+      _item('item-0')..type = const ComicType(99),
+    ];
+    final manager = _QueuedHistory()
+      ..responses.addAll([
+        () async => HistoryPageResult(
+          rows,
+          nextCursor: HistoryCursor.fromHistory(rows.last),
+        ),
+        () async => HistoryPageResult(page2),
+      ]);
+    final pager = HistoryPager(manager: manager);
+    addTearDown(pager.dispose);
+    expect(await pager.reload(), isTrue);
+    final old = pager.items;
+    for (final row in rows) {
+      row.idReads = 0;
+    }
+    expect(await pager.loadMore(), isTrue);
+    expect(rows.map((row) => row.idReads), everyElement(0));
+    expect(pager.items, hasLength(62));
+    expect(pager.items.first, same(rows.first));
+    expect(pager.items[60], same(page2[1]));
+    expect(pager.items.last, same(page2.last));
+    expect(old, hasLength(60));
+    expect(() => pager.items.clear(), throwsUnsupportedError);
+  });
+
+  test('a duplicate page advances the cursor without copying rows', () async {
+    final manager = _QueuedHistory()
+      ..responses.addAll([
+        () async => _page(['a', 'b'], more: true),
+        () async => _page(['a'], more: true),
+        () async => _page(['b', 'c']),
+      ]);
+    final pager = HistoryPager(manager: manager);
+    addTearDown(pager.dispose);
+    await pager.reload();
+    final snapshot = pager.items;
+    expect(await pager.loadMore(), isTrue);
+    expect(pager.items, same(snapshot));
+    expect(await pager.loadMore(), isTrue);
+    expect(manager.requests.last.cursor?.id, 'a');
+    expect(pager.items.map((e) => e.id), ['a', 'b', 'c']);
+  });
+
+  test('a failed page cannot leave partial identities in a retry', () async {
+    final manager = _QueuedHistory()
+      ..responses.addAll([
+        () async => _page(['a'], more: true),
+        () async => HistoryPageResult([
+          _item('b'),
+          _TrackedHistory('broken')..fail = true,
+        ]),
+        () async => _page(['b', 'a', 'c']),
+      ]);
+    final pager = HistoryPager(manager: manager);
+    addTearDown(pager.dispose);
+    await pager.reload();
+    expect(await pager.loadMore(), isFalse);
+    expect(pager.items.single.id, 'a');
+    expect(await pager.retry(), isTrue);
+    expect(pager.items.map((e) => e.id), ['a', 'b', 'c']);
+  });
+
+  test(
+    'a successful reload replaces the index even when older results finish late',
+    () async {
+      final latePage = Completer<HistoryPageResult>();
+      final manager = _QueuedHistory()
+        ..responses.addAll([
+          () async => _page(['a', 'b'], more: true),
+          () => latePage.future,
+          () async => _page(['b'], more: true),
+          () async => _page(['a', 'c', 'b']),
+        ]);
+      final pager = HistoryPager(manager: manager, pageSize: 1);
+      addTearDown(pager.dispose);
+      await pager.reload();
+      final retired = pager.loadMore();
+      expect(await pager.reload(query: 'new'), isTrue);
+      latePage.complete(_page(['c']));
+      expect(await retired, isFalse);
+      expect(await pager.loadMore(), isTrue);
+      expect(pager.items.map((e) => e.id), ['b', 'a', 'c']);
+    },
+  );
+
   test(
     'reads bounded pages and atomically refreshes the loaded extent',
     () async {
