@@ -4591,11 +4591,15 @@ void main() {
           throwsA(isA<ImageWorkTaskCancelled>()),
         );
         await _replaceHistory(tester, fixture.history, images: fixture.images);
-        final closing = registry.closeAndWait();
+        var closed = false;
+        final closing = registry.closeAndWait().whenComplete(
+          () => closed = true,
+        );
         expect(reader.createImageFavoriteRequest(), isNull);
         expect(reader.createImageFavoriteQuery(), isNull);
         expect(request.isCurrent(), isFalse);
-        await tester.pump();
+        // A neighbour prefetch can still be draining real I/O after one frame.
+        await _pumpUntil(tester, () => closed);
         await closing;
       } finally {
         _historyOwner = fixture.history;
