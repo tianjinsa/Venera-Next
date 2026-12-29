@@ -1,4 +1,4 @@
-# 迁移保留的性能与数据约束（O01–O12）
+# 迁移保留的性能与数据约束（O01–O14）
 
 [登记表索引](../branch-change-register.md) · [迁移与验证](../migration.md)
 
@@ -16,5 +16,7 @@
 | O10 | 历史后台读取与保存互不阻塞；WAL 快照、恢复前等待读取；主键 `(id, type)` 保留 Next 全部扩展列及每日时长事务；Pica 跨库导入临时 DELETE 后恢复 WAL，失败保留数据 | `lib/features/history/`、Next 导入/恢复队列；`test/prime_migration/history_pagination_test.dart`、`test/features/history/history_repository_test.dart`、`agent_statistics_test.dart` |
 | O11 | 浏览漫画源目录时大型列表后台解析，下载与解析期间保持加载条和搜索输入，条目按需构建。 | `lib/features/comic_source/source_repositories.dart`、`source_repository_page.dart`；`test/features/comic_source/comic_source_page_test.dart` |
 | O12 | 注册时为每个脚本实例单独记录初始化状态。异步调用等本实例就绪，安装和更新等事务提交。等待方取消、超时或退役不会提前释放已执行的 JS。原始失败保留原因和堆栈，已返回的拒绝与未返回的独立拒绝分开记录。恢复备份时先验证原生效路径与标识，其他脚本按路径排序，仅略过本轮已成功加载的同标识副本，保留文件。真实脚本、标识或数据错误仍回滚。 | `lib/features/sync/app_data_transfer.dart`、`lib/features/comic_source/comic_source_manager.dart`、`lib/features/comic_source/source_parser_context.dart`、`lib/foundation/js_engine.dart`、`lib/network/request_scope.dart`，`test/features/comic_source/source_data_admission_test.dart`、`test/foundation/js_owned_result_test.dart`、`test/foundation/js_read_completion_test.dart` |
+| O13 | WebDAV 普通检查单次扫描最新版本与并列分支，无强 ETag 不为清理排序。后台校验归档，上传保留可重试的同一份字节。SQLite 逻辑指纹兼容既有基线。 | `lib/features/sync/data_sync_snapshot.dart`、`data_sync_archive_hash.dart`、`data_sync_content_fingerprint.dart`，`test/features/sync/data_sync_upload_integration_test.dart`、`app_data_archive_test.dart`、`data_sync_content_test.dart` |
+| O14 | WebDAV 漫画库按发现结果中的原位置匹配增量刷新。批量排序每个名称只解析一次，发现图片和选指定封面不排序整章。保留自然页序、隐藏项过滤、多个封面的优先级和目录扫描上限。 | `lib/features/comic_storage/comic_file_rules.dart`、`lib/features/webdav_library/webdav_library_synchronizer.dart`、`webdav_library_discovery.dart`、`webdav_library_snapshot_builder.dart`，`test/features/webdav_library/webdav_library_services_test.dart`、`webdav_library_synchronizer_test.dart` |
 
 省略目录的历史文件位于 `lib/features/history/`；同一测试单元内省略目录的文件沿用该单元第一个测试的目录。
