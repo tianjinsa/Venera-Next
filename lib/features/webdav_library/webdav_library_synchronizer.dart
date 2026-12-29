@@ -325,7 +325,11 @@ class WebDavLibrarySynchronizer {
       );
       session.check();
       final hadDirectoryIndex = _cache.hasDirectoryIndex(configKey);
-      final previous = _cache.all(configKey);
+      // Cold and forced scans must actually inspect every directory, even
+      // when a details request happened to cache one before the first index.
+      final previous = force || !hadDirectoryIndex
+          ? const <String, WebDavLibraryRemoteDirectory>{}
+          : _cache.readyDirectories(configKey);
       if (!hadDirectoryIndex) {
         final provisionalDirectories = webDavSortedDirectories(rootEntries);
         _cache.replaceDirectoryIndex(configKey, [
@@ -346,9 +350,7 @@ class WebDavLibrarySynchronizer {
         rootEntries: rootEntries,
         canReuse: (directory) {
           final cached = previous[directory.name];
-          return !force &&
-              cached != null &&
-              cached.isReady &&
+          return cached != null &&
               cached.hasSameRemoteVersion(
                 eTag: directory.eTag,
                 modifiedAt: directory.modifiedAt,
@@ -371,10 +373,7 @@ class WebDavLibrarySynchronizer {
       final toRefresh = <WebDavLibraryRemoteDirectory>[];
       for (final directory in remoteDirectories) {
         final cached = previous[directory.id];
-        if (force ||
-            !hadDirectoryIndex ||
-            cached == null ||
-            !cached.isReady ||
+        if (cached == null ||
             !cached.hasSameRemoteVersion(
               eTag: directory.eTag,
               modifiedAt: directory.modifiedAt,

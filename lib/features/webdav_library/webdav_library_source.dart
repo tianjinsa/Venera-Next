@@ -309,7 +309,7 @@ class WebDavLibrarySource {
       final maxPage = count == 0 ? 1 : (count + pageSize - 1) ~/ pageSize;
       if (page > maxPage) return Res([], subData: maxPage);
       final comics = _cache
-          .page(config.cacheKey, page: page, pageSize: pageSize)
+          .summaryPage(config.cacheKey, page: page, pageSize: pageSize)
           .map(
             (comic) => Comic(
               comic.title,

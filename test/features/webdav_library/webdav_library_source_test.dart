@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/features/webdav_library/webdav_library.dart';
 import 'package:venera_next/foundation/operation_failure.dart';
 
@@ -171,6 +172,91 @@ void main() {
     expect(ops.readPaths, isEmpty);
   });
 
+  test(
+    'invalid snapshots leave the list readable and refresh only stale books',
+    () async {
+      final config = WebDavLibrarySettings.read(
+        (key) => values[key],
+      ).connection;
+      const invalid = [
+        null,
+        '{',
+        '[]',
+        '{"formatVersion":2}',
+        '{"formatVersion":"3"}',
+      ];
+      final ids = [for (var n = 0; n <= invalid.length; n++) 'Book $n'];
+      ops.dirs['/manga/'] = [
+        for (final id in ids)
+          WebDavLibraryEntry(name: id, isDirectory: true, eTag: 'stable'),
+      ];
+      for (final id in ids) {
+        ops.dirs['/manga/$id/'] = const [
+          WebDavLibraryEntry(name: 'page.jpg', isDirectory: false),
+        ];
+      }
+      expect((await source.synchronizer.synchronize()).success, isTrue);
+      final db = sqlite3.open(cache.path);
+      try {
+        for (var i = 0; i < invalid.length; i++) {
+          db.execute(
+            'UPDATE webdav_library_comics SET snapshot_json=? WHERE config_key=? AND id=?',
+            [invalid[i], config.cacheKey, ids[i]],
+          );
+        }
+      } finally {
+        db.dispose();
+      }
+      ops.readPaths.clear();
+      expect(cache.readyDirectories(config.cacheKey).keys, [ids.last]);
+      expect((await source.loadComics(1)).data.map((e) => e.id), ids);
+      expect(ops.readPaths, isEmpty);
+      expect((await source.synchronizer.synchronize()).success, isTrue);
+      expect(ops.readPaths, [
+        '/manga/',
+        for (final id in ids.take(invalid.length)) '/manga/$id/',
+      ]);
+      expect(cache.readyDirectories(config.cacheKey), hasLength(ids.length));
+      expect(source.synchronizer.status.value.failed, 0);
+    },
+  );
+
+  test(
+    'unchanged positions skip writes and moves preserve inspected versions',
+    () {
+      const key = 'remote';
+      const dirs = [
+        WebDavLibraryRemoteDirectory(id: 'A', sortIndex: 0, eTag: 'a'),
+        WebDavLibraryRemoteDirectory(id: 'B', sortIndex: 1, eTag: 'b'),
+      ];
+      cache.replaceDirectoryIndex(key, dirs);
+      cache.replaceDirectoryIndex('other', dirs);
+      final db = sqlite3.open(cache.path);
+      try {
+        db.execute('''
+        CREATE TRIGGER reject_unchanged BEFORE UPDATE ON webdav_library_comics
+        WHEN OLD.sort_index = NEW.sort_index
+        BEGIN SELECT RAISE(ABORT, 'unexpected rewrite'); END;
+      ''');
+        cache.replaceDirectoryIndex(key, dirs);
+        cache.replaceDirectoryIndex(key, const [
+          WebDavLibraryRemoteDirectory(id: 'B', sortIndex: 0, eTag: 'not-read'),
+          WebDavLibraryRemoteDirectory(id: 'C', sortIndex: 1),
+        ]);
+        expect(cache.directory(key, 'A'), isNull);
+        expect(cache.directory(key, 'B')?.eTag, 'b');
+        expect(cache.summaryPage(key, page: 1, pageSize: 2).map((b) => b.id), [
+          'B',
+          'C',
+        ]);
+        expect(cache.directory('other', 'A')?.eTag, 'a');
+        expect(cache.readyDirectories(key), isEmpty);
+      } finally {
+        db.dispose();
+      }
+    },
+  );
+
   test('incremental sync only re-inspects changed directories', () async {
     ops.dirs['/manga/'] = const [
       WebDavLibraryEntry(name: 'Book A', isDirectory: true, eTag: 'v1'),
@@ -245,11 +331,20 @@ void main() {
       ];
 
       await source.loadComicInfo('Book A');
+      ops.dirs['/manga/Book A/'] = const [
+        WebDavLibraryEntry(name: 'changed.jpg', isDirectory: false),
+      ];
       await source.loadComics(1);
       await source.synchronizer.synchronize();
       final comics = await source.loadComics(1);
 
       expect(comics.data.map((comic) => comic.id), ['Book A', 'Book B']);
+      expect(source.synchronizer.status.value.failed, 0);
+      expect(comics.data.first.cover, '/manga/Book A/changed.jpg');
+      expect(
+        (await source.loadComicInfo('Book A')).data.cover,
+        '/manga/Book A/changed.jpg',
+      );
     },
   );
 

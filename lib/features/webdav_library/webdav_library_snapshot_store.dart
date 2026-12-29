@@ -11,7 +11,7 @@ class WebDavLibrarySnapshotStore {
 
   final WebDavLibraryCache _cache;
   final _snapshotCache = <String, WebDavComicSnapshot>{};
-  final _snapshotInFlight = <String, Future<WebDavComicSnapshot>>{};
+  final _snapshotInFlight = <String, _SnapshotBuild>{};
   final _ownedBuilds = <_SnapshotBuild>{};
   int _generation = 0;
   bool _closed = false;
@@ -111,12 +111,18 @@ class WebDavLibrarySnapshotStore {
       }
     }
 
+    // A directory scan writes every book to disk. Only retain details the
+    // reader requested, including a foreground load that joins the same scan.
+    final retain = remoteDirectory == null;
     final inFlight = _snapshotInFlight[memoryKey];
-    if (inFlight != null) return inFlight;
+    if (inFlight != null) {
+      if (retain) inFlight.retain = true;
+      return inFlight.result.future;
+    }
     _checkGeneration(session, generation);
-    final build = _SnapshotBuild();
+    final build = _SnapshotBuild(retain);
     _ownedBuilds.add(build);
-    _snapshotInFlight[memoryKey] = build.result.future;
+    _snapshotInFlight[memoryKey] = build;
     unawaited(
       _build(
         build,
@@ -146,7 +152,7 @@ class WebDavLibrarySnapshotStore {
         session,
       ).build(id, rootEntries: rootEntries);
       _checkGeneration(session, generation);
-      final existing = _cache.find(config.cacheKey, id);
+      final existing = _cache.directory(config.cacheKey, id);
       _checkGeneration(session, generation);
       _cache.upsertSnapshot(
         config.cacheKey,
@@ -158,18 +164,19 @@ class WebDavLibrarySnapshotStore {
           tags: snapshot.tags,
           cover: snapshot.cover,
           snapshot: snapshot.toJson(),
-          remoteETag: remoteDirectory?.eTag ?? existing?.remoteETag,
-          remoteModifiedAt:
-              remoteDirectory?.modifiedAt ?? existing?.remoteModifiedAt,
+          remoteETag: remoteDirectory?.eTag ?? existing?.eTag,
+          remoteModifiedAt: remoteDirectory?.modifiedAt ?? existing?.modifiedAt,
         ),
       );
       _checkGeneration(session, generation);
-      _snapshotCache[memoryKey] = snapshot;
+      if (build.retain || _snapshotCache.containsKey(memoryKey)) {
+        _snapshotCache[memoryKey] = snapshot;
+      }
       build.result.complete(snapshot);
     } catch (error, stack) {
       build.result.completeError(error, stack);
     } finally {
-      if (identical(_snapshotInFlight[memoryKey], build.result.future)) {
+      if (identical(_snapshotInFlight[memoryKey], build)) {
         _snapshotInFlight.remove(memoryKey);
       }
       _ownedBuilds.remove(build);
@@ -179,6 +186,8 @@ class WebDavLibrarySnapshotStore {
 }
 
 class _SnapshotBuild {
+  _SnapshotBuild(this.retain);
+  bool retain;
   final result = Completer<WebDavComicSnapshot>();
   final settled = Completer<void>();
 }

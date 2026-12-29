@@ -120,6 +120,54 @@ class _CommitCache extends WebDavLibraryCache {
 
 void main() {
   test(
+    'background scans only keep snapshots opened by the reader in memory',
+    () async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      Future<WebDavComicSnapshot> scan(String image) => fixture.store.load(
+        fixture.session,
+        'Book',
+        forceRefresh: true,
+        remoteDirectory: const WebDavLibraryRemoteDirectory(
+          id: 'Book',
+          sortIndex: 0,
+        ),
+        rootEntries: [WebDavLibraryEntry(name: image, isDirectory: false)],
+      );
+      final scanned = await scan('one.jpg');
+      final opened = await fixture.load('Book');
+      // The first open uses the disk snapshot. Later opens share the warm one.
+      expect(opened, isNot(same(scanned)));
+      expect(opened.toJson(), scanned.toJson());
+      expect(await fixture.load('Book'), same(opened));
+      final refreshed = await scan('two.jpg');
+      expect(await fixture.load('Book'), same(refreshed));
+      expect(refreshed.rootImages.single.name, 'two.jpg');
+      expect(fixture.ops.reads, isEmpty);
+    },
+  );
+
+  test('opening a book during a scan shares and retains the result', () async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final scan = fixture.store.load(
+      fixture.session,
+      'Book',
+      forceRefresh: true,
+      remoteDirectory: const WebDavLibraryRemoteDirectory(
+        id: 'Book',
+        sortIndex: 1,
+      ),
+    );
+    final opened = fixture.load('Book');
+    fixture.ops.reads.single.finish();
+    final snapshot = await scan;
+    expect(await opened, same(snapshot));
+    expect(await fixture.load('Book'), same(snapshot));
+    expect(fixture.ops.reads, hasLength(1));
+  });
+
+  test(
     'concurrent loads share a build and cache only its completed result',
     () async {
       final fixture = _Fixture();
