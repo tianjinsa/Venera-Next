@@ -707,6 +707,15 @@ class SearchOptionWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selected = option.type == 'multi-select'
+        ? option.selectedKeys(value)
+        : const <String>{};
+    void toggle(String key) {
+      final edited = Set<String>.of(selected);
+      if (!edited.remove(key)) edited.add(key);
+      onChanged(jsonEncode(edited.toList()));
+    }
+
     if (MobileUi.enabledOf(context)) {
       final label = option.label.ts(sourceKey);
       if (option.type == 'select' || option.type == 'dropdown') {
@@ -726,7 +735,6 @@ class SearchOptionWidget extends StatelessWidget {
         );
       }
       if (option.type == 'multi-select') {
-        final values = (jsonDecode(value) as List).whereType<String>().toList();
         return SettingRow(
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -741,12 +749,8 @@ class SearchOptionWidget extends StatelessWidget {
                     MobileSearchChoiceChip(
                       key: ValueKey(entry.key),
                       label: entry.value.ts(sourceKey),
-                      selected: values.contains(entry.key),
-                      onPressed: () {
-                        final edited = List<String>.of(values);
-                        if (!edited.remove(entry.key)) edited.add(entry.key);
-                        onChanged(jsonEncode(edited));
-                      },
+                      selected: selected.contains(entry.key),
+                      onPressed: () => toggle(entry.key),
                     ),
                 ],
               ),
@@ -784,16 +788,8 @@ class SearchOptionWidget extends StatelessWidget {
             children: option.options.entries.map((e) {
               return OptionChip(
                 text: e.value.ts(sourceKey),
-                isSelected: (jsonDecode(value) as List).contains(e.key),
-                onTap: () {
-                  var list = jsonDecode(value) as List;
-                  if (list.contains(e.key)) {
-                    list.remove(e.key);
-                  } else {
-                    list.add(e.key);
-                  }
-                  onChanged(jsonEncode(list));
-                },
+                isSelected: selected.contains(e.key),
+                onTap: () => toggle(e.key),
               );
             }).toList(),
           ),

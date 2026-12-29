@@ -1094,7 +1094,28 @@ class SearchOptions {
 
   const SearchOptions(this.options, this.label, this.type, this.defaultVal);
 
-  String get defaultValue => defaultVal ?? options.keys.firstOrNull ?? "";
+  String get defaultValue {
+    if (defaultVal != null) return defaultVal!;
+    if (type == 'multi-select') {
+      // Like single select, default to the first key, in the array format
+      // expected by multi-select editors and source search functions.
+      return jsonEncode(options.keys.take(1).toList());
+    }
+    return options.keys.firstOrNull ?? "";
+  }
+
+  Set<String> selectedKeys(String value) {
+    // Older searches may carry the first option as a bare key. A stale
+    // selection must not prevent the user from opening the filter editor.
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is List) return decoded.whereType<String>().toSet();
+      if (decoded is String && options.containsKey(decoded)) return {decoded};
+    } on FormatException {
+      // Recover a legacy, unquoted key below.
+    }
+    return {if (options.containsKey(value)) value};
+  }
 }
 
 typedef CategoryComicsLoader =

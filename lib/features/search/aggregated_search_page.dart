@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:venera_next/features/comic_widgets/comic_blocking.dart';
+import 'package:venera_next/features/comic_widgets/keyword_hidden_notice.dart';
+import 'package:venera_next/network/request_scope.dart';
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
 import "package:flutter/material.dart";
@@ -30,6 +35,18 @@ class AggregatedSearchPage extends StatefulWidget {
 
 class _AggregatedSearchPageState extends State<AggregatedSearchPage> {
   late final List<ComicSource> sources;
+  late ComicBlockFilter _filter;
+
+  void _settingsChanged() {
+    final next = ComicBlockFilter.fromSettings(appdata.settings);
+    if (!identical(next, _filter)) setState(() => _filter = next);
+  }
+
+  @override
+  void dispose() {
+    appdata.settings.removeListener(_settingsChanged);
+    super.dispose();
+  }
 
   late final SearchBarController controller;
 
@@ -37,21 +54,19 @@ class _AggregatedSearchPageState extends State<AggregatedSearchPage> {
 
   @override
   void initState() {
-    var all = ComicSource.all()
-        .where((e) => e.searchPageData != null)
-        .map((e) => e.key)
-        .toList();
-    var settings =
-        GlobalPreferenceStore(appdata.settings)
-            .read(DiscoveryPreferences.searchSources) ??
+    super.initState();
+    _filter = ComicBlockFilter.fromSettings(appdata.settings);
+    appdata.settings.addListener(_settingsChanged);
+    final available = {
+      for (final source in ComicSource.all())
+        if (source.searchPageData != null) source.key: source,
+    };
+    final settings =
+        GlobalPreferenceStore(
+          appdata.settings,
+        ).read(DiscoveryPreferences.searchSources) ??
         const <String>[];
-    var sources = <String>[];
-    for (var source in settings) {
-      if (all.contains(source)) {
-        sources.add(source);
-      }
-    }
-    this.sources = sources.map((e) => ComicSource.find(e)!).toList();
+    sources = [for (final key in settings.toSet()) ?available[key]];
     _keyword = widget.keyword;
     controller = SearchBarController(
       currentText: widget.keyword,
@@ -61,7 +76,6 @@ class _AggregatedSearchPageState extends State<AggregatedSearchPage> {
         });
       },
     );
-    super.initState();
   }
 
   @override
@@ -77,6 +91,7 @@ class _AggregatedSearchPageState extends State<AggregatedSearchPage> {
               key: ValueKey(source.key),
               source: source,
               keyword: _keyword,
+              filter: _filter,
             );
           }, childCount: sources.length),
         ),
@@ -90,10 +105,12 @@ class _SliverSearchResult extends StatefulWidget {
   const _SliverSearchResult({
     required this.source,
     required this.keyword,
+    required this.filter,
     super.key,
   });
 
   final ComicSource source;
+  final ComicBlockFilter filter;
 
   final String keyword;
 
@@ -111,50 +128,69 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
 
   static const _kLeftPadding = 16.0;
 
-  List<Comic>? comics;
-
+  final _request = RequestScope();
+  final _visibility = ComicBlockCache();
+  List<Comic> _all = const [];
+  List<Comic> _visible = const [];
   String? error;
 
-  void load() async {
-    final data = widget.source.searchPageData!;
-    var options = (data.searchOptions ?? [])
-        .map((e) => e.defaultValue)
-        .toList();
-    if (data.loadPage != null) {
-      var res = await data.loadPage!(widget.keyword, 1, options);
-      if (!mounted) return;
-      if (!res.error) {
-        setState(() {
-          comics = res.data;
-          isLoading = false;
-        });
-      } else {
-        setState(() {
-          error = res.errorMessage ?? "Unknown error".tl;
-          isLoading = false;
-        });
+  Future<void> _load() async {
+    try {
+      final data = widget.source.searchPageData;
+      if (data == null || (data.loadPage == null && data.loadNext == null)) {
+        error = 'Unknown error'.tl;
+        isLoading = false;
+        return;
       }
-    } else if (data.loadNext != null) {
-      var res = await data.loadNext!(widget.keyword, null, options);
-      if (!mounted) return;
-      if (!res.error) {
-        setState(() {
-          comics = res.data;
-          isLoading = false;
-        });
-      } else {
-        setState(() {
-          error = res.errorMessage ?? "Unknown error".tl;
-          isLoading = false;
-        });
-      }
+      final options = [
+        for (final option in data.searchOptions ?? const <SearchOptions>[])
+          option.defaultValue,
+      ];
+      final result = await _request.run(
+        () => data.loadPage != null
+            ? data.loadPage!(widget.keyword, 1, options)
+            : data.loadNext!(widget.keyword, null, options),
+      );
+      if (!mounted || _request.isCancelled) return;
+      setState(() {
+        error = result.errorMessage;
+        if (!result.error) {
+          _all = result.data;
+          _visible = _visibility.visible(_all, widget.filter);
+        }
+        isLoading = false;
+      });
+    } catch (failure) {
+      if (!mounted || _request.isCancelled) return;
+      setState(() {
+        error = failure.toString();
+        isLoading = false;
+      });
+    } finally {
+      _request.dispose();
     }
   }
 
   @override
   void initState() {
     super.initState();
-    load();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(_SliverSearchResult oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.filter, oldWidget.filter)) {
+      _visible = _visibility.visible(_all, widget.filter);
+    }
+  }
+
+  @override
+  void dispose() {
+    // The keyword owns this sliver. Retire its source requests when the
+    // query is replaced or closed, including offscreen keep-alive rows.
+    if (isLoading) _request.cancel();
+    super.dispose();
   }
 
   Widget buildPlaceHolder() {
@@ -178,10 +214,10 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
 
   @override
   Widget build(BuildContext context) {
-    if (error != null && error!.startsWith("CloudflareException")) {
-      error = "Cloudflare verification required".tl;
-    }
     super.build(context);
+    final message = error?.startsWith("CloudflareException") == true
+        ? "Cloudflare verification required".tl
+        : error ?? "No search results found".tl;
     Widget destination() =>
         SearchResultPage(text: widget.keyword, sourceKey: widget.source.key);
     final mobile = MobileUi.enabledOf(context);
@@ -206,6 +242,11 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
       child: Column(
         children: [
           heading,
+          if (_visible.length < _all.length)
+            KeywordHiddenNotice(
+              count: _all.length - _visible.length,
+              comics: () => _all,
+            ),
           if (isLoading)
             SizedBox(
               height: _kComicHeight,
@@ -234,14 +275,14 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
                 ),
               ),
             )
-          else if (error != null || comics == null || comics!.isEmpty)
+          else if (_visible.isEmpty)
             if (mobile)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: MobileContentSurface(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text(error ?? 'No search results found'.tl),
+                    child: Text(message),
                   ),
                 ),
               )
@@ -256,7 +297,7 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            error ?? "No search results found".tl,
+                            message,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -270,9 +311,10 @@ class _SliverSearchResultState extends State<_SliverSearchResult>
           else
             SizedBox(
               height: _kComicHeight,
-              child: ListView(
+              child: ListView.builder(
                 scrollDirection: Axis.horizontal,
-                children: [for (var c in comics!) buildComic(c)],
+                itemCount: _visible.length,
+                itemBuilder: (_, index) => buildComic(_visible[index]),
               ),
             ),
         ],

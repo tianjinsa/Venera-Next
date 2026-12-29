@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:venera_next/components/appbar.dart';
+import 'package:venera_next/network/request_scope.dart';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -24,7 +27,8 @@ import 'package:venera_next/foundation/res.dart';
 const _author = 'An Author With a Long Name';
 
 class _SearchSource extends Fake implements ComicSource {
-  _SearchSource(this.enableTagsSuggestions);
+  _SearchSource(this.enableTagsSuggestions, this.fixturePage);
+  final SearchPageData? fixturePage;
 
   @override
   String get key => 'fixture';
@@ -42,24 +46,26 @@ class _SearchSource extends Fake implements ComicSource {
   final bool enableTagsSuggestions;
 
   @override
-  SearchPageData get searchPageData => SearchPageData(
-    null,
-    (_, _, _) async => Res([
-      for (var i = 0; i < 8; i++)
-        Comic(
-          'Result ${i + 1}',
-          '',
-          '$i',
-          i == 1 ? _author : null,
-          null,
-          '',
-          key,
-          null,
-          null,
-        ),
-    ], subData: 1),
-    null,
-  );
+  SearchPageData get searchPageData =>
+      fixturePage ??
+      SearchPageData(
+        null,
+        (_, _, _) async => Res([
+          for (var i = 0; i < 8; i++)
+            Comic(
+              'Result ${i + 1}',
+              '',
+              '$i',
+              i == 1 ? _author : null,
+              null,
+              '',
+              key,
+              null,
+              null,
+            ),
+        ], subData: 1),
+        null,
+      );
 }
 
 class _History extends HistoryManager {
@@ -88,8 +94,8 @@ class _History extends HistoryManager {
   ]);
 }
 
-void _configureSource({bool suggestions = false}) {
-  final source = _SearchSource(suggestions);
+void _configureSource({bool suggestions = false, SearchPageData? data}) {
+  final source = _SearchSource(suggestions, data);
   configureComicSourceRegistry(
     all: () => [source],
     find: (key) => key == source.key ? source : null,
@@ -113,6 +119,7 @@ Future<void> _mount(
   double keyboard = 0,
   double dock = 0,
   double textScale = 1,
+  bool settle = true,
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -138,7 +145,7 @@ Future<void> _mount(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
 }
 
 Future<void> _waitFor(WidgetTester tester, bool Function() ready) async {
@@ -176,6 +183,7 @@ void main() {
       'comicListDisplayMode': 'continuous',
       'blockedAuthors': <String>[],
       'blockedWords': <String>[],
+      'blockedWordRules': <String, String>{},
       'disableSyncFields': '',
     };
     final oldValues = {
@@ -398,6 +406,122 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'aggregate uses the same live word and author filters without refetching',
+    (tester) async {
+      var calls = 0;
+      _configureSource(
+        data: SearchPageData(null, null, (query, cursor, options) async {
+          calls++;
+          expect(cursor, isNull);
+          return const Res([
+            Comic('RED item', '', '1', null, null, '', 'fixture', null, null),
+            Comic(
+              'credited',
+              '',
+              '2',
+              null,
+              ['artist: Painter'],
+              '',
+              'fixture',
+              null,
+              null,
+            ),
+            Comic('credit', '', '3', null, null, '', 'fixture', null, null),
+          ]);
+        }),
+      );
+      // Stale preferences can include removed or duplicate source keys.
+      appdata.settings['searchSources'] = ['missing', 'fixture', 'fixture'];
+      appdata.settings['blockedWords'] = ['red'];
+      appdata.settings['blockedWordRules'] = {'red': 'wholeWord:insensitive'};
+      appdata.settings['blockedAuthors'] = ['Painter'];
+      await _mount(
+        tester,
+        const AggregatedSearchPage(keyword: 'query'),
+        size: const Size(390, 844),
+      );
+      expect(find.text('RED item'), findsNothing);
+      expect(find.text('credited'), findsNothing);
+      expect(find.text('credit'), findsOneWidget);
+      expect(
+        find.textContaining('Hidden by keyword filters: 2'),
+        findsOneWidget,
+      );
+      appdata.settings['blockedWords'] = <String>[];
+      appdata.settings['blockedAuthors'] = <String>[];
+      await tester.pumpAndSettle();
+      expect(find.text('RED item'), findsOneWidget);
+      expect(find.text('credited'), findsOneWidget);
+      expect(find.textContaining('Hidden by keyword filters'), findsNothing);
+      expect(calls, 1);
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('aggregate retires requests on a new query and disposal', (
+    tester,
+  ) async {
+    final requests = <RequestScope>[];
+    final responses = <Completer<Res<List<Comic>>>>[];
+    _configureSource(
+      data: SearchPageData(null, (query, page, options) {
+        requests.add(RequestScope.current!);
+        responses.add(Completer<Res<List<Comic>>>());
+        return responses.last.future;
+      }, null),
+    );
+    await _mount(
+      tester,
+      const AggregatedSearchPage(keyword: 'first'),
+      size: const Size(390, 844),
+      settle: false,
+    );
+    expect(requests.single.isCancelled, isFalse);
+    tester
+        .widget<SliverSearchBar>(find.byType(SliverSearchBar))
+        .controller
+        .onSearch!('second');
+    await tester.pump();
+    expect(requests, hasLength(2));
+    expect(requests.first.isCancelled, isTrue);
+    expect(requests.last.isCancelled, isFalse);
+    responses.first.complete(const Res.error('stale result'));
+    await tester.pump();
+    expect(find.text('stale result'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    expect(requests.last.isCancelled, isTrue);
+    responses.last.completeError(StateError('late'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final missing in [false, true]) {
+    testWidgets('aggregate stops loading on source errors missing=$missing', (
+      tester,
+    ) async {
+      _configureSource(
+        data: SearchPageData(
+          null,
+          missing ? null : (_, _, _) async => throw 'fixture error',
+          null,
+        ),
+      );
+      await _mount(
+        tester,
+        const AggregatedSearchPage(keyword: 'query'),
+        size: const Size(1100, 800),
+      );
+      expect(
+        find.text(missing ? 'Unknown error' : 'fixture error'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets(
     'the global entry keeps keyboard handoff and opens aggregate results',
