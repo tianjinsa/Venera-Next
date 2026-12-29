@@ -4,6 +4,7 @@
 
 同日相关实验合在一篇，跨日对照按最后日期归档。旧登记补充记录当时的取舍，旧流程和测试结果只用于追溯。
 
+- 30 日 [书库缓存、追更调度与聚合搜索](30-library-follow-search.md) · O14 O15 O16
 - 30 日 [WebDAV 多端同步保护与漫画库刷新](30-webdav-sync.md) · R14 O13 O14
 - 20 日 [阅读器图片收藏用例等待预读收尾](20-reader-favorite-close.md) · O08
 - 20 日 [Agent 长历史检索与连续阅读的位置、预读和章节提示](20-history-and-reading.md) · A09 O07 R12
