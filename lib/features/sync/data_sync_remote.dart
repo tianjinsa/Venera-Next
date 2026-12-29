@@ -7,6 +7,7 @@ import 'package:webdav_client/webdav_client.dart' hide File;
 import 'package:venera_next/network/app_dio.dart' show RHttpAdapter;
 import 'package:venera_next/network/webdav.dart';
 
+import 'data_sync_archive_hash.dart';
 import 'data_sync_remote_port.dart';
 
 class WebDavDataSyncRemote implements DataSyncRemote {
@@ -47,9 +48,8 @@ class WebDavDataSyncRemote implements DataSyncRemote {
     }
     // Keep an immutable, verified request body for Basic/Digest challenge
     // retries. A consumed file stream cannot safely be submitted a second time.
-    final bytes = await source.readAsBytes();
-    if (bytes.length != length ||
-        crypto.sha256.convert(bytes).toString() != sha256) {
+    final (:bytes, :hash) = await DataSyncArchiveHash.prepare(source.path);
+    if (bytes.length != length || hash != sha256) {
       throw StateError('Upload archive no longer matches its durable evidence');
     }
     final response = await _request(
@@ -392,8 +392,9 @@ class WebDavDataSyncRemote implements DataSyncRemote {
   Future<void> dispose() => _closing ??= closeWebDavClient(_client);
 }
 
-bool isStrongDataSyncEtag(String value) =>
-    RegExp(r'^"[\x21\x23-\x7e\x80-\xff]*"$').hasMatch(value);
+final _strongEtag = RegExp(r'^"[\x21\x23-\x7e\x80-\xff]*"$');
+
+bool isStrongDataSyncEtag(String value) => _strongEtag.hasMatch(value);
 
 bool _sameOrigin(Uri first, Uri second) =>
     first.scheme == second.scheme &&

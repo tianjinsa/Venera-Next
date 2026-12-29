@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:venera_next/network/request_scope.dart';
 
+import 'data_sync_archive_hash.dart';
 import 'data_sync_archive_order.dart';
 import 'data_sync_commit.dart';
 import 'data_sync_remote_port.dart';
@@ -247,8 +247,7 @@ class DataSyncUploadExecutor {
     await _event('snapshotWritten', record);
     scope.check();
     final length = await snapshot.length();
-    final hash = (await crypto.sha256.bind(snapshot.openRead()).single)
-        .toString();
+    final hash = await DataSyncArchiveHash.read(snapshot.path);
     record.version = version;
     record.remoteName = '$day-$version-${record.operationId}.venera';
     record.length = length;
@@ -274,8 +273,7 @@ class DataSyncUploadExecutor {
     final snapshot = journal.snapshotFile(record.operationId);
     if (!snapshot.existsSync() ||
         await snapshot.length() != record.length ||
-        (await crypto.sha256.bind(snapshot.openRead()).single).toString() !=
-            record.sha256) {
+        await DataSyncArchiveHash.read(snapshot.path) != record.sha256) {
       throw StateError(
         'Upload snapshot is missing or corrupt; preserve recovery evidence',
       );

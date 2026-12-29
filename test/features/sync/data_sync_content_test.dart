@@ -61,6 +61,22 @@ void main() {
     archiveSyncEnabled: false,
   );
 
+  test('database fingerprints remain compatible with existing baselines', () {
+    // These are the v1 fingerprints from the original canonical JSON encoder.
+    expect(
+      capture(),
+      'b0c1564a32f88185cea51065553faf8b1da896617901e55d4ca134dbec749839',
+    );
+    final db = sqlite3.open('${root.path}/history.db');
+    db.execute('INSERT INTO records VALUES (?, ?, ?)', [2, '中文🙂\\\n', null]);
+    db.execute('INSERT INTO records VALUES (?, ?, ?)', [3, 0.5, Uint8List(0)]);
+    db.dispose();
+    expect(
+      capture(),
+      '71508ea2bb12fe12ac58f290125a21b2761890e45e6f9772cd2a2d461927cd44',
+    );
+  });
+
   test(
     'comparison ignores transport fields and filtered values but retains business edits',
     () {

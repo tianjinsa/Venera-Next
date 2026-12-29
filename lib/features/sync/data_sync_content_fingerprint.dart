@@ -122,7 +122,7 @@ abstract final class DataSyncContentFingerprint {
           while (cursor.moveNext()) {
             final row = cursor.current;
             hashes.add(
-              _hash([
+              _hashOrdered([
                 for (final value in row.values)
                   if (value is Uint8List)
                     ['blob', base64Encode(value)]
@@ -137,7 +137,7 @@ abstract final class DataSyncContentFingerprint {
         hashes.sort();
         contents.add([name, sql, columns, hasRowId, hashes]);
       }
-      return _hash(contents);
+      return _hashOrdered(contents);
     } finally {
       db.dispose();
     }
@@ -155,6 +155,11 @@ abstract final class DataSyncContentFingerprint {
     return value;
   }
 
-  static String _hash(Object? value) =>
-      sha256.convert(utf8.encode(jsonEncode(canonical(value)))).toString();
+  static String _hash(Object? value) => _hashOrdered(canonical(value));
+
+  // SQLite rows and table descriptions contain only lists and scalar values.
+  // Avoid rebuilding every cell to sort map keys that cannot occur there.
+  static final _json = JsonUtf8Encoder();
+  static String _hashOrdered(Object? value) =>
+      sha256.convert(_json.convert(value)).toString();
 }

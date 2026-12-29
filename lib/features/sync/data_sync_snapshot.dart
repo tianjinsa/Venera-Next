@@ -11,7 +11,7 @@ import 'package:venera_next/network/request_scope.dart';
 import 'package:venera_next/network/webdav.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
 
-import 'data_sync_archive_order.dart';
+import 'data_sync_archive_hash.dart';
 import 'data_sync_remote.dart';
 import 'data_sync_transfer.dart' show DataSyncTransfer, DataSyncArchiveNotFound;
 
@@ -62,6 +62,7 @@ enum SyncConflict implements Exception {
 }
 
 final _digest = RegExp(r'^[a-f0-9]{64}$');
+final _unsafeName = RegExp(r'[/\\\x00-\x1f\x7f]');
 final _numbered = RegExp(r'^(\d+)-(\d+)(?:-[a-zA-Z0-9-]+)?\.venera$');
 final _managed = RegExp(r'^\d+-\d+-([a-f0-9]{32})-([a-f0-9]{64})\.venera$');
 
@@ -141,33 +142,35 @@ class _Listing {
       if (name == null || file.isDir == true || !name.endsWith('.venera')) {
         continue;
       }
-      if (name.contains(RegExp(r'[/\\\x00-\x1f\x7f]'))) {
-        throw SyncConflict.changed;
-      }
+      if (_unsafeName.hasMatch(name)) throw SyncConflict.changed;
       if (entries.containsKey(name)) throw SyncConflict.ambiguous;
-      entries[name] = file;
+      final candidate = _version(name);
+      entries[name] = (file: file, version: candidate);
+      // Without strong ETags the directory can grow indefinitely. A normal
+      // check needs just the highest numeric version and evidence of a tie.
+      if (latest == null || (candidate ?? -1) > (version ?? -1)) {
+        latest = name;
+        version = candidate;
+        ambiguous = false;
+      } else if (candidate == version) {
+        ambiguous = true;
+      }
     }
-    names = entries.keys.toList()
-      ..sort((a, b) {
-        final byVersion = (_version(b) ?? -1).compareTo(_version(a) ?? -1);
-        return byVersion != 0 ? byVersion : compareDataSyncArchiveNames(b, a);
-      });
   }
 
-  final entries = <String, webdav.File>{};
-  late final List<String> names;
-  String? get latest => names.firstOrNull;
-  int? get version => latest == null ? null : _version(latest!);
-  bool get ambiguous => names.length > 1 && _version(names[1]) == version;
+  final entries = <String, ({webdav.File file, int? version})>{};
+  String? latest;
+  int? version;
+  bool ambiguous = false;
 
   void requireUnchanged(_Listing next, {String? addition}) {
-    if (next.names.length != names.length + (addition == null ? 0 : 1) ||
-        (addition != null && next.latest != addition)) {
+    if (next.entries.length != entries.length + (addition == null ? 0 : 1) ||
+        (addition != null && (next.latest != addition || next.ambiguous))) {
       throw SyncConflict.changed;
     }
-    for (final name in names) {
-      final a = entries[name]!;
-      final b = next.entries[name];
+    for (final entry in entries.entries) {
+      final a = entry.value.file;
+      final b = next.entries[entry.key]?.file;
       if (b == null ||
           a.size != b.size ||
           a.eTag != b.eTag ||
@@ -332,8 +335,8 @@ class V117WebDavDataSyncTransfer implements DataSyncTransfer {
           excludeFields || exclusions.isNotEmpty,
         );
         scope.check();
-        final bytes = await archive.readAsBytes();
-        final hash = sha256.convert(bytes).toString();
+        final (:bytes, :hash) = await DataSyncArchiveHash.prepare(archive.path);
+        scope.check();
         final day =
             _now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
         final id = const Uuid().v4().replaceAll('-', '');
@@ -414,7 +417,8 @@ class _SnapshotDirectory {
     scope.check();
     await client.read2File(name, file.path, cancelToken: scope.cancelToken);
     scope.check();
-    final hash = (await sha256.bind(file.openRead()).first).toString();
+    final hash = await DataSyncArchiveHash.read(file.path);
+    scope.check();
     final expected = _managed.firstMatch(name)?[2];
     if (expected != null && expected != hash) throw SyncConflict.verification;
     return hash;
@@ -424,20 +428,32 @@ class _SnapshotDirectory {
   // Only rotate our own uniquely named snapshots from the preflight listing.
   // Never clean up legacy files, competing versions, or a new arrival.
   Future<void> prune(WebDavEndpoint connection, _Listing before) async {
-    if (before.names.length < 10) return;
-    WebDavDataSyncRemote? cleanup;
-    final counts = <int?, int>{};
-    for (final name in before.names) {
-      counts.update(_version(name), (value) => value + 1, ifAbsent: () => 1);
+    if (before.entries.length < 10) return;
+    final managed = <({String name, int version, String? tag})>[];
+    final counts = <int, int>{};
+    var hasStrongTag = false;
+    for (final entry in before.entries.entries) {
+      final version = entry.value.version;
+      if (version == null) continue;
+      // Count legacy names too. A competing version is never disposable.
+      counts.update(version, (value) => value + 1, ifAbsent: () => 1);
+      if (!_managed.hasMatch(entry.key)) continue;
+      final tag = entry.value.file.eTag;
+      final strong = tag != null && isStrongDataSyncEtag(tag);
+      hasStrongTag |= strong;
+      managed.add((
+        name: entry.key,
+        version: version,
+        tag: strong ? tag : null,
+      ));
     }
-    for (final name in before.names.where(_managed.hasMatch).skip(9)) {
+    if (!hasStrongTag || managed.length < 10) return;
+    // All managed files contribute to the retention window, even weak ones.
+    managed.sort((a, b) => b.version.compareTo(a.version));
+    WebDavDataSyncRemote? cleanup;
+    for (final (:name, :version, :tag) in managed.skip(9)) {
       if (scope.isCancelled) return;
-      final tag = before.entries[name]!.eTag;
-      if (counts[_version(name)] != 1 ||
-          tag == null ||
-          !isStrongDataSyncEtag(tag)) {
-        continue;
-      }
+      if (tag == null || counts[version] != 1) continue;
       try {
         // Reuse the authenticated SDK client. _withClient owns its lifetime.
         // A 412 is final for this candidate; never retry unconditionally.

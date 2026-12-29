@@ -253,6 +253,61 @@ void main() {
     },
   );
 
+  test(
+    'a tie below a newer unique version does not block a download',
+    () async {
+      final f = await stable();
+      f.server.snapshot(8, 'other', suffix: '-fork');
+      f.server.snapshot(12, 'latest');
+      f.server.snapshot(10, 'older', day: 99999);
+      f.server.snapshot(10, 'another', suffix: '-fork');
+      f.controller.start();
+      await f.controller.waitForDownload();
+      expect(f.controller.statusSnapshot.conflict, isNull);
+      expect(f.localData, 'latest');
+      expect(f.server.byMethod('GET').single.name, '20731-12.venera');
+      expect(f.server.byMethod('DELETE'), isEmpty);
+    },
+  );
+
+  test(
+    'mixed tags count toward retention and a legacy tie protects its peer',
+    () async {
+      final f = await stable(confirm: false);
+      f.server.emitEtags = true;
+      String managed(int i) => "20000-$i-${'a' * 32}-${'b' * 64}.venera";
+      // Only version 2 is both outside the newest nine and safe to delete.
+      for (final i in [12, 2, 7, 6, 1, 9, 5, 4, 8, 3, 10, 11]) {
+        f.server.store(managed(i), [i]);
+        if (i == 1 || i == 12) {
+          final entry = f.server.files[managed(i)]!;
+          f.server.files[managed(i)] = (
+            bytes: entry.bytes,
+            etag: 'W/${entry.etag}',
+          );
+        }
+      }
+      f.server.snapshot(3, 'legacy branch');
+      final candidate = f.server.files[managed(2)]!;
+      final result = await f.controller.uploadData();
+      expect(result.success, isTrue, reason: result.errorMessage);
+      final removed = f.server.byMethod('DELETE').single;
+      expect(removed.name, managed(2));
+      expect(removed.ifMatch, candidate.etag);
+      expect(
+        f.server.files.keys,
+        containsAll([
+          managed(1),
+          managed(3),
+          managed(4),
+          managed(12),
+          '20731-3.venera',
+        ]),
+      );
+      expect(f.server.files, hasLength(13));
+    },
+  );
+
   for (final mode in ['no tag', 'weak', 'tag', 'refused']) {
     test('verified upload rotates only identified backups: $mode', () async {
       final f = await stable();

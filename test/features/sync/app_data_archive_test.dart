@@ -1,9 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/features/sync/app_data_archive.dart';
+import 'package:venera_next/features/sync/data_sync_archive_hash.dart';
 
 import '../../support/zip_fixture.dart';
 
@@ -11,6 +15,35 @@ void main() {
   late Directory root;
   setUp(() => root = Directory.systemTemp.createTempSync('app-data-archive-'));
   tearDown(() => root.deleteSync(recursive: true));
+
+  test(
+    'upload bytes and streaming readback agree across chunk boundaries',
+    () async {
+      final file = File('${root.path}/binary.venera');
+      final data = Uint8List(1024 * 1024 + 19);
+      for (var i = 0; i < data.length; i++) {
+        data[i] = i % 251;
+      }
+      file.writeAsBytesSync(data);
+      final request = await DataSyncArchiveHash.prepare(file.path);
+      expect(request.hash, sha256.convert(data).toString());
+      expect(await DataSyncArchiveHash.read(file.path), request.hash);
+      // A retry must still have the exact body which was verified.
+      file.writeAsBytesSync([0, 1]);
+      expect(request.bytes.length, data.length);
+      expect(sha256.convert(request.bytes).toString(), request.hash);
+      expect(await DataSyncArchiveHash.read(file.path), isNot(request.hash));
+      file.deleteSync();
+      await expectLater(
+        DataSyncArchiveHash.read(file.path),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(
+        DataSyncArchiveHash.prepare(file.path),
+        throwsA(isA<FileSystemException>()),
+      );
+    },
+  );
 
   test(
     'archive service round trips explicit paths without app globals',
