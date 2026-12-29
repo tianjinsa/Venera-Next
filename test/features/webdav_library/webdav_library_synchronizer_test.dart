@@ -110,6 +110,47 @@ void main() {
     },
   );
 
+  test('sparse refresh reuses the correct sorted directory entries', () async {
+    var updated = false;
+    ops.read = (path) async {
+      if (path == '/books/') {
+        return [
+          for (final n in [10, 2, 1])
+            WebDavLibraryEntry(
+              name: 'Book $n',
+              isDirectory: true,
+              eTag: updated && n != 1 ? 'v2' : 'v1',
+            ),
+        ];
+      }
+      final n = path.split('Book ').last.split('/').first;
+      return [
+        WebDavLibraryEntry(
+          name: 'p-$n-${updated ? 2 : 1}.jpg',
+          isDirectory: false,
+        ),
+      ];
+    };
+    expect((await synchronizer.synchronize()).success, isTrue);
+    ops.paths.clear();
+    updated = true;
+    expect((await synchronizer.synchronize()).success, isTrue);
+    expect(ops.paths, ['/books/', '/books/Book 2/', '/books/Book 10/']);
+    final books = cache.page(
+      settings.connection.cacheKey,
+      page: 1,
+      pageSize: 10,
+    );
+    expect(books.map((book) => book.id), ['Book 1', 'Book 2', 'Book 10']);
+    expect(books.map((book) => book.cover), [
+      '/books/Book 1/p-1-1.jpg',
+      '/books/Book 2/p-2-2.jpg',
+      '/books/Book 10/p-10-2.jpg',
+    ]);
+    expect(synchronizer.status.value.processed, 2);
+    expect(synchronizer.status.value.failed, 0);
+  });
+
   test('index availability does not wait for metadata completion', () async {
     final metadata = Completer<List<WebDavLibraryEntry>>();
     ops.read = (path) async => path == '/books/' ? _Ops.root : metadata.future;

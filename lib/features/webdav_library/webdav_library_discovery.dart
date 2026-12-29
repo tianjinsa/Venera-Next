@@ -116,9 +116,9 @@ class WebDavLibraryDiscovery {
         continue;
       }
 
-      final rootImages = webDavImageEntries(entries);
-      final childDirectories = webDavSortedDirectories(entries);
-      if (rootImages.isNotEmpty || childDirectories.isEmpty) {
+      // Discovery only needs to know whether pages or subdirectories exist.
+      // Sorting happens once when building the snapshot or descending.
+      if (entries.any(webDavIsImage) || !entries.any(webDavIsDirectory)) {
         final discoveredDirectories = [
           WebDavDiscoveredDirectory(
             id: id,
@@ -150,8 +150,7 @@ class WebDavLibraryDiscovery {
     }
 
     session.check();
-    result.sort((a, b) => compareComicFileNames(a.id, b.id));
-    return result;
+    return sortedComicFileEntries(result, nameOf: (entry) => entry.id);
   }
 
   static bool _hasMetadataFile(List<WebDavLibraryEntry> entries) {

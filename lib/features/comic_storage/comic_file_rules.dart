@@ -58,8 +58,21 @@ List<T> sortedComicImageEntries<T>(
     }
     images.add((entry, _ComicFileName(name)));
   }
-  images.sort((a, b) => a.$2.compareTo(b.$2));
-  return [for (final image in images) image.$1];
+  return _sortParsedEntries(images);
+}
+
+/// Use the same natural order for directories and images without parsing both
+/// sides again for each comparison. The caller controls which entries qualify.
+List<T> sortedComicFileEntries<T>(
+  Iterable<T> entries, {
+  required String Function(T entry) nameOf,
+}) => _sortParsedEntries([
+  for (final entry in entries) (entry, _ComicFileName(nameOf(entry))),
+]);
+
+List<T> _sortParsedEntries<T>(List<(T, _ComicFileName)> entries) {
+  entries.sort((a, b) => a.$2.compareTo(b.$2));
+  return [for (final entry in entries) entry.$1];
 }
 
 T? findNamedComicCover<T>(

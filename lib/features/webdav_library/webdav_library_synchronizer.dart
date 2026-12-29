@@ -326,8 +326,8 @@ class WebDavLibrarySynchronizer {
       session.check();
       final hadDirectoryIndex = _cache.hasDirectoryIndex(configKey);
       final previous = _cache.all(configKey);
-      final provisionalDirectories = webDavSortedDirectories(rootEntries);
       if (!hadDirectoryIndex) {
+        final provisionalDirectories = webDavSortedDirectories(rootEntries);
         _cache.replaceDirectoryIndex(configKey, [
           for (var index = 0; index < provisionalDirectories.length; index++)
             WebDavLibraryRemoteDirectory(
@@ -397,9 +397,9 @@ class WebDavLibrarySynchronizer {
         throttleEvery: 0,
         run: (directory) async {
           try {
-            final discoveredDirectory = discovered.firstWhere(
-              (candidate) => candidate.id == directory.id,
-            );
+            // sortIndex belongs to the full discovery result, even when
+            // unchanged books have been omitted from this refresh batch.
+            final discoveredDirectory = discovered[directory.sortIndex];
             await _snapshots.load(
               session,
               directory.id,

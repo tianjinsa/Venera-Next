@@ -21,9 +21,11 @@ class WebDavLibrarySnapshotBuilder {
     final entries = List<WebDavLibraryEntry>.from(
       rootEntries ?? await session.readDir(comicPath),
     );
-    final rootImages = webDavImageEntries(
-      entries,
-    ).where((entry) => !isNamedComicCover(entry.name)).toList();
+    final rootImages = sortedComicImageEntries(
+      entries.where((entry) => !entry.isDirectory),
+      nameOf: (entry) => entry.name,
+      includeCover: false,
+    );
     final directories = webDavSortedDirectories(entries);
     final metadata = await _readMetadata(
       comicPath,
@@ -73,11 +75,9 @@ class WebDavLibrarySnapshotBuilder {
           final chapterEntries = List<WebDavLibraryEntry>.from(
             await session.readDir(chapterPath),
           );
-          final chapterCover = webDavFindNamedCover(chapterEntries);
-          final chapterPages = webDavImageEntries(
-            chapterEntries,
-          ).where((entry) => !isNamedComicCover(entry.name)).toList();
-          final coverEntry = chapterCover ?? chapterPages.firstOrNull;
+          final coverEntry =
+              webDavFindNamedCover(chapterEntries) ??
+              webDavImageEntries(chapterEntries).firstOrNull;
           if (coverEntry != null) {
             coverPath = config.childFilePath(chapterPath, coverEntry.name);
             break;

@@ -25,6 +25,59 @@ void main() {
   });
 
   test(
+    'cover selection ignores directories and keeps natural tie breaking',
+    () async {
+      const entries = [
+        WebDavLibraryEntry(name: 'cover.webp', isDirectory: false),
+        WebDavLibraryEntry(name: 'cover.avif', isDirectory: true),
+        WebDavLibraryEntry(name: '10.jpg', isDirectory: false),
+        WebDavLibraryEntry(name: 'COVER.JPG', isDirectory: false),
+        WebDavLibraryEntry(name: '.hidden.png', isDirectory: false),
+        WebDavLibraryEntry(name: '2.jpg', isDirectory: false),
+      ];
+      expect(webDavFindNamedCover(entries)?.name, 'COVER.JPG');
+      ops.read = (_) async => entries;
+      final snapshot = await WebDavLibrarySnapshotBuilder(session).build(
+        'Book',
+        rootEntries: const [
+          WebDavLibraryEntry(name: 'Chapter', isDirectory: true),
+        ],
+      );
+      expect(snapshot.cover, '/books/Book/Chapter/COVER.JPG');
+      expect(ops.paths, ['/books/Book/Chapter/']);
+    },
+  );
+
+  test(
+    'hidden pages do not mask a nested book, but a named cover does',
+    () async {
+      ops.read = (path) async => path.endsWith('Nested/')
+          ? const [
+              WebDavLibraryEntry(name: 'metadata.json', isDirectory: false),
+            ]
+          : [
+              const WebDavLibraryEntry(name: '.hidden.jpg', isDirectory: false),
+              const WebDavLibraryEntry(name: 'Nested', isDirectory: true),
+              if (path.endsWith('Covered/'))
+                const WebDavLibraryEntry(name: 'cover.jpg', isDirectory: false),
+            ];
+      final result = await WebDavLibraryDiscovery(session).discover(
+        rootEntries: const [
+          WebDavLibraryEntry(name: 'Category', isDirectory: true),
+          WebDavLibraryEntry(name: 'Covered', isDirectory: true),
+        ],
+        canReuse: (_) => false,
+      );
+      expect(result.map((book) => book.id), ['Covered', 'Category/Nested']);
+      expect(ops.paths, [
+        '/books/Category/',
+        '/books/Category/Nested/',
+        '/books/Covered/',
+      ]);
+    },
+  );
+
+  test(
     'discovery uses explicit reuse policy without reading reused directories',
     () async {
       final directories = await WebDavLibraryDiscovery(session).discover(
