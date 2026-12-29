@@ -15,6 +15,32 @@ import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_data_operations.dart';
 import 'package:venera_next/foundation/appdata.dart';
 
+/// Call under the application's exclusive data admission. Both WebDAV
+/// transports must include pending writes, unsaved settings and the same stores.
+Future<String> captureAppSyncFingerprint(
+  String path, {
+  required String excludedFields,
+  bool? archiveSyncEnabled,
+  bool importGuard = false,
+}) async {
+  await SourceTransactionJournal.checkReadyForTransfer(path);
+  await HistoryManager.cache?.waitForAsyncWrites();
+  final memory = jsonEncode(appdata.toJson());
+  final hash = await Isolate.run(
+    () => DataSyncContentFingerprint.capture(
+      path,
+      excludedFields: excludedFields,
+      archiveSyncEnabled: archiveSyncEnabled,
+      memorySettingsJson: memory,
+      importGuard: importGuard,
+    ),
+  );
+  if (App.dataPath != path) {
+    throw StateError('Sync content directory changed');
+  }
+  return hash;
+}
+
 /// Application composition holds the existing writer barrier while capturing
 /// content. The protocol/journal below this adapter has no Flutter dependency.
 class ApplicationDataSyncContent implements DataSyncContent {
@@ -70,24 +96,12 @@ class ApplicationDataSyncContent implements DataSyncContent {
     String path,
     DataSyncContentScope scope, {
     bool importGuard = false,
-  }) async {
-    await SourceTransactionJournal.checkReadyForTransfer(path);
-    await HistoryManager.cache?.waitForAsyncWrites();
-    final memory = jsonEncode(appdata.toJson());
-    final hash = await Isolate.run(
-      () => DataSyncContentFingerprint.capture(
-        path,
-        excludedFields: scope.excludedFields,
-        archiveSyncEnabled: scope.archiveSyncEnabled,
-        memorySettingsJson: memory,
-        importGuard: importGuard,
-      ),
-    );
-    if (App.dataPath != path) {
-      throw StateError('Sync content directory changed');
-    }
-    return hash;
-  }
+  }) => captureAppSyncFingerprint(
+    path,
+    excludedFields: scope.excludedFields,
+    archiveSyncEnabled: scope.archiveSyncEnabled,
+    importGuard: importGuard,
+  );
 
   @override
   Future<DataSyncContentState> inspect(

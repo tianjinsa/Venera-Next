@@ -1,10 +1,54 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/mobile_ui.dart';
 import 'package:venera_next/features/sync/sync.dart';
 import 'package:venera_next/foundation/res.dart';
 import 'package:venera_next/foundation/sync_preference_store.dart';
 
 void main() {
+  for (final prism in [false, true]) {
+    testWidgets(
+      'paused sync keeps both choices readable on a phone (Prism $prism)',
+      (tester) async {
+        final controller = _Controller()..conflict = SyncConflict.changed;
+        addTearDown(controller.dispose);
+        await tester.binding.setSurfaceSize(const Size(320, 650));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [MobileUiLocalizations.delegate],
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.5)),
+              child: prism
+                  ? MobileUiTheme(glass: 'off', child: child!)
+                  : child!,
+            ),
+            home: DataSyncScope(
+              controller: controller,
+              child: const Scaffold(
+                body: CustomScrollView(slivers: [SyncStatusSummary()]),
+              ),
+            ),
+          ),
+        );
+        expect(find.text(SyncConflict.changed.message), findsOneWidget);
+        expect(find.text('Upload'), findsOneWidget);
+        await tester.ensureVisible(find.text('Download'));
+        await tester.tap(find.text('Download'));
+        await tester.pumpAndSettle();
+        expect(find.text('Overwrite local data?'), findsOneWidget);
+        await tester.ensureVisible(find.text('Cancel'));
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(controller.downloads, 0);
+        expect(controller.uploads, 0);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('summary follows replacement controller and releases listeners', (
     tester,
   ) async {
@@ -23,11 +67,24 @@ void main() {
     await tester.pumpWidget(app(first));
     expect(first.isObserved, isTrue);
     await tester.tap(find.byTooltip('Upload'));
+    await tester.pumpAndSettle();
+    expect(first.uploads, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(first.uploads, 0);
+    await tester.tap(find.byTooltip('Upload'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Upload'));
+    await tester.pumpAndSettle();
     expect(first.uploads, 1);
     await tester.pumpWidget(app(second));
     expect(first.isObserved, isFalse);
     expect(second.isObserved, isTrue);
     await tester.tap(find.byTooltip('Download'));
+    await tester.pumpAndSettle();
+    expect(second.downloads, 0);
+    await tester.tap(find.widgetWithText(FilledButton, 'Download'));
+    await tester.pumpAndSettle();
     expect(second.downloads, 1);
     expect(first.downloads, 0);
     second.setVisible(false);
@@ -74,6 +131,7 @@ class _Controller extends DataSyncController {
   bool get isObserved => hasListeners;
 
   int uploads = 0;
+  SyncConflict? conflict;
   int downloads = 0;
   bool visible = true;
 
@@ -89,7 +147,8 @@ class _Controller extends DataSyncController {
     isUploading: false,
     isDownloading: false,
     lastSyncTime: 0,
-    lastError: null,
+    lastError: conflict?.message,
+    conflict: conflict,
   );
 
   @override

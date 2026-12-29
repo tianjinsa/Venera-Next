@@ -51,7 +51,7 @@ class DataSyncScheduleFields extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'Syncs at the selected interval while the app is running. Overdue syncs run when the app reopens. Local changes are uploaded; otherwise, the server is checked for updates.'
+            'The app checks both copies at the selected interval and catches up when reopened. If both have changed, sync pauses for your choice.'
                 .tl,
           ),
         ],

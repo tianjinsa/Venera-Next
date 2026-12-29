@@ -7,7 +7,10 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show ZipDecoder;
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:webdav_client/webdav_client.dart' as webdav;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/features/comic_source/source_transaction_journal.dart';
@@ -204,6 +207,26 @@ void main() {
     expect(appdata.searchHistory, ['remote']);
   });
 
+  for (final embedded in [null, 7, 8.0]) {
+    test(
+      'a named snapshot rejects mismatched metadata ($embedded) even when forced',
+      () async {
+        await expectLater(
+          importSyncAppData(
+            archive(embedded),
+            expectedVersion: 8,
+            force: true,
+            checkActive: () {},
+          ),
+          throwsFormatException,
+        );
+        expect(appdata.settings['dataVersion'], 7);
+        expect(appdata.searchHistory, ['local']);
+        expect(Directory(App.cachePath).listSync(), isEmpty);
+      },
+    );
+  }
+
   group('aliased import cache', () {
     Future<({Link alias, String cachePath})> prepare(
       bool sharedAncestor,
@@ -262,6 +285,69 @@ void main() {
         isEmpty,
       );
     }
+
+    test(
+      'stable WebDAV verifies a real fork archive and restores it without an echo',
+      () async {
+        await prepare(true);
+        final files = <String, Uint8List>{};
+        final previous = appdata.captureImportCheckpoint();
+        addTearDown(
+          () => appdata.restoreImportCheckpoint(previous, persist: false),
+        );
+        await appdata.updateSettings((draft) {
+          draft['blockedWords'] = ['keep local'];
+          draft['blockedWordRules'] = {'keep local': 'exact'};
+          draft['disableSyncFields'] = 'blockedWords';
+        }, sync: false);
+        final transfer = createV117DataSyncTransfer(
+          createClient: (_) => _ArchiveClient(files),
+        );
+        final sync = createApplicationDataSync(transfer: () => transfer);
+        addTearDown(sync.closeAndWait);
+        final uploaded = await sync.uploadData();
+        expect(uploaded.success, isTrue, reason: uploaded.errorMessage);
+        expect(appdata.settings['dataVersion'], 8);
+        final outgoing = ZipDecoder().decodeBytes(files.values.single);
+        final document = jsonDecode(
+          utf8.decode(outgoing.findFile('appdata.json')!.content),
+        );
+        expect(document['settings']['dataVersion'], 8);
+        expect(document['settings'], isNot(contains('blockedWords')));
+        expect(document['settings'], isNot(contains('blockedWordRules')));
+        expect(outgoing.findFile('implicitData.json'), isNull);
+        expect(
+          outgoing.files.any((file) => file.name.startsWith('agent/')),
+          isFalse,
+        );
+
+        await appdata.updateSettings((draft) {
+          draft['blockedWords'] = ['edited'];
+          draft['blockedWordRules'] = {'edited': 'exact'};
+        }, sync: false);
+        appdata.searchHistory = ['changed'];
+        await appdata.saveData(false);
+        final downloaded = await sync.downloadData(force: true);
+        expect(downloaded.success, isTrue, reason: downloaded.errorMessage);
+        expect(appdata.searchHistory, ['local']);
+        expect(appdata.settings['blockedWords'], ['edited']);
+        expect(appdata.settings['blockedWordRules'], {'edited': 'exact'});
+        expect(_readMarker('${App.dataPath}/history.db'), 'local-history.db');
+        expect(_readMarker('${App.dataPath}/cookie.db'), 'local-cookie.db');
+        expect(
+          LocalFavoritesManager().getFolderComics('original').single.id,
+          'local-local_favorite.db',
+        );
+        appdata.implicitData['webdavSyncMode'] = 'realtime';
+        sync.start();
+        await sync.waitForDownload();
+        await sync.waitForUpload();
+        expect(sync.statusSnapshot.phase, SyncPhase.current);
+        expect(sync.lastError, isNull);
+        expect(files, hasLength(1));
+        expectNoImportFiles();
+      },
+    );
 
     for (final sharedAncestor in [false, true]) {
       for (final force in [false, true]) {
@@ -1455,6 +1541,42 @@ class _RealParticipant implements DataSyncParticipant {
   Future<void> recordSyncTime(int milliseconds) async {
     appdata.settings['lastSyncTime'] = milliseconds;
     await appdata.saveData(false);
+  }
+}
+
+class _ArchiveClient extends Fake implements webdav.Client {
+  _ArchiveClient(this.files);
+  final Map<String, Uint8List> files;
+
+  @override
+  final c = webdav.WdDio();
+
+  @override
+  Future<List<webdav.File>> readDir(
+    String path, [
+    CancelToken? cancelToken,
+  ]) async => [
+    for (final name in files.keys) webdav.File(name: name, isDir: false),
+  ];
+
+  @override
+  Future<void> write(
+    String path,
+    Uint8List data, {
+    void Function(int, int)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    files[path] = data;
+  }
+
+  @override
+  Future<void> read2File(
+    String path,
+    String savePath, {
+    void Function(int, int)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    await File(savePath).writeAsBytes(files[path]!);
   }
 }
 

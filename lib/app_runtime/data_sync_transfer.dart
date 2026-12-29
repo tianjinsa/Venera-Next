@@ -1,5 +1,8 @@
-import 'package:venera_next/network/request_scope.dart';
 import 'dart:io';
+
+import 'package:venera_next/foundation/app_data_operations.dart';
+import 'package:venera_next/network/request_scope.dart';
+import 'package:venera_next/features/sync/data_sync_snapshot.dart';
 import 'package:venera_next/features/sync/data_sync_transfer.dart';
 import 'package:venera_next/features/sync/data_sync_commit.dart';
 import 'package:venera_next/features/sync/data_sync_recovery.dart';
@@ -15,6 +18,8 @@ import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/sync_configuration.dart';
 import 'package:venera_next/network/webdav.dart';
 import 'package:webdav_client/webdav_client.dart' as webdav;
+
+import 'data_sync_content.dart' show captureAppSyncFingerprint;
 
 V117WebDavDataSyncTransfer createV117DataSyncTransfer({
   webdav.Client Function(WebDavEndpoint)? createClient,
@@ -86,13 +91,65 @@ class _ApplicationImportRecovery implements DataSyncImportRecovery {
       participant.recordSyncTime(milliseconds);
 }
 
-class _ApplicationSyncParticipant implements DataSyncParticipant {
+class _ApplicationSyncParticipant
+    implements DataSyncParticipant, SnapshotParticipant {
   @override
   int get version =>
       SyncConfiguration.requireDataVersion(appdata.settings['dataVersion']);
 
   @override
   String get cachePath => App.cachePath;
+
+  @override
+  Future<String> fingerprint() => AppDataOperations.instance.run(
+    () => captureAppSyncFingerprint(
+      App.dataPath,
+      excludedFields: SyncConfiguration.readExcludedFields(
+        appdata.settings['disableSyncFields'],
+      ),
+      importGuard: true,
+    ),
+  );
+
+  @override
+  Future<String> exportSnapshot(File file, int version, bool excludeFields) =>
+      AppDataOperations.instance.run(() async {
+        await exportSyncAppData(
+          excludeFields: excludeFields,
+          destination: file,
+          snapshotVersion: version,
+        );
+        return fingerprint();
+      });
+
+  @override
+  Future<String?> importSnapshot(
+    File file, {
+    required int? expectedVersion,
+    required bool force,
+    required String before,
+    required void Function() checkActive,
+    required void Function(void Function())? publishImported,
+  }) => AppDataOperations.instance.run(() async {
+    checkActive();
+    if (await fingerprint() != before) throw SyncConflict.localEdit;
+    final result = await importSyncAppData(
+      file,
+      checkActive: checkActive,
+      force: force,
+      expectedVersion: expectedVersion,
+      publishImported: publishImported,
+    );
+    if (result != DataSyncCommitState.applied) return null;
+    return fingerprint();
+  });
+
+  @override
+  Future<void> confirmSnapshot(int version, int milliseconds) =>
+      appdata.updateSettings((settings) {
+        settings['dataVersion'] = version;
+        settings['lastSyncTime'] = milliseconds;
+      }, sync: false);
 
   @override
   Future<int> prepareUploadVersion() => appdata.updateSettings((settings) {

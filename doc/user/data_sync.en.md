@@ -4,32 +4,35 @@ Open **Settings → App → Data Sync** and enter a WebDAV directory URL, userna
 
 App data includes settings, favorites, history, cookies, and source files, but excludes local comic images. Comic archive backups and the online WebDAV library are configured separately.
 
-App-data sync uses the v1.17.0 WebDAV SDK transfer flow again, including download redirects supplied by services such as 123 Cloud. Remote archives retain the "day-dataVersion.venera" naming scheme. Before uploading, the previous same-day archive and, at the archive limit, the oldest archive are removed using the old policy. Strong ETags and conditional writes are not required.
+## First connection or upgrade
+
+Export a backup on each device and save a separate copy of the cloud files. Update every device using the folder before enabling automatic sync. Older clients may still delete same-day backups. Keep the app data and recovery files.
+
+For a new real-time or scheduled connection, choose and confirm the initial direction. Manual mode only saves the settings. For an existing connection without a confirmed snapshot, use the sync card on Home.
+
+- **Upload** makes this device the source of the latest backup. Changes from other devices are not merged.
+- **Download** replaces the synchronized data on this device, even with an older or equal version when explicitly confirmed. A new local edit during the download stops the import.
+
+Upload once from the device with the data you want to keep, then download on the others. Check all copies before making more edits.
 
 ## Modes
 
 | Mode | Behavior |
 |---|---|
-| Manual | Transfer only when you use the Home sync card's Upload or Download buttons |
-| Real-time | Upload local changes; check for remote updates at startup and on resume, with at least 10 minutes between resume checks |
-| Scheduled | Sync every 5, 15, 30, 60, 180, or 360 minutes; defaults to 30 minutes |
+| Manual | Confirm Upload or Download on the Home sync card |
+| Real-time | Check both copies on local edits and startup, with at least 10 minutes between resume checks |
+| Scheduled | Check every 5, 15, 30, 60, 180, or 360 minutes. The default is 30 minutes |
 
-Scheduled sync batches local edits into one upload. With no pending edits, it checks the remote version and downloads only when a newer snapshot exists. Changes made during an upload remain pending until the next interval. Failed attempts retain pending changes and retry after another interval.
+The timer runs while the app is running. Startup and resume catch up overdue checks. Edits made during upload stay pending for the next check. Changing the interval for an existing connection does not repeat the initial transfer. Clear the URL, username, and password and save to disconnect.
 
-The timer runs only while the app process is running and never wakes the system after the app closes. Pending changes and the last attempt time persist on the device. Startup and resume catch up overdue syncs; otherwise, the app waits for the remaining interval. Mobile operating systems may suspend background work, so exact timing is not guaranteed.
+## When sync pauses
 
-The Home Upload and Download buttons work immediately in all three modes and restart the interval when the operation finishes. An explicit download applies the remote snapshot using the existing import rules. If local edits have not been uploaded, decide which device's data to keep first; synchronization does not merge concurrent edits across devices.
+The app compares both copies with the last confirmed snapshot. Local-only changes trigger an upload. A newer cloud version triggers a download if local data is unchanged. When both copies changed, a backup went missing, or the comparison is uncertain, back up both copies and confirm a direction on Home. If several files share the highest version, move the other copies outside the sync folder before downloading.
 
-## Saving settings
+The connection, schedule and interval stay local. Changing the account, folder, or excluded fields may require confirmation again. Excluding keywords also excludes their matching rules. Agent conversations, attachments, and separate configuration stay on this device.
 
-For real-time or scheduled mode, choose an initial upload or download and select **Continue**. Settings are saved after that operation succeeds. Failure restores the previous endpoint, mode, interval, and excluded fields. In manual mode, Continue only saves settings.
+## Files and recovery
 
-Changing the mode or interval reschedules the next check. Clear the URL, username, and password and save to disconnect. Existing automatic-sync preferences map to real-time when enabled and manual when disabled; upgrading does not enable scheduled sync automatically.
+Each upload creates a unique `day-version-id-digest.venera` file. The app reads the file back and checks its contents before considering cleanup. Failed or unverified uploads leave old files intact. Only identifiable new-format files outside the newest ten and without competing versions are eligible. When the service omits a strong ETag or rejects conditional deletion, the affected files remain in the folder. Check available storage periodically.
 
-Excluded settings affect only the named fields. The sync mode, interval, and WebDAV connection settings are already device-local and cannot be overwritten by another device.
-
-## First sync after upgrading
-
-With the restored v1.17.0 flow, automatic sync uses the device's pending-upload flag and the remote data version. It no longer requires an RC content baseline or blocks transfers with `Complete an upload or download a newer backup to resume automatic sync.` Existing RC upload/content-baseline recovery records and operation markers remain on the device, but this stable sync flow does not read, delete, or replay them. Local data-import crash recovery retains its existing implementation.
-
-Export a local backup before upgrading and install over the existing app without clearing data or deleting recovery files. As in v1.17.0, pending local changes are uploaded; otherwise, newer remote data is downloaded. Sync does not merge concurrent edits across devices or provide the RC protocol's conditional-write/delete concurrency protection.
+Legacy archives and service-provided download redirects remain supported. Interrupted local imports use the existing recovery process. The app preserves earlier RC recovery journals and operation markers without replaying those uploads.

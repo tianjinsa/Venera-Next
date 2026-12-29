@@ -162,7 +162,7 @@ class Appdata with Init {
           settings.notifyListeners();
         }
       }
-      _requestSync(sync);
+      _requestSync(sync && (settingsChanged || historyChanged));
       return result;
     });
   });
