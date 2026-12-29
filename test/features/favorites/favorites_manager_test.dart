@@ -2006,6 +2006,33 @@ void main() {
         );
         expect(preview.where((comic) => comic.hasNewUpdate), hasLength(1));
         expect(manager.countUpdates(folder), 1);
+        final exported =
+            jsonDecode(await getUpdatedComicsAsJson(folder, manager: manager))
+                as List;
+        expect(exported.single['id'], updated.id);
+        expect(exported.single['tags'], ['tag']);
+        final checked = manager
+            .findTrackedComic(folder, updated.id, updated.type)!
+            .lastCheckTime!;
+        final due = checked.add(const Duration(days: 1));
+        bool includesUpdated(DateTime now) => manager
+            .getComicsDueForUpdate(folder, now: now)
+            .any((item) => item.id == updated.id);
+        expect(
+          includesUpdated(due.subtract(const Duration(milliseconds: 1))),
+          isFalse,
+        );
+        expect(includesUpdated(due), isTrue);
+        expect(
+          includesUpdated(checked.subtract(const Duration(days: 1))),
+          isFalse,
+        );
+        expect(manager.getComicsDueForUpdate('absent', now: due), isEmpty);
+        expect(manager.getUpdatedComics('absent'), isEmpty);
+        expect(
+          manager.findTrackedComic('absent', updated.id, updated.type),
+          isNull,
+        );
       });
     },
     skip: _sqliteAvailable() ? false : 'sqlite3 native library is unavailable',

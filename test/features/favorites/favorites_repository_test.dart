@@ -161,6 +161,41 @@ void main() {
     },
   );
 
+  test(
+    'tracking filters include never checked and the exact millisecond cutoff',
+    () {
+      repository.prepareForFollowUpdates('second', clearData: false);
+      List<int> due() => repository
+          .getComicsWithUpdatesInfo('second', checkedAtOrBefore: 100)
+          .map((comic) => comic.type.value)
+          .toList();
+      expect(due(), [1, 2]);
+      repository.updateUpdateTime('second', 'same', 1, '2026-1-1', 100);
+      repository.updateCheckTime('second', 'same', 2, 101);
+      expect(due(), [1]);
+      final found = repository.findTrackedComic('second', 'same', 1)!;
+      expect(found.hasNewUpdate, isTrue);
+      expect(found.time, 'old time');
+      expect(
+        repository.findTrackedComic('second', 'same', 2)!.hasNewUpdate,
+        isFalse,
+      );
+      expect(repository.findTrackedComic('second', 'missing', 2), isNull);
+      repository.updateCheckTime('second', 'same', 1, 102);
+      repository.updateCheckTime('second', 'same', 2, 99);
+      expect(due(), [2]);
+      expect(
+        repository.getComicsWithUpdatesInfo(
+          'second',
+          updatedOnly: true,
+          checkedAtOrBefore: 100,
+        ),
+        isEmpty,
+      );
+      expect(repository.getComicsWithUpdatesInfo('second'), hasLength(2));
+    },
+  );
+
   test('tracking failure leaves fields unchanged and permits retry', () {
     repository.prepareForFollowUpdates('first', clearData: false);
     repository.updateUpdateTime('first', 'same', 1, 'before', 10);

@@ -750,12 +750,21 @@ class FavoritesRepository {
   List<FavoriteItemWithUpdateInfo> getComicsWithUpdatesInfo(
     String folder, {
     bool updatedOnly = false,
-  }) => db
-      .select(
-        'SELECT * FROM ${_table(folder)}${updatedOnly ? " WHERE has_new_update = 1" : ""};',
-      )
-      .map(favoriteItemWithUpdateInfoFromRow)
-      .toList();
+    int? checkedAtOrBefore,
+  }) {
+    final conditions = [
+      if (updatedOnly) 'has_new_update = 1',
+      if (checkedAtOrBefore != null)
+        '(last_check_time IS NULL OR last_check_time <= ?)',
+    ];
+    final where = conditions.isEmpty
+        ? ''
+        : ' WHERE ${conditions.join(" AND ")}';
+    return db
+        .select('SELECT * FROM ${_table(folder)}$where;', [?checkedAtOrBefore])
+        .map(favoriteItemWithUpdateInfoFromRow)
+        .toList();
+  }
 
   void markAsRead(String folder, String id, int type) {
     db.execute(
@@ -830,12 +839,23 @@ class FavoritesRepository {
     [id, type],
   ).isNotEmpty;
 
+  Row? _findComicRow(String folder, String id, int type) => db.select(
+    'SELECT * FROM ${_table(folder)} WHERE id = ? AND type = ?;',
+    [id, type],
+  ).firstOrNull;
+
   FavoriteItem? findComic(String folder, String id, int type) {
-    final rows = db.select(
-      'SELECT * FROM ${_table(folder)} WHERE id = ? AND type = ?;',
-      [id, type],
-    );
-    return rows.isEmpty ? null : favoriteItemFromRow(rows.first);
+    final row = _findComicRow(folder, id, type);
+    return row == null ? null : favoriteItemFromRow(row);
+  }
+
+  FavoriteItemWithUpdateInfo? findTrackedComic(
+    String folder,
+    String id,
+    int type,
+  ) {
+    final row = _findComicRow(folder, id, type);
+    return row == null ? null : favoriteItemWithUpdateInfoFromRow(row);
   }
 
   List<String> findFolders(Iterable<String> folders, String id, int type) => [

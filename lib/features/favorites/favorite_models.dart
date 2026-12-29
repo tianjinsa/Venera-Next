@@ -175,7 +175,8 @@ class FavoriteItemWithUpdateInfo extends FavoriteItem {
   ) : lastCheckTime = lastCheckTime == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lastCheckTime),
-      super(
+      super.withTime(
+        time: item.time,
         id: item.id,
         name: item.name,
         coverPath: item.coverPath,

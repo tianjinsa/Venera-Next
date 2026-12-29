@@ -195,8 +195,8 @@ class AgentAppBridge {
     appdata.settings,
   ).read(FavoritePreferences.followUpdatesFolder);
   List<AgentComicUpdate> updates(String folder) => [
-    for (final item in LocalFavoritesManager().getComicsWithUpdatesInfo(folder))
-      if (item.hasNewUpdate) AgentComicUpdate(item, item.updateTime),
+    for (final item in LocalFavoritesManager().getUpdatedComics(folder))
+      AgentComicUpdate(item, item.updateTime),
   ];
   Stream<UpdateProgress> checkUpdates(String folder) =>
       updateFolder(folder, true);

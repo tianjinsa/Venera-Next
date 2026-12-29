@@ -185,7 +185,7 @@ class _FollowUpdatesWidgetState extends SettingsSaveState<FollowUpdatesWidget> {
                           context.to(
                             () => ComicPage(
                               id: comic.id,
-                              sourceKey: comic.type.sourceKey,
+                              sourceKey: comic.sourceKey,
                               cover: comic.cover,
                               title: comic.title,
                               heroID: heroID,
@@ -242,31 +242,6 @@ class _FollowUpdatesPageState extends State<FollowUpdatesPage> {
   var allComics = <FavoriteItemWithUpdateInfo>[];
   ({LocalFavoritesManager manager, int generation, String path, String folder})?
   _listTarget;
-
-  /// Sort comics by update time in descending order with nulls at the end.
-  void sortComics() {
-    allComics.sort((a, b) {
-      if (a.updateTime == null && b.updateTime == null) {
-        return 0;
-      } else if (a.updateTime == null) {
-        return -1;
-      } else if (b.updateTime == null) {
-        return 1;
-      }
-      try {
-        var aNums = a.updateTime!.split('-').map(int.parse).toList();
-        var bNums = b.updateTime!.split('-').map(int.parse).toList();
-        for (int i = 0; i < aNums.length; i++) {
-          if (aNums[i] != bNums[i]) {
-            return bNums[i] - aNums[i];
-          }
-        }
-        return 0;
-      } catch (_) {
-        return 0;
-      }
-    });
-  }
 
   @override
   void dispose() {
@@ -397,7 +372,6 @@ class _FollowUpdatesPageState extends State<FollowUpdatesPage> {
     final store = FavoritesScope.capture(context);
     final target = _listTarget;
     final shown = updatedComics;
-    final items = shown.map((comic) => comic.detached()).toList();
     final runtime = _runtime;
     final owner = WindowSelectionTask(pageContext);
     bool isCurrent() =>
@@ -434,6 +408,9 @@ class _FollowUpdatesPageState extends State<FollowUpdatesPage> {
                     icon: Icon(Icons.clear_all),
                     onPressed: () {
                       if (!owner.canPresent || !isCurrent()) return;
+                      final items = shown
+                          .map((comic) => comic.detached())
+                          .toList();
                       confirmFavoriteMutation(
                         context: pageContext,
                         manager: target.manager,
@@ -613,7 +590,7 @@ class _FollowUpdatesPageState extends State<FollowUpdatesPage> {
         path: App.dataPath,
         folder: selectedFolder,
       );
-      sortComics();
+      sortFollowUpdates(allComics);
       updatedComics = allComics.where((c) => c.hasNewUpdate).toList();
     });
   }

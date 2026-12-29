@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
@@ -53,6 +54,79 @@ void main() {
       expect(result.updated, isFalse);
       expect(result.errorMessage, contains('network unavailable'));
       expect(attempts, 1);
+    },
+  );
+
+  test(
+    'date ordering preserves undated group and ties across padded dates',
+    () {
+      final dates = <String?>[
+        '2026-1-3',
+        null,
+        'legacy',
+        '2026-10-2',
+        '2026-01-03',
+        null,
+        '2026-13-1',
+        '2025-12-31',
+      ];
+      final comics = [
+        for (var i = 0; i < dates.length; i++)
+          _item(sourceKey, '$i')..updateTime = dates[i],
+      ];
+      sortFollowUpdates(comics);
+      expect(comics.map((item) => item.id), [
+        '1',
+        '5',
+        '3',
+        '0',
+        '4',
+        '7',
+        '2',
+        '6',
+      ]);
+    },
+  );
+
+  test(
+    'automatic check uses due rows and manual check isolates a removed source',
+    () async {
+      final favorites = _Favorites([
+        _item('removed_test_key', 'removed'),
+        _item(sourceKey, '1'),
+      ]);
+      ComicSourceManager().add(
+        _source(
+          sourceKey,
+          loadComicInfo: (_) async => Res(_details(sourceKey)),
+        ),
+      );
+      final automatic = await FollowUpdateJob(
+        'folder',
+        false,
+        manager: favorites,
+      ).progress.toList();
+      expect(automatic.single.total, 0);
+      expect(favorites.writes, 0);
+      final manual = await FollowUpdateJob(
+        'folder',
+        true,
+        manager: favorites,
+      ).progress.toList();
+      expect(manual.last.total, 2);
+      expect(manual.last.current, 2);
+      expect(manual.last.errors, 1);
+      final exported =
+          jsonDecode(await getUpdatedComicsAsJson('folder', manager: favorites))
+              as List;
+      expect(exported.first['type'], startsWith('Unknown:'));
+      expect(exported.last['type'], sourceKey);
+      expect(exported.first['id'], 'removed');
+      expect(
+        manual.any((e) => e.errorMessage == 'Comic source not found'),
+        isTrue,
+      );
+      expect(favorites.writes, 2);
     },
   );
 
@@ -154,6 +228,13 @@ class _Favorites extends Fake implements LocalFavoritesManager {
   @override
   List<FavoriteItemWithUpdateInfo> getComicsWithUpdatesInfo(String folder) =>
       comics;
+  @override
+  List<FavoriteItemWithUpdateInfo> getUpdatedComics(String folder) => comics;
+  @override
+  List<FavoriteItemWithUpdateInfo> getComicsDueForUpdate(
+    String folder, {
+    required DateTime now,
+  }) => [];
   @override
   int get connectionGeneration => 1;
   @override

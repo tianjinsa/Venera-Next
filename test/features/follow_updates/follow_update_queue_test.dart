@@ -11,9 +11,13 @@ void main() {
     final start = clock.now();
     final scope = RequestScope();
     Duration? finished;
+    var keysRead = 0;
     runFollowUpdateTasks(
       List.generate(100, (i) => i),
-      sourceKey: (_) => 'same',
+      sourceKey: (_) {
+        keysRead++;
+        return 'same';
+      },
       run: (_) async {},
       scope: scope,
       now: clock.now,
@@ -23,7 +27,35 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
     expect(finished, const Duration(milliseconds: 49500));
+    expect(keysRead, 100);
     scope.dispose();
+  });
+
+  testWidgets('eligible source heads follow input order after each interval', (
+    tester,
+  ) async {
+    final scope = RequestScope();
+    addTearDown(scope.dispose);
+    final started = <String>[];
+    final done = runFollowUpdateTasks(
+      ['a1', 'a2', 'b1', 'b2', 'a3', 'c1', 'c2'],
+      sourceKey: (key) => key[0],
+      scope: scope,
+      concurrency: 2,
+      now: tester.binding.clock.now,
+      run: (key) async {
+        started.add(key);
+      },
+    );
+    await tester.pump();
+    expect(started, ['a1', 'b1', 'c1']);
+    await tester.pump(const Duration(milliseconds: 499));
+    expect(started, hasLength(3));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(started, ['a1', 'b1', 'c1', 'a2', 'b2', 'c2']);
+    await tester.pump(const Duration(milliseconds: 500));
+    await done;
+    expect(started.last, 'a3');
   });
 
   test(

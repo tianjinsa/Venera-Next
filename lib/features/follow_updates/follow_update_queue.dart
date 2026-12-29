@@ -1,11 +1,12 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:venera_next/network/request_scope.dart';
 
 /// Keep unrelated sources moving while spacing requests to the same source.
 Future<void> runFollowUpdateTasks<T>(
   List<T> tasks, {
-  required String Function(T) sourceKey,
+  required Object Function(T) sourceKey,
   required Future<void> Function(T) run,
   required RequestScope scope,
   int concurrency = 5,
@@ -17,9 +18,19 @@ Future<void> runFollowUpdateTasks<T>(
     throw ArgumentError('Invalid concurrency');
   }
   final clock = now ?? DateTime.now;
-  final pending = List<T>.of(tasks);
-  final active = <String, int>{};
-  final nextStart = <String, DateTime>{};
+  scope.check();
+  // Only the first pending item of each source can be eligible. Ordering
+  // those heads by input position preserves the original cross-source FIFO.
+  final sources = <Object, _SourceQueue<T>>{};
+  for (var i = 0; i < tasks.length; i++) {
+    final task = tasks[i];
+    final source = sources.putIfAbsent(sourceKey(task), _SourceQueue<T>.new);
+    source.pending.add((index: i, task: task));
+  }
+  final pending = SplayTreeMap<int, _SourceQueue<T>>();
+  for (final source in sources.values) {
+    pending[source.pending.first.index] = source;
+  }
   final running = <Future<void>>{};
   var changed = Completer<void>();
   try {
@@ -27,22 +38,27 @@ Future<void> runFollowUpdateTasks<T>(
       scope.check();
       final now = clock();
       Duration? delay;
-      for (var i = 0; i < pending.length && running.length < concurrency;) {
-        final task = pending[i];
-        final key = sourceKey(task);
-        if ((active[key] ?? 0) >= perSourceConcurrency) {
-          i++;
-          continue;
+      while (pending.isNotEmpty && running.length < concurrency) {
+        _SourceQueue<T>? eligible;
+        for (final source in pending.values) {
+          if (source.active >= perSourceConcurrency) continue;
+          final wait = source.nextStart?.difference(now) ?? Duration.zero;
+          if (wait > Duration.zero) {
+            if (delay == null || wait < delay) delay = wait;
+            continue;
+          }
+          eligible = source;
+          break;
         }
-        final wait = nextStart[key]?.difference(now) ?? Duration.zero;
-        if (wait > Duration.zero) {
-          if (delay == null || wait < delay) delay = wait;
-          i++;
-          continue;
+        final source = eligible;
+        if (source == null) break;
+        final (:index, :task) = source.pending.removeFirst();
+        pending.remove(index);
+        if (source.pending.isNotEmpty) {
+          pending[source.pending.first.index] = source;
         }
-        pending.removeAt(i);
-        active[key] = (active[key] ?? 0) + 1;
-        nextStart[key] = now.add(sourceInterval);
+        source.active++;
+        source.nextStart = now.add(sourceInterval);
         late Future<void> future;
         future = scope
             .run(() => run(task))
@@ -50,7 +66,7 @@ Future<void> runFollowUpdateTasks<T>(
               scope.cancel(error);
             })
             .whenComplete(() {
-              active[key] = active[key]! - 1;
+              source.active--;
               running.remove(future);
               if (!changed.isCompleted) changed.complete();
             });
@@ -73,4 +89,10 @@ Future<void> runFollowUpdateTasks<T>(
   } finally {
     await Future.wait(running);
   }
+}
+
+class _SourceQueue<T> {
+  final pending = Queue<({int index, T task})>();
+  int active = 0;
+  DateTime? nextStart;
 }

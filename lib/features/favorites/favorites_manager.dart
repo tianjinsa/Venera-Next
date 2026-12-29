@@ -1797,6 +1797,31 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
   List<FavoriteItemWithUpdateInfo> getComicsWithUpdatesInfo(String folder) =>
       existsFolder(folder) ? _repository.getComicsWithUpdatesInfo(folder) : [];
 
+  List<FavoriteItemWithUpdateInfo> getUpdatedComics(String folder) =>
+      existsFolder(folder)
+      ? _repository.getComicsWithUpdatesInfo(folder, updatedOnly: true)
+      : [];
+
+  // Check elapsed time once per job, including across local DST changes.
+  List<FavoriteItemWithUpdateInfo> getComicsDueForUpdate(
+    String folder, {
+    required DateTime now,
+  }) => existsFolder(folder)
+      ? _repository.getComicsWithUpdatesInfo(
+          folder,
+          checkedAtOrBefore:
+              now.millisecondsSinceEpoch - Duration.millisecondsPerDay,
+        )
+      : [];
+
+  FavoriteItemWithUpdateInfo? findTrackedComic(
+    String folder,
+    String id,
+    ComicType type,
+  ) => existsFolder(folder)
+      ? _repository.findTrackedComic(folder, id, type.value)
+      : null;
+
   void _markAsRead(String id, ComicType type, {bool notify = true}) {
     var folder = GlobalPreferenceStore(
       appdata.settings,

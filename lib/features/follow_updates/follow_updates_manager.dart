@@ -225,15 +225,9 @@ class FollowUpdateJob implements FollowUpdateTask {
     try {
       final favorites = _favorites;
       final generation = favorites.connectionGeneration;
-      final comics = favorites
-          .getComicsWithUpdatesInfo(folder)
-          .where(
-            (comic) =>
-                ignoreCheckTime ||
-                comic.lastCheckTime == null ||
-                DateTime.now().difference(comic.lastCheckTime!).inDays >= 1,
-          )
-          .toList();
+      final comics = ignoreCheckTime
+          ? favorites.getComicsWithUpdatesInfo(folder)
+          : favorites.getComicsDueForUpdate(folder, now: DateTime.now());
       void emit([FavoriteItemWithUpdateInfo? comic, String? error]) {
         if (!isCancelled) {
           _controller.add(
@@ -253,7 +247,9 @@ class FollowUpdateJob implements FollowUpdateTask {
       await runFollowUpdateTasks(
         comics,
         scope: _scope,
-        sourceKey: (comic) => comic.type.sourceKey,
+        // A removed source must fail its own item in updateComic, not
+        // abort the rest of the folder while resolving a display key.
+        sourceKey: (comic) => comic.type.value,
         run: (comic) {
           final work = () async {
             final result = await updateComic(
@@ -305,6 +301,44 @@ Stream<UpdateProgress> updateFolder(
   LocalFavoritesManager? manager,
 }) => FollowUpdateJob(folder, ignoreCheckTime, manager: manager).progress;
 
+// Keep the existing undated group first. Parse each date only once and
+// preserve folder order for ties, including malformed legacy values.
+void sortFollowUpdates(List<FavoriteItemWithUpdateInfo> comics) {
+  if (comics.length < 2) return;
+  final ordered =
+      [
+        for (var i = 0; i < comics.length; i++)
+          (comic: comics[i], day: _updateDay(comics[i].updateTime), index: i),
+      ]..sort((a, b) {
+        final byDay = b.day.compareTo(a.day);
+        return byDay != 0 ? byDay : a.index.compareTo(b.index);
+      });
+  for (var i = 0; i < ordered.length; i++) {
+    comics[i] = ordered[i].comic;
+  }
+}
+
+int _updateDay(String? time) {
+  if (time == null) return 100000000;
+  final parts = time.split('-');
+  if (parts.length != 3) return 0;
+  final year = int.tryParse(parts[0]);
+  final month = int.tryParse(parts[1]);
+  final day = int.tryParse(parts[2]);
+  if (year == null ||
+      year < 1 ||
+      year > 9999 ||
+      month == null ||
+      month < 1 ||
+      month > 12 ||
+      day == null ||
+      day < 1 ||
+      day > 31) {
+    return 0;
+  }
+  return year * 10000 + month * 100 + day;
+}
+
 /// The preview represents the user's follow-updates folder, while the update
 /// badge and count are separate hints on top of that list.
 List<FavoriteItemWithUpdateInfo> getFollowUpdatesPreviewComics(
@@ -318,22 +352,21 @@ Future<String> getUpdatedComicsAsJson(
   String folder, {
   LocalFavoritesManager? manager,
 }) async {
-  var comics = (manager ?? LocalFavoritesManager()).getComicsWithUpdatesInfo(
+  final updatedComics = (manager ?? LocalFavoritesManager()).getUpdatedComics(
     folder,
   );
-  var updatedComics = comics.where((c) => c.hasNewUpdate).toList();
-  var jsonList = updatedComics
-      .map(
-        (c) => {
-          'id': c.id,
-          'name': c.name,
-          'coverUrl': c.coverPath,
-          'author': c.author,
-          'type': c.type.sourceKey,
-          'updateTime': c.updateTime,
-          'tags': c.tags,
-        },
-      )
-      .toList();
-  return jsonEncode(jsonList);
+  return jsonEncode(updatedComics.map(followUpdateComicJson).toList());
 }
+
+/// Use the same fallback as the favorites UI for removed sources. Progress
+/// and the final list must still be serializable when one source is gone.
+Map<String, dynamic> followUpdateComicJson(FavoriteItemWithUpdateInfo comic) =>
+    {
+      'id': comic.id,
+      'name': comic.name,
+      'coverUrl': comic.coverPath,
+      'author': comic.author,
+      'type': comic.sourceKey,
+      'updateTime': comic.updateTime,
+      'tags': comic.tags,
+    };

@@ -5,9 +5,9 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:venera_next/features/comic_source/comic_source_api.dart';
 import 'package:venera_next/foundation/log.dart';
+import 'package:venera_next/foundation/comic_type.dart';
 import 'package:venera_next/features/follow_updates/follow_updates_manager.dart';
 import 'package:venera_next/foundation/appdata.dart';
-import 'package:venera_next/features/favorites/favorites_api.dart';
 import 'package:venera_next/features/favorites/favorites_manager.dart';
 
 import 'bootstrap_core.dart';
@@ -80,7 +80,7 @@ Future<void> runHeadlessMode(List<String> args) async {
               errors: progress.errors,
               comic: progress.comic == null
                   ? null
-                  : _subscriptionComicJson(progress.comic!),
+                  : followUpdateComicJson(progress.comic!),
               errorMessage: progress.errorMessage,
             ),
           ),
@@ -145,15 +145,12 @@ Future<HeadlessSubscriptionProgress?> _updateSelectedSubscription(
   String folder,
   HeadlessComicSelector selected,
 ) async {
-  final comic = LocalFavoritesManager()
-      .getComicsWithUpdatesInfo(folder)
-      .where(
-        (comic) =>
-            comic.id == selected.id &&
-            comic.type.sourceKey == selected.sourceKey,
-      )
-      .firstOrNull;
-  if (comic == null) return null;
+  final comic = LocalFavoritesManager().findTrackedComic(
+    folder,
+    selected.id,
+    ComicType.fromKey(selected.sourceKey),
+  );
+  if (comic == null || comic.sourceKey != selected.sourceKey) return null;
   final result = await updateComic(comic, folder);
   final error =
       result.errorMessage ??
@@ -163,18 +160,7 @@ Future<HeadlessSubscriptionProgress?> _updateSelectedSubscription(
     current: 1,
     updated: result.updated ? 1 : 0,
     errors: error != null ? 1 : 0,
-    comic: _subscriptionComicJson(comic),
+    comic: followUpdateComicJson(comic),
     errorMessage: error,
   );
 }
-
-Map<String, dynamic> _subscriptionComicJson(FavoriteItemWithUpdateInfo comic) =>
-    {
-      'id': comic.id,
-      'name': comic.name,
-      'coverUrl': comic.coverPath,
-      'author': comic.author,
-      'type': comic.type.sourceKey,
-      'updateTime': comic.updateTime,
-      'tags': comic.tags,
-    };
