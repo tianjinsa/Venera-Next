@@ -45,7 +45,8 @@ ImageFavoritesComputed computeImageFavorites(List<ImageFavoritesComic> comics) {
   int count = 0;
 
   for (var comic in comics) {
-    count += comic.images.length;
+    final images = comic.imageCount;
+    count += images;
     for (var tag in comic.tags) {
       String finalTag = tag.split(":").last;
       tagCount[finalTag] = (tagCount[finalTag] ?? 0) + 1;
@@ -53,15 +54,13 @@ ImageFavoritesComputed computeImageFavorites(List<ImageFavoritesComic> comics) {
 
     if (comic.author != "") {
       String finalAuthor = comic.author;
-      authorCount[finalAuthor] =
-          (authorCount[finalAuthor] ?? 0) + comic.images.length;
+      authorCount[finalAuthor] = (authorCount[finalAuthor] ?? 0) + images;
     }
     // 小于10页的漫画不统计
     if (comic.maxPageFromEp < 10) {
       continue;
     }
-    comicImageCount[comic] =
-        (comicImageCount[comic] ?? 0) + comic.images.length;
+    comicImageCount[comic] = (comicImageCount[comic] ?? 0) + images;
   }
 
   // 按数量排序标签

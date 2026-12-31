@@ -138,6 +138,14 @@ class ImageFavoritesComic {
     this.maxPage,
   );
 
+  int get imageCount {
+    var count = 0;
+    for (final chapter in imageFavoritesEp) {
+      count += chapter.imageFavorites.length;
+    }
+    return count;
+  }
+
   int get maxPageFromEp {
     int temp = 0;
     for (var e in imageFavoritesEp) {

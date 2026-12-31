@@ -16,6 +16,7 @@ import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/components/select.dart';
 import 'package:venera_next/features/history/history.dart';
 import 'package:venera_next/features/image_favorites/image_favorites_item.dart';
+import 'package:venera_next/features/image_favorites/image_favorites_sort.dart';
 import 'package:venera_next/features/image_favorites/type.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/appdata.dart';
@@ -121,35 +122,12 @@ class _ImageFavoritesPageState extends SettingsSaveState<ImageFavoritesPage> {
   }
 
   void sortImageFavorites() {
-    comics = List.of(_loadedComics);
-    // 筛选到最终列表
-    comics = comics.where((ele) {
-      bool isFilter = true;
-      if (timeFilterSelect != TimeRange.all) {
-        isFilter = timeFilterSelect.contains(ele.time);
-      }
-      if (numFilterSelect != numFilterList[0]) {
-        isFilter = ele.images.length > numFilterSelect;
-      }
-      return isFilter;
-    }).toList();
-    // 给列表排序
-    switch (sortType) {
-      case ImageFavoriteSortType.title:
-        comics.sort((a, b) => a.title.compareTo(b.title));
-      case ImageFavoriteSortType.timeAsc:
-        comics.sort((a, b) => a.time.compareTo(b.time));
-      case ImageFavoriteSortType.timeDesc:
-        comics.sort((a, b) => b.time.compareTo(a.time));
-      case ImageFavoriteSortType.maxFavorites:
-        comics.sort((a, b) => b.images.length.compareTo(a.images.length));
-      case ImageFavoriteSortType.favoritesCompareComicPages:
-        comics.sort((a, b) {
-          double tempA = a.images.length / a.maxPageFromEp;
-          double tempB = b.images.length / b.maxPageFromEp;
-          return tempB.compareTo(tempA);
-        });
-    }
+    comics = sortedImageFavorites(
+      _loadedComics,
+      sort: sortType,
+      range: timeFilterSelect,
+      minimum: numFilterSelect,
+    );
   }
 
   @override
