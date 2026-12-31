@@ -4,9 +4,9 @@ import 'package:venera_next/features/favorites/favorites_repository.dart';
 import 'package:venera_next/features/history/history_repository.dart';
 import 'package:venera_next/features/history/history_api.dart';
 import 'package:venera_next/features/history/image_favorites_repository.dart';
-import 'package:venera_next/foundation/extensions.dart';
 import 'package:venera_next/foundation/sqlite_transaction.dart';
 import 'legacy_pica_data.dart';
+import 'legacy_pica_reader.dart' show LegacyPicaImage;
 
 /// Writes an already decoded import to existing databases without notifications.
 /// The caller serializes history writes and reconciles manager caches on success.
@@ -72,74 +72,73 @@ void commitLegacyPicaData(
         history.importHistory(item);
       }
       if (data.images.isNotEmpty) {
-        final imageFavoritesComicList = <ImageFavoritesComic>[];
-        final identities = <(String, String)>{};
+        final groups = <(String, String), List<LegacyPicaImage>>{};
         for (final image in data.images) {
-          if (identities.add((image.id, image.sourceKey))) {
-            final existing = images.find(image.id, image.sourceKey);
-            if (existing != null) imageFavoritesComicList.add(existing);
-          }
+          (groups[(image.id, image.sourceKey)] ??= []).add(image);
         }
-        for (final comic in data.images) {
-          final sourceKey = comic.sourceKey;
-          final id = comic.id;
-          final page = comic.page;
-          final ep = comic.ep;
-          final title = comic.title;
-          String epName = "";
-          ImageFavoritesComic? tempComic = imageFavoritesComicList
-              .firstWhereOrNull((e) => e.id == id && e.sourceKey == sourceKey);
-          ImageFavorite curImageFavorite = ImageFavorite(
-            page,
-            "",
-            null,
-            "",
-            id,
-            ep,
-            sourceKey,
-            epName,
-          );
-          if (tempComic == null) {
-            tempComic = ImageFavoritesComic(
-              id,
+
+        // Preserve the original write order: existing books first, then new
+        // books in source order. Index only one book's chapters at a time.
+        final updated = <ImageFavoritesComic>[];
+        final added = <ImageFavoritesComic>[];
+        for (final group in groups.values) {
+          final first = group.first;
+          var book = images.find(first.id, first.sourceKey);
+          if (book == null) {
+            book = ImageFavoritesComic(
+              first.id,
               [],
-              title,
-              sourceKey,
+              first.title,
+              first.sourceKey,
               [],
               [],
               now(),
-              "",
+              '',
               {},
-              "",
+              '',
               1,
             );
-            tempComic.imageFavoritesEp = [
-              ImageFavoritesEp("", ep, [curImageFavorite], epName, 1),
-            ];
-            imageFavoritesComicList.add(tempComic);
+            added.add(book);
           } else {
-            ImageFavoritesEp? tempEp = tempComic.imageFavoritesEp
-                .firstWhereOrNull((e) => e.ep == ep);
-            if (tempEp == null) {
-              tempComic.imageFavoritesEp.add(
-                ImageFavoritesEp("", ep, [curImageFavorite], epName, 1),
-              );
-            } else {
-              // 如果已经有这个page了, 就不添加了
-              if (tempEp.imageFavorites.firstWhereOrNull(
-                    (e) => e.page == page,
-                  ) ==
-                  null) {
-                tempEp.imageFavorites.add(curImageFavorite);
-              }
-            }
+            updated.add(book);
           }
+          _mergeImages(book, group);
         }
-
-        images.saveAll(imageFavoritesComicList);
+        images.saveAll(updated.followedBy(added));
       }
     }, immediate: true);
   } finally {
     db.dispose();
+  }
+}
+
+void _mergeImages(ImageFavoritesComic book, List<LegacyPicaImage> incoming) {
+  // Match the first occurrence if a legacy row repeats a chapter number.
+  final chapters = <int, ImageFavoritesEp>{
+    for (final chapter in book.imageFavoritesEp.reversed) chapter.ep: chapter,
+  };
+  final seen = <int, Set<int>>{};
+  for (final image in incoming) {
+    final chapter = chapters.putIfAbsent(image.ep, () {
+      final added = ImageFavoritesEp('', image.ep, [], '', 1);
+      book.imageFavoritesEp.add(added);
+      return added;
+    });
+    final pages = seen[image.ep] ??= {
+      for (final saved in chapter.imageFavorites) saved.page,
+    };
+    if (!pages.add(image.page)) continue;
+    chapter.imageFavorites.add(
+      ImageFavorite(
+        image.page,
+        '',
+        null,
+        chapter.eid,
+        book.id,
+        image.ep,
+        book.sourceKey,
+        chapter.epName,
+      ),
+    );
   }
 }

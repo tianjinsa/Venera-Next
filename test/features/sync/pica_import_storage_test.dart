@@ -6,6 +6,7 @@ import 'package:venera_next/features/history/history_api.dart';
 import 'package:venera_next/features/history/history_repository.dart';
 import 'package:venera_next/features/history/image_favorites_repository.dart';
 import 'package:venera_next/features/sync/legacy_pica_data.dart';
+import 'package:venera_next/features/sync/legacy_pica_reader.dart';
 import 'package:venera_next/features/sync/pica_import_storage.dart';
 
 void main() {
@@ -180,6 +181,38 @@ void main() {
         (2, 4),
       ]);
       expect(images.count(), 2);
+    },
+  );
+
+  test(
+    'interleaved sources and repeated pages retain the first book and chapter identity',
+    () {
+      data.images
+        ..clear()
+        ..addAll(const [
+          LegacyPicaImage('shared', 'one', 4, 2, 'First'),
+          LegacyPicaImage('shared', 'two', 4, 2, 'Other'),
+          LegacyPicaImage('shared', 'one', 4, 1, 'Ignored'),
+          LegacyPicaImage('shared', 'one', 4, 2, 'Repeated'),
+          LegacyPicaImage('shared', 'two', 2, 2, 'Again'),
+          LegacyPicaImage('shared', 'one', 1, 2, 'Ignored'),
+        ]);
+      for (var pass = 0; pass < 2; pass++) {
+        commit();
+        expect(images.count(), 2);
+        final first = images.find('shared', 'one')!;
+        final second = images.find('shared', 'two')!;
+        expect(first.title, 'First');
+        expect(second.title, 'Other');
+        expect(first.images.map((i) => (i.ep, i.page)), [
+          (1, 4),
+          (2, 1),
+          (2, 4),
+        ]);
+        expect(second.images.map((i) => (i.ep, i.page)), [(2, 2), (2, 4)]);
+        expect(first.images.every((i) => i.sourceKey == 'one'), isTrue);
+        expect(second.images.every((i) => i.sourceKey == 'two'), isTrue);
+      }
     },
   );
 
