@@ -106,4 +106,59 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('scrolling reuses visible pages and resizing updates columns', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(800, 600);
+    addTearDown(tester.view.reset);
+    final manager = _Manager();
+    final fixture = ComicImageFixture();
+    addTearDown(manager.dispose);
+    addTearDown(fixture.dispose);
+    final book = comic('grid');
+    final first = book.images.single;
+    book.imageFavoritesEp.single.imageFavorites = List.generate(
+      90,
+      (index) => first.copyWith(page: index + 1),
+    );
+    for (final image in book.images) {
+      fixture.cacheProvider(ImageFavoritesProvider(image, thumbnailWidth: 144));
+    }
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ImageFavoritesGalleryPage(comic: book, manager: manager),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    int columns() =>
+        (tester.widget<SliverGrid>(find.byType(SliverGrid)).gridDelegate
+                as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount;
+    AnimatedImage pageAt(int page) => tester
+        .widgetList<AnimatedImage>(
+          find.byType(AnimatedImage, skipOffstage: false),
+        )
+        .firstWhere(
+          (widget) => (widget.image as ImageFavoritesProvider).page == page,
+        );
+    final controller = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    expect(columns(), 6);
+    final retained = pageAt(7);
+    controller.jumpTo(80);
+    await tester.pump();
+    expect(pageAt(7), same(retained));
+    tester.view.physicalSize = const Size(400, 600);
+    await tester.pumpAndSettle();
+    expect(columns(), 3);
+    expect(controller.offset, 80);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

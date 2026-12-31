@@ -393,30 +393,30 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
       );
     }
 
-    var scrollWidget = SmoothCustomScrollView(
-      controller: scrollController,
-      slivers: [
-        buildSliverAppBar(),
-        SliverLayoutBuilder(
-          builder: (context, constraints) {
-            const spacing = 6.0;
-            const itemWidth = 120.0;
-            final crossCount = (() {
-              var calculated =
-                  (constraints.crossAxisExtent + spacing) ~/
-                  (itemWidth + spacing);
-              return calculated < 1 ? 1 : calculated;
-            })();
-            const padding = EdgeInsets.symmetric(horizontal: 8);
-            final cellWidth =
-                (constraints.crossAxisExtent -
-                    padding.horizontal -
-                    spacing * (crossCount - 1)) /
-                crossCount;
-            // Bucket to avoid new cache entries on every window resize.
-            final pixels = cellWidth * MediaQuery.devicePixelRatioOf(context);
-            final thumbnailWidth = pixels <= 0 ? 24 : (pixels / 24).ceil() * 24;
-            return SliverPadding(
+    // Grid geometry depends on the viewport width, not its scroll offset.
+    // A sliver layout callback would replace the child delegate on each tick.
+    final bar = buildSliverAppBar();
+    final scrollWidget = LayoutBuilder(
+      builder: (context, constraints) {
+        const spacing = 6.0;
+        const itemWidth = 120.0;
+        const padding = EdgeInsets.symmetric(horizontal: 8);
+        final columns =
+            (constraints.maxWidth + spacing) ~/ (itemWidth + spacing);
+        final crossCount = columns < 1 ? 1 : columns;
+        final cellWidth =
+            (constraints.maxWidth -
+                padding.horizontal -
+                spacing * (crossCount - 1)) /
+            crossCount;
+        // Bucket to avoid new cache entries on every window resize.
+        final pixels = cellWidth * MediaQuery.devicePixelRatioOf(context);
+        final thumbnailWidth = pixels <= 0 ? 24 : (pixels / 24).ceil() * 24;
+        return SmoothCustomScrollView(
+          controller: scrollController,
+          slivers: [
+            bar,
+            SliverPadding(
               padding: padding,
               sliver: SliverGrid(
                 delegate: SliverChildBuilderDelegate(
@@ -430,11 +430,13 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
                   mainAxisSpacing: spacing,
                 ),
               ),
-            );
-          },
-        ),
-        SliverPadding(padding: EdgeInsets.only(top: context.padding.bottom)),
-      ],
+            ),
+            SliverPadding(
+              padding: EdgeInsets.only(top: context.padding.bottom),
+            ),
+          ],
+        );
+      },
     );
 
     return PopScope(
