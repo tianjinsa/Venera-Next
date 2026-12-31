@@ -42,6 +42,9 @@ class ImageFavoritesItem extends StatefulWidget {
 
 class _ImageFavoritesItemState extends State<ImageFavoritesItem>
     with ContextMenuOwner {
+  static const _tileWidth = 98.0;
+  static const _tilePadding = 4.0;
+
   @override
   Object get contextMenuIdentity => widget.imageFavoritesComic;
   late List<ImageFavorite> imageFavorites = widget.imageFavoritesComic.images
@@ -191,6 +194,8 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
               height: 145,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
+                // Skip intervening images when the scrollbar jumps far ahead.
+                itemExtent: _tileWidth + 2 * _tilePadding,
                 itemBuilder: buildItem,
                 itemCount: imageFavorites.length,
               ),
@@ -224,7 +229,7 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
       },
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        width: 98,
+        width: _tileWidth,
         height: 128,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
@@ -266,7 +271,7 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
           ],
         ),
       ),
-    ).paddingHorizontal(4);
+    ).paddingHorizontal(_tilePadding);
   }
 
   Widget buildTop() {

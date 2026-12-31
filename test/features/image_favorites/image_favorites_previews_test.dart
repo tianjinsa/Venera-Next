@@ -161,4 +161,62 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'horizontal jumps preserve the thumbnail spacing and reach both ends',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(800, 600);
+      addTearDown(tester.view.reset);
+      final fixture = ComicImageFixture();
+      addTearDown(fixture.dispose);
+      final book = comic('row');
+      final first = book.images.single;
+      book.imageFavoritesEp.single.imageFavorites = List.generate(
+        180,
+        (index) => first.copyWith(page: index + 1),
+      );
+      for (final image in book.images) {
+        fixture.cacheProvider(
+          ImageFavoritesProvider(image, thumbnailWidth: 96),
+        );
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ImageFavoritesItem(
+              imageFavoritesComic: book,
+              multiSelectMode: false,
+              selectedImageFavorites: const {},
+              addSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tiles = find.byType(AnimatedImage);
+      final spacing =
+          tester.getTopLeft(tiles.at(1)).dx - tester.getTopLeft(tiles.at(0)).dx;
+      expect(spacing, 106);
+      expect(
+        tester.widget<ListView>(find.byType(ListView)).itemExtent,
+        spacing,
+      );
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      int page(Finder tile) =>
+          (tester.widget<AnimatedImage>(tile).image as ImageFavoritesProvider)
+              .page;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(page(tiles.last), 180);
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(page(tiles.first), 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }
