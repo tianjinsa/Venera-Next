@@ -7,6 +7,7 @@ import 'package:venera_next/features/history/history_manager.dart';
 import 'package:venera_next/features/history/image_favorite_actions.dart';
 import 'package:venera_next/features/history/image_favorites.dart';
 import 'package:venera_next/features/history/image_favorites_models.dart';
+import 'package:venera_next/features/history/image_favorites_repository.dart';
 import 'package:venera_next/features/history/image_favorites_statistics.dart';
 import 'package:venera_next/foundation/app.dart';
 import 'package:venera_next/foundation/app_data_operations.dart';
@@ -311,6 +312,89 @@ void main() {
       await manager.toggle(selection());
       await replacing;
       expect(events, ['notified', 'replace']);
+    },
+  );
+
+  test(
+    'small reads stay local, large search drains before a replacement',
+    () async {
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final queries = <String?>[];
+      manager.dispose();
+      manager = ImageFavoriteManager.create(
+        history: history,
+        readComics: (path, query) async {
+          queries.add(query);
+          if (!started.isCompleted) started.complete();
+          await release.future;
+          return readImageFavorites(path, query);
+        },
+      );
+      await seed(List.generate(100, (i) => comic('book-$i')));
+      expect(await manager.getAll(), hasLength(100));
+      expect(queries, isEmpty);
+      await seed([comic('book-100')]);
+      final reading = manager.getAll('BOOK-100');
+      await started.future;
+      var drained = false;
+      final draining = history.waitForAsyncWrites().then((_) => drained = true);
+      var replaced = false;
+      final replacing = operations.run(() async {
+        history.close();
+        File('${root.path}/history.db').renameSync('${root.path}/old.db');
+        await history.init();
+        replaced = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(drained, isFalse);
+      expect(replaced, isFalse);
+      release.complete();
+      final row = (await reading).single;
+      expect(row.id, 'book-100');
+      expect(row.images.single.id, 'book-100');
+      expect(row.images.single.sourceKey, 'source');
+      expect(row.other, {'custom': 3});
+      await Future.wait([draining, replacing]);
+      expect(await manager.getAll(), isEmpty);
+      expect(queries, ['BOOK-100']);
+    },
+  );
+
+  test(
+    'a large single comic uses workers and failures allow a clean retry',
+    () async {
+      final item = comic('big');
+      item.images.single.imageKey = 'x' * (256 * 1024);
+      await seed([item]);
+      var lists = 0, rankings = 0;
+      manager.dispose();
+      manager = ImageFavoriteManager.create(
+        history: history,
+        readComics: (path, query) {
+          lists++;
+          return readImageFavorites(path, query);
+        },
+        readStatistics: (path) {
+          rankings++;
+          return readImageFavoritesStatistics(path);
+        },
+      );
+      expect(
+        (await manager.getAll()).single.images.single.imageKey.length,
+        256 * 1024,
+      );
+      expect((await manager.compute()).count, 1);
+      expect((lists, rankings), (1, 1));
+      history.imageFavoritesDatabase.execute(
+        "UPDATE image_favorites SET image_favorites_ep = ?",
+        ['!' * (256 * 1024 + 1)],
+      );
+      await expectLater(manager.getAll(), throwsFormatException);
+      await seed([item]);
+      expect(await manager.getAll('missing'), isEmpty);
+      expect((await manager.getAll('translated')).single.id, 'big');
+      expect(lists, 4);
     },
   );
 

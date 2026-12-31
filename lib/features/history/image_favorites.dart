@@ -8,19 +8,23 @@ import 'image_favorite_actions.dart';
 import 'image_favorites_models.dart';
 import 'image_favorites_cache.dart';
 import 'image_favorites_statistics.dart';
+import 'image_favorites_repository.dart';
 
 class ImageFavoriteManager with ChangeNotifier {
   ImageFavoriteManager.create({
     required HistoryManager history,
     Future<void> Function(ImageFavorite)? deleteCache,
     Future<ImageFavoritesComputed> Function(String)? readStatistics,
+    Future<List<ImageFavoritesComic>> Function(String, String?)? readComics,
   }) : _history = (() => history),
        _deleteCache = deleteCache ?? deleteImageFavoriteCache,
+       _readComics = readComics ?? readImageFavorites,
        _readStatistics = readStatistics ?? readImageFavoritesStatistics;
 
   ImageFavoriteManager._()
     : _history = HistoryManager.new,
       _deleteCache = deleteImageFavoriteCache,
+      _readComics = readImageFavorites,
       _readStatistics = readImageFavoritesStatistics;
 
   static ImageFavoriteManager? _cache;
@@ -28,6 +32,7 @@ class ImageFavoriteManager with ChangeNotifier {
   final HistoryManager Function() _history;
   final Future<void> Function(ImageFavorite) _deleteCache;
   final Future<ImageFavoritesComputed> Function(String) _readStatistics;
+  final Future<List<ImageFavoritesComic>> Function(String, String?) _readComics;
 
   // Retain only the active chapter's page numbers, not decoded comic records.
   // Cache hits still enter HistoryManager's ordered admission below.
@@ -77,8 +82,11 @@ class ImageFavoriteManager with ChangeNotifier {
     _history().publishChange(super.notifyListeners);
   }
 
-  Future<List<ImageFavoritesComic>> getAll([String? keyword]) => _history()
-      .accessImageFavorites((repository, _) => repository.getAll(keyword));
+  Future<List<ImageFavoritesComic>> getAll([String? keyword]) =>
+      _history().accessImageFavorites((repository, path) {
+        if (repository.preferBackgroundRead) return _readComics(path, keyword);
+        return repository.getAll(keyword);
+      });
 
   Future<ImageFavoritesComic?> find(String id, String sourceKey) => _history()
       .accessImageFavorites((repository, _) => repository.find(id, sourceKey));
@@ -203,7 +211,7 @@ class ImageFavoriteManager with ChangeNotifier {
 
   Future<ImageFavoritesComputed> compute() =>
       _history().accessImageFavorites((repository, path) {
-        if (repository.count() > 100) return _readStatistics(path);
+        if (repository.preferBackgroundRead) return _readStatistics(path);
         return computeImageFavorites(repository.getAll());
       });
 }

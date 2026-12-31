@@ -16,6 +16,7 @@ import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
 import 'image_favorites_page.dart';
+import 'image_favorites_refresh.dart';
 
 class ImageFavoritesSummary extends StatefulWidget {
   const ImageFavoritesSummary({this.manager, super.key});
@@ -37,21 +38,18 @@ class _ImageFavoritesSummaryState extends State<ImageFavoritesSummary>
   ImageFavoritesComputed? imageFavoritesCompute;
 
   int displayType = 0;
-  int _refreshGeneration = 0;
+  final _refresh = ImageFavoritesRefresh();
   int _scrollGeneration = 0;
 
-  void refreshImageFavorites() async {
-    final generation = ++_refreshGeneration;
-    try {
-      final result = await _manager.compute();
-      if (!mounted || generation != _refreshGeneration) return;
+  Future<void> refreshImageFavorites() => _refresh.run(
+    read: _manager.compute,
+    publish: (result) {
       final first = imageFavoritesCompute?.isEmpty ?? true;
       setState(() => imageFavoritesCompute = result);
       if (first && !result.isEmpty) _growth.forward(from: 0);
-    } catch (e, stackTrace) {
-      Log.error("Unhandled Exception", e.toString(), stackTrace);
-    }
-  }
+    },
+    onError: (error, stack) => Log.error('Image Favorites', error, stack),
+  );
 
   @override
   void initState() {
@@ -70,6 +68,7 @@ class _ImageFavoritesSummaryState extends State<ImageFavoritesSummary>
     final next = widget.manager ?? HistoryScope.readImages(context);
     if (identical(next, _manager)) return;
     _manager.removeListener(refreshImageFavorites);
+    _refresh.reset();
     _manager = next;
     imageFavoritesCompute = null;
     _scrollGeneration++;
@@ -79,6 +78,7 @@ class _ImageFavoritesSummaryState extends State<ImageFavoritesSummary>
 
   @override
   void dispose() {
+    _refresh.reset();
     _manager.removeListener(refreshImageFavorites);
     _growth.dispose();
     super.dispose();

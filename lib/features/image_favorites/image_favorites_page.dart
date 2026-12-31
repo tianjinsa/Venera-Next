@@ -27,6 +27,8 @@ import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
+import 'image_favorites_refresh.dart';
+
 class ImageFavoritesPage extends StatefulWidget {
   const ImageFavoritesPage({this.manager, super.key, this.initialKeyword});
 
@@ -69,34 +71,34 @@ class _ImageFavoritesPageState extends SettingsSaveState<ImageFavoritesPage> {
     }
   }
 
-  int _refreshGeneration = 0;
+  final _refresh = ImageFavoritesRefresh();
   bool _loading = false;
   bool _deleting = false;
   Object? _loadError;
   List<ImageFavoritesComic> _loadedComics = [];
 
-  Future<void> updateImageFavorites() async {
-    final generation = ++_refreshGeneration;
-    setState(() {
-      _loading = true;
-      _loadError = null;
-    });
-    try {
-      final result = await _manager.getAll(searchMode ? keyword : null);
-      if (!mounted || generation != _refreshGeneration) return;
+  Future<void> updateImageFavorites() {
+    if (!_loading) {
       setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    }
+    return _refresh.run(
+      read: () => _manager.getAll(searchMode ? keyword : null),
+      publish: (result) => setState(() {
         _loadedComics = result;
         _loading = false;
         sortImageFavorites();
-      });
-    } catch (error, stack) {
-      Log.error('Image Favorites', error, stack);
-      if (!mounted || generation != _refreshGeneration) return;
-      setState(() {
-        _loading = false;
-        _loadError = error;
-      });
-    }
+      }),
+      onError: (error, stack) {
+        Log.error('Image Favorites', error, stack);
+        setState(() {
+          _loading = false;
+          _loadError = error;
+        });
+      },
+    );
   }
 
   Future<void> deleteSelected() async {
@@ -157,6 +159,7 @@ class _ImageFavoritesPageState extends SettingsSaveState<ImageFavoritesPage> {
     final next = widget.manager ?? HistoryScope.readImages(context);
     if (identical(next, _manager)) return;
     _manager.removeListener(updateImageFavorites);
+    _refresh.reset();
     _manager = next;
     _deleting = false;
     multiSelectMode = false;
@@ -169,6 +172,7 @@ class _ImageFavoritesPageState extends SettingsSaveState<ImageFavoritesPage> {
 
   @override
   void dispose() {
+    _refresh.reset();
     _manager.removeListener(updateImageFavorites);
     scrollController.dispose();
     controller.dispose();

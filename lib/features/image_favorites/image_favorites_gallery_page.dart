@@ -17,6 +17,8 @@ import 'package:venera_next/foundation/context.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
+import 'image_favorites_refresh.dart';
+
 class ImageFavoritesGalleryPage extends StatefulWidget {
   const ImageFavoritesGalleryPage({
     this.manager,
@@ -48,15 +50,13 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
     _manager.addListener(_onDataChanged);
   }
 
-  int _refreshGeneration = 0;
+  final _refresh = ImageFavoritesRefresh();
   bool _deleting = false;
   bool _unavailable = false;
 
-  Future<void> _onDataChanged() async {
-    final generation = ++_refreshGeneration;
-    try {
-      final updated = await _manager.find(comic.id, comic.sourceKey);
-      if (!mounted || generation != _refreshGeneration) return;
+  Future<void> _onDataChanged() => _refresh.run(
+    read: () => _manager.find(comic.id, comic.sourceKey),
+    publish: (updated) {
       if (updated == null && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop();
         return;
@@ -67,13 +67,12 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
         selectedImages.clear();
         multiSelectMode = false;
       });
-    } catch (error, stack) {
+    },
+    onError: (error, stack) {
       Log.error('Image Favorites', error, stack);
-      if (mounted && generation == _refreshGeneration) {
-        context.showMessage(message: 'Error'.tl);
-      }
-    }
-  }
+      context.showMessage(message: 'Error'.tl);
+    },
+  );
 
   bool multiSelectMode = false;
   Map<ImageFavorite, bool> selectedImages = {};
@@ -153,6 +152,7 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
     final next = widget.manager ?? HistoryScope.readImages(context);
     if (identical(next, _manager)) return;
     _manager.removeListener(_onDataChanged);
+    _refresh.reset();
     _manager = next;
     _deleting = false;
     multiSelectMode = false;
@@ -164,6 +164,7 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
 
   @override
   void dispose() {
+    _refresh.reset();
     _manager.removeListener(_onDataChanged);
     scrollController.dispose();
     super.dispose();

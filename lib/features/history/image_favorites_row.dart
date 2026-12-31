@@ -3,39 +3,41 @@ import 'package:sqlite3/sqlite3.dart';
 import 'image_favorites_models.dart';
 
 ImageFavoritesComic imageFavoritesComicFromRow(Row r) {
-  var tempImageFavoritesEp = jsonDecode(r["image_favorites_ep"]);
-  List<ImageFavoritesEp> finalImageFavoritesEp = [];
-  tempImageFavoritesEp.forEach((i) {
-    List<ImageFavorite> temp = [];
-    i["imageFavorites"].forEach((j) {
-      temp.add(
+  final id = r['id'] as String;
+  final source = r['source_key'] as String;
+  final chapters = <ImageFavoritesEp>[];
+  for (final chapter in jsonDecode(r['image_favorites_ep']) as List) {
+    final eid = chapter['eid'] as String;
+    final ep = chapter['ep'] as int;
+    final name = chapter['epName'] as String;
+    final images = <ImageFavorite>[
+      for (final image in chapter['imageFavorites'] as List)
         ImageFavorite(
-          j["page"],
-          j["imageKey"],
-          j["isAutoFavorite"],
-          i["eid"],
-          r["id"],
-          i["ep"],
-          r["source_key"],
-          i["epName"],
+          image['page'],
+          image['imageKey'],
+          image['isAutoFavorite'],
+          eid,
+          id,
+          ep,
+          source,
+          name,
         ),
-      );
-    });
-    finalImageFavoritesEp.add(
-      ImageFavoritesEp(i["eid"], i["ep"], temp, i["epName"], i["maxPage"] ?? 1),
+    ];
+    chapters.add(
+      ImageFavoritesEp(eid, ep, images, name, chapter['maxPage'] ?? 1),
     );
-  });
+  }
   return ImageFavoritesComic(
-    r["id"],
-    finalImageFavoritesEp,
-    r["title"],
-    r["source_key"],
-    r["tags"].split(","),
-    r["translated_tags"].split(","),
-    DateTime.fromMillisecondsSinceEpoch(r["time"]),
-    r["author"],
-    jsonDecode(r["other"]),
-    r["sub_title"],
-    r["max_page"],
+    id,
+    chapters,
+    r['title'],
+    source,
+    r['tags'].split(','),
+    r['translated_tags'].split(','),
+    DateTime.fromMillisecondsSinceEpoch(r['time']),
+    r['author'],
+    jsonDecode(r['other']),
+    r['sub_title'],
+    r['max_page'],
   );
 }

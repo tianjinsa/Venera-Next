@@ -1,9 +1,33 @@
 import 'package:venera_next/foundation/operation_failure.dart';
 import 'package:venera_next/foundation/sqlite_transaction.dart';
 import 'dart:convert';
+import 'dart:isolate';
 import 'package:sqlite3/sqlite3.dart';
 import 'image_favorites_models.dart';
 import 'image_favorites_row.dart';
+
+/// Keep the connection inside the worker until the admitted read finishes.
+/// Only pass callbacks capturing sendable query data, never a live manager.
+Future<T> readImageFavoritesSnapshot<T>(
+  String path,
+  T Function(ImageFavoritesRepository) read,
+) => Isolate.run(() {
+  final db = sqlite3.open(path, mode: OpenMode.readOnly);
+  try {
+    db.execute('PRAGMA busy_timeout = 1000');
+    return read(ImageFavoritesRepository(db));
+  } finally {
+    db.dispose();
+  }
+});
+
+Future<List<ImageFavoritesComic>> readImageFavorites(
+  String path,
+  String? keyword,
+) => readImageFavoritesSnapshot(
+  path,
+  (repository) => repository.getAll(keyword),
+);
 
 /// Image favorite storage on a caller-owned connection, without cache or UI.
 class ImageFavoritesRepository {
@@ -96,24 +120,40 @@ class ImageFavoritesRepository {
     };
   }
 
+  // A few books can still hold thousands of images. Only inspect payload
+  // sizes for small libraries, and never move an open transaction off its
+  // connection. SQLite measures the BLOB in bytes without Dart JSON copies.
+  bool get preferBackgroundRead {
+    if (!db.autocommit) return false;
+    if (count() > 100) return true;
+    final row = db
+        .select(
+          'SELECT total(length(CAST(image_favorites_ep AS BLOB))) AS bytes FROM $_table',
+        )
+        .single;
+    return (row['bytes'] as num) > 256 * 1024;
+  }
+
   List<ImageFavoritesComic> getAll([String? keyword]) {
-    ResultSet res;
-    if (keyword == null || keyword == "") {
-      res = db.select("select * from $_table;");
-    } else {
-      res = db.select(
-        """
-    select * from $_table
-    WHERE title LIKE ?
-    OR sub_title LIKE ?
-    OR LOWER(tags) LIKE LOWER(?)
-    OR LOWER(translated_tags) LIKE LOWER(?)
-    OR author LIKE ?;
-    """,
-        ['%$keyword%', '%$keyword%', '%$keyword%', '%$keyword%', '%$keyword%'],
-      );
+    final search = keyword != null && keyword.isNotEmpty;
+    final condition = search
+        ? '''WHERE title LIKE ?1 OR sub_title LIKE ?1
+             OR LOWER(tags) LIKE LOWER(?1)
+             OR LOWER(translated_tags) LIKE LOWER(?1)
+             OR author LIKE ?1'''
+        : '';
+    final statement = db.prepare('SELECT * FROM $_table $condition');
+    try {
+      // Release each row's raw JSON as the next one is decoded.
+      final rows = statement.selectCursor([if (search) '%$keyword%']);
+      final comics = <ImageFavoritesComic>[];
+      while (rows.moveNext()) {
+        comics.add(imageFavoritesComicFromRow(rows.current));
+      }
+      return comics;
+    } finally {
+      statement.dispose();
     }
-    return res.map(imageFavoritesComicFromRow).toList();
   }
 
   ImageFavoritesComic? find(String id, String sourceKey) {

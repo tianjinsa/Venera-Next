@@ -1,21 +1,13 @@
-import 'dart:isolate';
-import 'package:sqlite3/sqlite3.dart';
 import 'package:venera_next/foundation/extensions.dart';
 import 'image_favorites_models.dart';
 import 'image_favorites_repository.dart';
 
 /// Uses a read-only, operation-owned connection without application bootstrap.
 Future<ImageFavoritesComputed> readImageFavoritesStatistics(String path) =>
-    Isolate.run(() {
-      final database = sqlite3.open(path, mode: OpenMode.readOnly);
-      try {
-        return computeImageFavorites(
-          ImageFavoritesRepository(database).getAll(),
-        );
-      } finally {
-        database.dispose();
-      }
-    });
+    readImageFavoritesSnapshot(
+      path,
+      (repository) => computeImageFavorites(repository.getAll()),
+    );
 
 ImageFavoritesComputed computeImageFavorites(List<ImageFavoritesComic> comics) {
   const maxLength = 20;
