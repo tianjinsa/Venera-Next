@@ -137,32 +137,65 @@ class ImageFavoritesRepository {
   /// one transaction. Source/chapter/page identity retains legacy semantics.
   void removeImages(Iterable<ImageFavorite> images) =>
       runSqliteTransaction(db, () {
-        final comics = <ImageFavoritesComic>{};
+        final selections = <(String, String), List<ImageFavorite>>{};
         for (final image in images) {
-          final comic =
-              comics
-                  .where(
-                    (comic) =>
-                        comic.id == image.id &&
-                        comic.sourceKey == image.sourceKey,
-                  )
-                  .firstOrNull ??
-              find(image.id, image.sourceKey);
-          if (comic == null) continue;
-          final chapter = comic.imageFavoritesEp
-              .where((ep) => ep.ep == image.ep)
-              .firstOrNull;
-          if (chapter == null) continue;
-          chapter.imageFavorites.remove(image);
-          if (chapter.imageFavorites.isEmpty) {
-            comic.imageFavoritesEp.remove(chapter);
-          }
-          comics.add(comic);
+          (selections[(image.id, image.sourceKey)] ??= []).add(image);
         }
-        for (final comic in comics) {
+        final changed = <ImageFavoritesComic>[];
+        for (final entry in selections.entries) {
+          final (id, sourceKey) = entry.key;
+          final comic = find(id, sourceKey);
+          if (comic != null && _removeSelected(comic, entry.value)) {
+            changed.add(comic);
+          }
+        }
+        for (final comic in changed) {
           save(comic);
         }
       }, immediate: true);
+
+  static bool _removeSelected(
+    ImageFavoritesComic comic,
+    List<ImageFavorite> selection,
+  ) {
+    final chapters = comic.imageFavoritesEp;
+    var matched = false;
+    // Legacy rows can contain more than one chapter at the same ordinal.
+    // A later one becomes eligible only after the first is emptied.
+    if (selection.length == 1 ||
+        chapters.map((chapter) => chapter.ep).toSet().length !=
+            chapters.length) {
+      for (final image in selection) {
+        final chapter = chapters.where((c) => c.ep == image.ep).firstOrNull;
+        if (chapter == null) continue;
+        matched = true;
+        chapter.imageFavorites.remove(image);
+        if (chapter.imageFavorites.isEmpty) chapters.remove(chapter);
+      }
+      return matched;
+    }
+
+    // Count requests so one deletion removes only the first matching legacy
+    // duplicate. ImageFavorite equality also checks the source and chapter ID.
+    final counts = <ImageFavorite, int>{};
+    final selectedChapters = <int>{};
+    for (final image in selection) {
+      counts[image] = (counts[image] ?? 0) + 1;
+      selectedChapters.add(image.ep);
+    }
+    chapters.removeWhere((chapter) {
+      if (!selectedChapters.contains(chapter.ep)) return false;
+      matched = true;
+      chapter.imageFavorites.removeWhere((image) {
+        final remaining = counts[image] ?? 0;
+        if (remaining == 0) return false;
+        counts[image] = remaining - 1;
+        return true;
+      });
+      return chapter.imageFavorites.isEmpty;
+    });
+    return matched;
+  }
 
   void saveAll(Iterable<ImageFavoritesComic> comics) =>
       runSqliteTransaction(db, () {

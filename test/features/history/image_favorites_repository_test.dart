@@ -169,6 +169,75 @@ void main() {
   );
 
   test(
+    'batch removal keeps other sources, chapter IDs and unselected pages',
+    () {
+      final book = comic('same');
+      final page = book.images.single;
+      final other = comic('same', source: 'other');
+      final next = page.copyWith(ep: 2, eid: 'next');
+      book.imageFavoritesEp.first.imageFavorites.addAll([
+        page.copyWith(page: 2),
+        page.copyWith(page: 3),
+      ]);
+      book.imageFavoritesEp.addAll([
+        ImageFavoritesEp('next', 2, [next], 'Next', 8),
+        ImageFavoritesEp('empty', 3, [], 'Empty', 1),
+      ]);
+      repository.saveAll([book, other, comic('remove')]);
+
+      repository.removeImages([
+        page.copyWith(page: 3),
+        comic('remove').images.single,
+        page.copyWith(page: 2, eid: 'stale'),
+        page.copyWith(page: 3),
+        page.copyWith(ep: 7),
+        comic('missing').images.single,
+        next,
+      ]);
+      final loaded = repository.find('same', 'source')!;
+      expect(loaded.imageFavoritesEp.map((ep) => ep.ep), [1, 3]);
+      expect(loaded.images.map((image) => image.page), [1, 2]);
+      expect(
+        repository.find('same', 'other')!.images.single,
+        other.images.single,
+      );
+      expect(repository.find('remove', 'source'), isNull);
+      expect(book.imageCount, 4);
+    },
+  );
+
+  test('legacy duplicates consume a single request in display order', () {
+    final item = comic('legacy');
+    final first = item.images.single;
+    repository.save(item);
+    void replaceChapters(List<ImageFavoritesEp> chapters) {
+      db.execute('UPDATE image_favorites SET image_favorites_ep = ?', [
+        jsonEncode(chapters.map((chapter) => chapter.toJson()).toList()),
+      ]);
+    }
+
+    final chapter = item.imageFavoritesEp.single;
+    chapter.imageFavorites.add(first.copyWith(imageKey: 'second'));
+    replaceChapters([chapter]);
+    repository.removeImages([first, first.copyWith(page: 9)]);
+    expect(
+      repository.find('legacy', 'source')!.images.single.imageKey,
+      'second',
+    );
+
+    final later = first.copyWith(eid: 'later');
+    replaceChapters([
+      ImageFavoritesEp('chapter', 1, [first], 'First', 10),
+      ImageFavoritesEp('later', 1, [later], 'Later', 10),
+    ]);
+    repository.removeImages([later, first]);
+    expect(repository.find('legacy', 'source')!.images.single, later);
+    replaceChapters([chapter]);
+    repository.removeImages([first, first]);
+    expect(repository.find('legacy', 'source'), isNull);
+  });
+
+  test(
     'batch failure rolls back earlier deletes and writes and allows retry',
     () {
       repository.saveAll([comic('keep'), comic('fail')]);
