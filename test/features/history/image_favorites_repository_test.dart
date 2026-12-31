@@ -237,6 +237,26 @@ void main() {
     expect(repository.find('legacy', 'source'), isNull);
   });
 
+  test('cursor yields rows before later failures and releases its statement', () {
+    repository.saveAll([comic('healthy'), comic('broken')]);
+    db.execute(
+      "UPDATE image_favorites SET image_favorites_ep = 'bad' WHERE id = 'broken'",
+    );
+    final seen = <String>[];
+    expect(
+      () => repository.forEachComic((item) => seen.add(item.id)),
+      throwsFormatException,
+    );
+    expect(seen, ['healthy']);
+    expect(
+      () => repository.forEachComic((_) => throw StateError('stop')),
+      throwsStateError,
+    );
+    db.execute('DROP TABLE image_favorites');
+    repository.initialize();
+    expect(repository.count(), 0);
+  });
+
   test(
     'batch failure rolls back earlier deletes and writes and allows retry',
     () {

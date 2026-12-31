@@ -135,6 +135,17 @@ class ImageFavoritesRepository {
   }
 
   List<ImageFavoritesComic> getAll([String? keyword]) {
+    final comics = <ImageFavoritesComic>[];
+    forEachComic(comics.add, keyword);
+    return comics;
+  }
+
+  /// Synchronous visitor so a ranking can release one book before decoding
+  /// the next. The cursor is always closed here, including on decode errors.
+  void forEachComic(
+    void Function(ImageFavoritesComic) visit, [
+    String? keyword,
+  ]) {
     final search = keyword != null && keyword.isNotEmpty;
     final condition = search
         ? '''WHERE title LIKE ?1 OR sub_title LIKE ?1
@@ -146,11 +157,9 @@ class ImageFavoritesRepository {
     try {
       // Release each row's raw JSON as the next one is decoded.
       final rows = statement.selectCursor([if (search) '%$keyword%']);
-      final comics = <ImageFavoritesComic>[];
       while (rows.moveNext()) {
-        comics.add(imageFavoritesComicFromRow(rows.current));
+        visit(imageFavoritesComicFromRow(rows.current));
       }
-      return comics;
     } finally {
       statement.dispose();
     }

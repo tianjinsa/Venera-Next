@@ -4,92 +4,93 @@ import 'image_favorites_repository.dart';
 
 /// Uses a read-only, operation-owned connection without application bootstrap.
 Future<ImageFavoritesComputed> readImageFavoritesStatistics(String path) =>
-    readImageFavoritesSnapshot(
-      path,
-      (repository) => computeImageFavorites(repository.getAll()),
-    );
+    readImageFavoritesSnapshot(path, (repository) {
+      final ranking = _ImageFavoritesRanking();
+      repository.forEachComic(ranking.add);
+      return ranking.finish();
+    });
 
 ImageFavoritesComputed computeImageFavorites(List<ImageFavoritesComic> comics) {
-  const maxLength = 20;
+  final ranking = _ImageFavoritesRanking();
+  comics.forEach(ranking.add);
+  return ranking.finish();
+}
 
-  // 去掉这些没有意义的标签
-  const List<String> exceptTags = [
-    '連載中',
-    '',
-    'translated',
-    'chinese',
-    'sole male',
-    'sole female',
-    'original',
-    'doujinshi',
-    'manga',
-    'multi-work series',
-    'mosaic censorship',
-    'dilf',
-    'bbm',
-    'uncensored',
-    'full censorship',
-  ];
-
-  Map<String, int> tagCount = {};
-  Map<String, int> authorCount = {};
-  Map<ImageFavoritesComic, int> comicImageCount = {};
+class _ImageFavoritesRanking {
+  final tagCount = <String, int>{};
+  final authorCount = <String, int>{};
+  // Retain identity and display text, never the full chapter and image graph.
+  final comicImageCount = <(String, String), TextWithCount>{};
   int count = 0;
 
-  for (var comic in comics) {
+  void add(ImageFavoritesComic comic) {
     final images = comic.imageCount;
     count += images;
-    for (var tag in comic.tags) {
-      String finalTag = tag.split(":").last;
-      tagCount[finalTag] = (tagCount[finalTag] ?? 0) + 1;
+    for (final tag in comic.tags) {
+      final name = tag.substring(tag.lastIndexOf(':') + 1);
+      tagCount[name] = (tagCount[name] ?? 0) + 1;
     }
-
-    if (comic.author != "") {
-      String finalAuthor = comic.author;
-      authorCount[finalAuthor] = (authorCount[finalAuthor] ?? 0) + images;
+    if (comic.author.isNotEmpty) {
+      authorCount[comic.author] = (authorCount[comic.author] ?? 0) + images;
     }
-    // 小于10页的漫画不统计
-    if (comic.maxPageFromEp < 10) {
-      continue;
-    }
-    comicImageCount[comic] = (comicImageCount[comic] ?? 0) + images;
+    if (comic.maxPageFromEp < 10) return;
+    final key = (comic.id, comic.sourceKey);
+    final previous = comicImageCount[key];
+    comicImageCount[key] = TextWithCount(
+      previous?.text ?? comic.title,
+      (previous?.count ?? 0) + images,
+    );
   }
 
-  // 按数量排序标签
-  List<String> sortedTags = tagCount.keys.toList()
-    ..sort((a, b) => tagCount[b]!.compareTo(tagCount[a]!));
+  ImageFavoritesComputed finish() {
+    const maxLength = 20;
 
-  // 按数量排序作者
-  List<String> sortedAuthors = authorCount.keys.toList()
-    ..sort((a, b) => authorCount[b]!.compareTo(authorCount[a]!));
+    // 去掉这些没有意义的标签
+    const List<String> exceptTags = [
+      '連載中',
+      '',
+      'translated',
+      'chinese',
+      'sole male',
+      'sole female',
+      'original',
+      'doujinshi',
+      'manga',
+      'multi-work series',
+      'mosaic censorship',
+      'dilf',
+      'bbm',
+      'uncensored',
+      'full censorship',
+    ];
 
-  // 按收藏数量排序漫画
-  List<MapEntry<ImageFavoritesComic, int>> sortedComicsByNum =
-      comicImageCount.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
+    // 按数量排序标签
+    List<String> sortedTags = tagCount.keys.toList()
+      ..sort((a, b) => tagCount[b]!.compareTo(tagCount[a]!));
 
-  validateTag(String tag) {
-    if (tag.startsWith("Category:")) {
-      return false;
-    }
-    return !exceptTags.contains(tag.split(":").last.toLowerCase()) &&
-        !tag.isNum;
+    // 按数量排序作者
+    List<String> sortedAuthors = authorCount.keys.toList()
+      ..sort((a, b) => authorCount[b]!.compareTo(authorCount[a]!));
+
+    // 按收藏数量排序漫画
+    final sortedComicsByNum = comicImageCount.values.toList()
+      ..sort((a, b) => b.count.compareTo(a.count));
+
+    bool validateTag(String tag) =>
+        !exceptTags.contains(tag.toLowerCase()) && !tag.isNum;
+
+    return ImageFavoritesComputed(
+      sortedTags
+          .where(validateTag)
+          .map((tag) => TextWithCount(tag, tagCount[tag]!))
+          .take(maxLength)
+          .toList(),
+      sortedAuthors
+          .map((author) => TextWithCount(author, authorCount[author]!))
+          .take(maxLength)
+          .toList(),
+      sortedComicsByNum.take(maxLength).toList(),
+      count,
+    );
   }
-
-  return ImageFavoritesComputed(
-    sortedTags
-        .where(validateTag)
-        .map((tag) => TextWithCount(tag, tagCount[tag]!))
-        .take(maxLength)
-        .toList(),
-    sortedAuthors
-        .map((author) => TextWithCount(author, authorCount[author]!))
-        .take(maxLength)
-        .toList(),
-    sortedComicsByNum
-        .map((comic) => TextWithCount(comic.key.title, comic.value))
-        .take(maxLength)
-        .toList(),
-    count,
-  );
 }

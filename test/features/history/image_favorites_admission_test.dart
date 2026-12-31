@@ -399,6 +399,49 @@ void main() {
   );
 
   test(
+    'streamed ranking keeps ties, sources, chapters and excluded tags',
+    () async {
+      final books = List.generate(130, (i) {
+        final item = comic('book-${i % 65}', source: 'source-${i ~/ 65}');
+        final page = item.images.single;
+        item.author = i % 7 == 0 ? '' : 'Author ${i % 15}';
+        item.tags = [
+          'type:theme:tag${i % 25}',
+          'Chinese',
+          '123',
+          'Category:Other',
+        ];
+        item.imageFavoritesEp.single.maxPage = i % 3 == 0 ? 9 : 12;
+        if (i.isOdd) {
+          item.imageFavoritesEp.add(
+            ImageFavoritesEp(
+              'second',
+              2,
+              [page.copyWith(ep: 2, eid: 'second')],
+              'Next',
+              8,
+            ),
+          );
+        }
+        return item;
+      });
+      await seed(books);
+      final result = await manager.compute();
+      final expected = computeImageFavorites(books);
+      List<(String, int)> pairs(List<TextWithCount> rows) =>
+          rows.map((row) => (row.text, row.count)).toList();
+      expect(result.count, 195);
+      expect(result.tags.first.text, 'Other');
+      expect(result.tags.map((tag) => tag.text), isNot(contains('Chinese')));
+      expect(result.tags.map((tag) => tag.text), isNot(contains('123')));
+      expect(pairs(result.tags), pairs(expected.tags));
+      expect(pairs(result.comics), pairs(expected.comics));
+      expect(pairs(result.authors), pairs(expected.authors));
+      expect(result.comics, hasLength(20));
+    },
+  );
+
+  test(
     'statistics threshold retains ranking and uses a real read-only worker',
     () async {
       final input = List.generate(101, (index) => comic('book-$index'));
