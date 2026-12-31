@@ -48,9 +48,12 @@ final class StringListPreference extends Preference<List<String>> {
   @override
   Object get storageDefault => <String>[];
   @override
-  List<String> normalize(Object? value) => List<String>.unmodifiable(
-    value is List ? value.whereType<String>() : const <String>[],
-  );
+  List<String> normalize(Object? value) {
+    if (value is! List || value.isEmpty) return const [];
+    return List<String>.unmodifiable(
+      value is List<String> ? value : value.whereType<String>(),
+    );
+  }
 }
 
 /// Null means not configured; an empty list is an explicit empty selection.
@@ -67,12 +70,15 @@ final class StringMapPreference extends Preference<Map<String, String>> {
   @override
   Object get storageDefault => <String, String>{};
   @override
-  Map<String, String> normalize(Object? value) => Map.unmodifiable({
-    if (value is Map)
+  Map<String, String> normalize(Object? value) {
+    if (value is! Map || value.isEmpty) return const {};
+    if (value is Map<String, String>) return Map.unmodifiable(value);
+    return Map.unmodifiable({
       for (final entry in value.entries)
         if (entry.key is String && entry.value is String)
           entry.key as String: entry.value as String,
-  });
+    });
+  }
 }
 
 final class BoolPreference extends Preference<bool> {

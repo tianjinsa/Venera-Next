@@ -7,6 +7,7 @@ import 'package:venera_next/components/settings_save_state.dart';
 import 'package:venera_next/foundation/appdata.dart';
 import 'package:venera_next/foundation/application_preferences.dart';
 import 'package:venera_next/foundation/global_preference_store.dart';
+import 'package:venera_next/foundation/keyword_settings_store.dart';
 import 'package:venera_next/foundation/translations.dart';
 
 export 'keyword_blocking.dart' show showAuthorRuleEditor;
@@ -36,16 +37,13 @@ class _AuthorBlockingSettingsState
     if (value.isEmpty || !acceptsSettingsChanges) return;
     saveSetting(
       value,
-      () => appdata.updateSettings((draft) {
-        final preferences = GlobalPreferenceStore(draft);
-        final authors = preferences.read(KeywordPreferences.authors).toSet();
-        if (remove) {
-          authors.remove(value);
-        } else {
-          authors.add(value);
-        }
-        preferences.write(KeywordPreferences.authors, authors.toList());
-      }),
+      () => appdata.updateSettings(
+        (draft) => KeywordSettingsStore.writeAuthorMembership(
+          draft,
+          value,
+          blocked: !remove,
+        ),
+      ),
       onSaved: () {
         if (!remove && mounted) _input.clear();
       },

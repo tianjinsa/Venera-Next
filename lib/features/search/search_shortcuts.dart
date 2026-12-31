@@ -69,7 +69,7 @@ void showSearchShortcutMenu({
   required Offset location,
   required String copyText,
   SearchShortcut? shortcut,
-  VoidCallback? onBlock,
+  MenuEntry? blockAction,
 }) {
   final manager = SearchShortcutManager.instance;
   final entries = <MenuEntry>[
@@ -89,11 +89,7 @@ void showSearchShortcutMenu({
       ),
     );
   }
-  if (onBlock != null) {
-    entries.add(
-      MenuEntry(icon: Icons.block, text: 'Block'.tl, onClick: onBlock),
-    );
-  }
+  if (blockAction != null) entries.add(blockAction);
   menus.show(context, location, entries, isValid: isValid);
 }
 

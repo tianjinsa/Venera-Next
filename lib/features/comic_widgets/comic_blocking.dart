@@ -1,5 +1,4 @@
-import 'dart:convert';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:venera_next/features/comic_source/comic_source_api.dart';
 import 'package:venera_next/foundation/keyword_filter.dart';
 import 'package:venera_next/foundation/application_preferences.dart';
@@ -18,30 +17,39 @@ class ComicBlockFilter {
   final List<String> words;
   final List<String> authors;
   final KeywordFilter _keywords;
-  late final _authors = authors
-      .map((value) => value.trim())
-      .where((value) => value.isNotEmpty)
-      .toSet();
-  static String? _fingerprint;
+  // Keep the earliest rule (including its original spelling) for editing.
+  late final _authors = _indexAuthors();
+  Map<String, int> _indexAuthors() {
+    final indexes = <String, int>{};
+    for (final (index, author) in authors.indexed) {
+      final name = author.trim();
+      if (name.isNotEmpty) indexes[name] ??= index;
+    }
+    return indexes;
+  }
+
+  static Map<String, String>? _options;
   static ComicBlockFilter? _snapshot;
   static ComicBlockFilter fromSettings(ReaderPreferenceSettings settings) {
     final preferences = GlobalPreferenceStore(settings);
     final words = preferences.read(KeywordPreferences.comics);
     final authors = preferences.read(KeywordPreferences.authors);
-    final fingerprint = jsonEncode([
-      words,
-      authors,
-      preferences.read(KeywordPreferences.comicRules),
-    ]);
-    if (_fingerprint != fingerprint) {
-      _fingerprint = fingerprint;
-      _snapshot = ComicBlockFilter(
-        words: words,
-        authors: authors,
-        keywordFilter: KeywordFilter.fromSettings(settings),
-      );
+    final options = preferences.read(KeywordPreferences.comicRules);
+    final previous = _snapshot;
+    if (previous != null &&
+        listEquals(previous.words, words) &&
+        listEquals(previous.authors, authors) &&
+        mapEquals(_options, options)) {
+      return previous;
     }
-    return _snapshot!;
+    _options = options;
+    return _snapshot = ComicBlockFilter(
+      words: words,
+      authors: authors,
+      keywordFilter: KeywordFilter.rules(
+        words.map((word) => KeywordRule.read(word, options[word])),
+      ),
+    );
   }
 
   bool blocks(Comic comic, {bool filterBlockedWords = true}) {
@@ -51,7 +59,7 @@ class ComicBlockFilter {
   }
 
   bool _blocks(_BlockingData data, bool checkKeywords) {
-    if (_authors.isNotEmpty && data.authors.any(_authors.contains)) return true;
+    if (_findAuthor(data, anyMatch: true) != null) return true;
     return checkKeywords &&
         _keywords.blocksComic(
           title: data.title,
@@ -64,7 +72,7 @@ class ComicBlockFilter {
   String? firstReason(Comic comic, {bool filterBlockedWords = true}) {
     if (_authors.isEmpty && (!filterBlockedWords || words.isEmpty)) return null;
     final data = _BlockingData(comic);
-    return _firstAuthor(data) ??
+    return _findAuthor(data) ??
         (filterBlockedWords && words.isNotEmpty
             ? _keywordMatch(data)?.rule.keyword
             : null);
@@ -80,14 +88,19 @@ class ComicBlockFilter {
     tags: data.tags,
   );
 
-  String? firstAuthorReason(Comic comic) => _firstAuthor(_BlockingData(comic));
+  String? firstAuthorReason(Comic comic) => _findAuthor(_BlockingData(comic));
 
-  String? _firstAuthor(_BlockingData data) {
-    for (final author in authors) {
-      final key = author.trim();
-      if (key.isNotEmpty && data.authors.contains(key)) return author;
+  // List filtering stops on the first hit. The reason view needs the first
+  // matching rule in settings order, independent of the source's tag order.
+  String? _findAuthor(_BlockingData data, {bool anyMatch = false}) {
+    if (_authors.isEmpty) return null;
+    var first = _authors[data.subtitle?.trim()];
+    for (final tag in data.tags) {
+      if (first != null && (anyMatch || first == 0)) break;
+      final index = _authors[authorFromTag(tag)];
+      if (index != null && (first == null || index < first)) first = index;
     }
-    return null;
+    return first == null ? null : authors[first];
   }
 
   static Set<String> authorsOf(Comic comic) => _BlockingData(comic).authors;
@@ -178,8 +191,7 @@ class _BlockingData {
   static String? _authorFromTag(String tag) {
     final separator = tag.indexOf(':');
     if (separator < 0) return null;
-    final namespace = tag.substring(0, separator).trim().toLowerCase();
-    if (namespace != 'artist' && namespace != 'author') return null;
+    if (!isAuthorNamespace(tag.substring(0, separator))) return null;
     final author = tag.substring(separator + 1).trim();
     return author.isEmpty ? null : author;
   }

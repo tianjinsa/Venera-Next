@@ -154,6 +154,14 @@ void main() {
       expect(isBlocked(comic(tags: ['Artist: sun '])), 'sun');
       expect(isBlocked(comic(tags: ['artist:sunshine'])), isNull);
       expect(isBlocked(comic(tags: ['artist:'])), isNull);
+      for (final namespace in [' Authors ', 'Artists', '作者', '畫師', '绘师']) {
+        final item = comic(tags: ['$namespace: sun ']);
+        expect(isBlocked(item), 'sun');
+        expect(
+          ComicBlockFilter.fromSettings(appdata.settings).blocks(item),
+          isTrue,
+        );
+      }
     },
   );
 
@@ -256,6 +264,8 @@ void main() {
         filter.blocks(comic(author: 'sun'), filterBlockedWords: false),
         isTrue,
       );
+      final repeated = ComicBlockFilter(words: [], authors: [' sun ', 'sun']);
+      expect(repeated.firstAuthorReason(comic(author: 'sun')), ' sun ');
     },
   );
 

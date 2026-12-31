@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -42,9 +43,10 @@ const _tags = {
 };
 
 class _TagSource extends Fake implements ComicSource {
-  _TagSource({this.cover = ''});
+  _TagSource({this.cover = '', this.tags = _tags});
 
   final String cover;
+  final Map<String, List<String>> tags;
 
   @override
   String get key => 'tags';
@@ -75,7 +77,7 @@ class _TagSource extends Fake implements ComicSource {
           'cover': cover,
           'sourceKey': key,
           'comicId': id,
-          'tags': _tags,
+          'tags': tags,
           'recommend': [
             {'title': 'Suggested comic', 'cover': '', 'id': 'suggested'},
           ],
@@ -112,6 +114,69 @@ class _History extends Fake implements HistoryManager {
 }
 
 void main() {
+  testWidgets('scroll controls change without rebuilding the detail body', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final source = _TagSource(
+      tags: {'tag': List.generate(60, (i) => 'Tag $i')},
+    );
+    final favorites = _Favorites();
+    configureComicSourceRegistry(
+      all: () => [source],
+      find: (key) => key == source.key ? source : null,
+      fromIntKey: (_) => null,
+      isEmpty: () => false,
+    );
+    addTearDown(() {
+      configureComicSourceRegistry(
+        all: () => [],
+        find: (_) => null,
+        fromIntKey: (_) => null,
+        isEmpty: () => true,
+      );
+      favorites.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [MobileUiLocalizations.delegate],
+        builder: (_, child) => MobileUiTheme(
+          glass: 'off',
+          child: FavoritesScope(
+            manager: favorites,
+            child: HistoryScope(manager: _History(), child: child!),
+          ),
+        ),
+        home: const ComicPage(id: 'book', sourceKey: 'tags'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final title = find.widgetWithText(AnimatedOpacity, 'Comic details');
+    final top = find.byType(FloatingActionButton);
+    final view = find.byType(CustomScrollView).first;
+    final body = tester.widget<CustomScrollView>(view);
+    final scroll = body.controller!;
+    expect(top, findsNothing);
+    for (final offset in [40.0, 130.0, 50.0]) {
+      scroll.jumpTo(offset);
+      await tester.pumpAndSettle();
+      expect(top, findsOneWidget);
+      expect(
+        tester.widget<AnimatedOpacity>(title).opacity,
+        offset > 100 ? 1 : 0,
+      );
+      expect(tester.widget<CustomScrollView>(view), same(body));
+    }
+    await tester.tap(top);
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 0);
+    expect(top, findsNothing);
+    expect(tester.widget<CustomScrollView>(view), same(body));
+  });
+
   testWidgets(
     'list cover remains the detail and preview image after metadata loads',
     (tester) async {
@@ -375,6 +440,27 @@ void main() {
             appdata.settings['blockedWordRules']['Sample tag'],
             'exactTag:sensitive',
           );
+          for (final action in ['Block', 'Unblock']) {
+            await tester.longPress(find.text('Sample author'));
+            await tester.pumpAndSettle();
+            expect(find.text(action), findsOneWidget);
+            expect(find.text('Favorite author'), findsOneWidget);
+            await tester.runAsync(() async {
+              await tester.tap(find.text(action));
+              await appdata.saveData(false);
+            });
+            await tester.pumpAndSettle();
+            final expected = [if (action == 'Block') 'Sample author'];
+            expect(appdata.settings['blockedAuthors'], expected);
+            final saved = jsonDecode(
+              File('${temp.path}/appdata.json').readAsStringSync(),
+            )['settings'];
+            expect(saved['blockedAuthors'], expected);
+            expect(saved['blockedWords'], ['Blocked', 'Sample tag']);
+            expect(saved['blockedWordRules'], {
+              'Sample tag': 'exactTag:sensitive',
+            });
+          }
         }
         final parentPushes = review
             ? mainRoutes.pushed.length

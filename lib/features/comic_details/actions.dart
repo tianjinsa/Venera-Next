@@ -402,12 +402,17 @@ abstract mixin class ComicPageActions {
     final target = comic;
     final renderBox = tagContext.findRenderObject() as RenderBox;
     final offset = renderBox.localToGlobal(Offset.zero);
+    final author = isAuthorNamespace(namespace);
+    final value = tag.trim();
+    final unblock =
+        author &&
+        GlobalPreferenceStore(
+          appdata.settings,
+        ).read(KeywordPreferences.authors).any((name) => name.trim() == value);
     final shortcut = searchTargetForTag(tag, namespace) == null
         ? null
         : SearchShortcut(
-            kind: isAuthorNamespace(namespace)
-                ? SearchShortcutKind.author
-                : SearchShortcutKind.tag,
+            kind: author ? SearchShortcutKind.author : SearchShortcutKind.tag,
             sourceKey: comic.sourceKey,
             namespace: namespace,
             value: tag,
@@ -421,37 +426,60 @@ abstract mixin class ComicPageActions {
         offset.dy + renderBox.size.height - 8,
       ),
       copyText: tag,
-      onBlock: tag.trim().isEmpty
+      blockAction: value.isEmpty
           ? null
-          : () async {
-              if (!isComicActive(target) ||
-                  !NavigationAdmission.allows(context)) {
-                return;
-              }
-              try {
-                final store = KeywordSettingsStore(
-                  readSettings: () => appdata.settings,
-                  updateSettings: (change) => appdata.updateSettings(change),
-                );
-                final result = await store.saveRule(
-                  BlockedKeywordList.comics,
-                  KeywordRule.suggested(tag.trim(), tag: true),
-                );
-                if (context.mounted && isComicActive(target)) {
-                  context.showMessage(
-                    message: result == KeywordRuleSaveResult.saved
-                        ? 'Blocked'.tl
-                        : 'Keyword already exists'.tl,
-                  );
-                }
-              } catch (error) {
-                if (context.mounted && isComicActive(target)) {
-                  context.showMessage(message: error.toString());
-                }
-              }
-            },
+          : MenuEntry(
+              icon: unblock ? Icons.undo : Icons.block,
+              text: unblock ? 'Unblock'.tl : 'Block'.tl,
+              onClick: () => _setTagBlocked(
+                target,
+                value,
+                author: author,
+                blocked: !unblock,
+              ),
+            ),
       shortcut: shortcut,
     );
+  }
+
+  Future<void> _setTagBlocked(
+    ComicDetails target,
+    String value, {
+    required bool author,
+    required bool blocked,
+  }) async {
+    if (!isComicActive(target) || !NavigationAdmission.allows(context)) return;
+    final owner = context;
+    String message;
+    try {
+      if (author) {
+        await appdata.updateSettings(
+          (draft) => KeywordSettingsStore.writeAuthorMembership(
+            draft,
+            value,
+            blocked: blocked,
+          ),
+        );
+        message = blocked ? 'Blocked'.tl : 'Unblocked'.tl;
+      } else {
+        final store = KeywordSettingsStore(
+          readSettings: () => appdata.settings,
+          updateSettings: (change) => appdata.updateSettings(change),
+        );
+        final result = await store.saveRule(
+          BlockedKeywordList.comics,
+          KeywordRule.suggested(value, tag: true),
+        );
+        message = result == KeywordRuleSaveResult.saved
+            ? 'Blocked'.tl
+            : 'Keyword already exists'.tl;
+      }
+    } catch (error) {
+      message = error.toString();
+    }
+    if (owner.mounted && isComicActive(target)) {
+      owner.showMessage(message: message);
+    }
   }
 
   Widget buildMobileMoreActions({VoidCallback? refreshCover}) {

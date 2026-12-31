@@ -125,11 +125,9 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   @override
   History? history;
 
-  bool showAppbarTitle = false;
-
-  var scrollController = ScrollController();
-
-  bool showFAB = false;
+  final scrollController = ScrollController();
+  final _showAppbarTitle = ValueNotifier(false);
+  final _showFAB = ValueNotifier(false);
 
   @override
   void onReadEnd() {
@@ -202,6 +200,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     _coverRefresh?.cancel();
     scrollController.removeListener(onScroll);
     scrollController.dispose();
+    _showFAB.dispose();
+    _showAppbarTitle.dispose();
     super.dispose();
   }
 
@@ -217,48 +217,34 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   ComicDetails get comic => data!;
 
   void onScroll() {
-    var offset =
-        scrollController.position.pixels -
-        scrollController.position.minScrollExtent;
-    var showFAB = offset > 0;
-    if (showFAB != this.showFAB) {
-      setState(() {
-        this.showFAB = showFAB;
-      });
-    }
-    if (offset > 100) {
-      if (!showAppbarTitle) {
-        setState(() {
-          showAppbarTitle = true;
-        });
-      }
-    } else {
-      if (showAppbarTitle) {
-        setState(() {
-          showAppbarTitle = false;
-        });
-      }
-    }
+    final position = scrollController.position;
+    final offset = position.pixels - position.minScrollExtent;
+    _showFAB.value = offset > 0;
+    _showAppbarTitle.value = offset > 100;
   }
 
   var isFirst = true;
 
   @override
   Widget buildContent(BuildContext context, ComicDetails data) {
-    return Scaffold(
-      floatingActionButton: showFAB
-          ? FloatingActionButton(
-              onPressed: () {
-                scrollController.animateTo(
-                  0,
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.ease,
-                );
-              },
-              child: const Icon(Icons.arrow_upward),
-            )
-          : null,
-      body: SmoothCustomScrollView(
+    return ValueListenableBuilder<bool>(
+      valueListenable: _showFAB,
+      builder: (context, visible, body) => Scaffold(
+        floatingActionButton: visible
+            ? FloatingActionButton(
+                onPressed: () {
+                  scrollController.animateTo(
+                    0,
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.ease,
+                  );
+                },
+                child: const Icon(Icons.arrow_upward),
+              )
+            : null,
+        body: body,
+      ),
+      child: SmoothCustomScrollView(
         controller: scrollController,
         slivers: [
           ...buildTitle(),
@@ -350,9 +336,13 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
   Iterable<Widget> buildTitle() sync* {
     final mobile = MobileUi.enabledOf(context);
     yield SliverAppbar(
-      title: AnimatedOpacity(
-        opacity: showAppbarTitle ? 1.0 : 0.0,
-        duration: const Duration(milliseconds: 200),
+      title: ValueListenableBuilder<bool>(
+        valueListenable: _showAppbarTitle,
+        builder: (context, visible, title) => AnimatedOpacity(
+          opacity: visible ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 200),
+          child: title,
+        ),
         child: Text(comic.title),
       ),
       actions: [
@@ -769,6 +759,31 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
     bool enableTranslation =
         appLocale.languageCode == 'zh' && comicSource.enableTagsTranslate;
 
+    Widget buildTagGroup(String namespace, List<String> tags) {
+      final readOnly = isReadOnlyComicInfoNamespace(namespace);
+      final translationKey = enableTranslation ? namespace.toLowerCase() : null;
+      return buildWrap(
+        children: [
+          buildTag(text: namespace.ts(comicSource.key), isTitle: true),
+          for (final tag in tags)
+            buildTag(
+              text: translationKey == null
+                  ? tag
+                  : TagsTranslation.translationTagWithNamespace(
+                      tag,
+                      translationKey,
+                    ),
+              onTap: readOnly
+                  ? null
+                  : (origin) => onTapTag(tag, namespace, origin),
+              onLongPress: readOnly
+                  ? null
+                  : (tagContext) => onLongPressTag(tag, namespace, tagContext),
+            ),
+        ],
+      );
+    }
+
     return SliverLazyToBoxAdapter(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -782,29 +797,8 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
                 Text(comic.stars!.toStringAsFixed(2)),
               ],
             ).paddingLeft(16).paddingVertical(8),
-          for (var e in comic.tags.entries)
-            buildWrap(
-              children: [
-                if (e.value.isNotEmpty)
-                  buildTag(text: e.key.ts(comicSource.key), isTitle: true),
-                for (var tag in e.value)
-                  buildTag(
-                    text: enableTranslation
-                        ? TagsTranslation.translationTagWithNamespace(
-                            tag,
-                            e.key.toLowerCase(),
-                          )
-                        : tag,
-                    onTap: isReadOnlyComicInfoNamespace(e.key)
-                        ? null
-                        : (origin) => onTapTag(tag, e.key, origin),
-                    onLongPress: isReadOnlyComicInfoNamespace(e.key)
-                        ? null
-                        : (tagContext) =>
-                              onLongPressTag(tag, e.key, tagContext),
-                  ),
-              ],
-            ),
+          for (final entry in comic.tags.entries)
+            if (entry.value.isNotEmpty) buildTagGroup(entry.key, entry.value),
           if (comic.uploader != null)
             buildWrap(
               children: [

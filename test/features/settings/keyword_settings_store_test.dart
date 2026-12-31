@@ -21,6 +21,28 @@ class _Settings implements ReaderPreferenceSettings {
 }
 
 void main() {
+  test('author membership is idempotent and independent of tag rules', () {
+    final draft = _Settings()
+      ..['blockedWords'] = ['Name']
+      ..['blockedWordRules'] = {'Name': 'exactTag:sensitive'}
+      ..['blockedAuthors'] = [' Name ', 'name', 'Other', 'Name'];
+    void setBlocked(bool blocked) => KeywordSettingsStore.writeAuthorMembership(
+      draft,
+      ' Name ',
+      blocked: blocked,
+    );
+    setBlocked(true);
+    expect(draft['blockedAuthors'], [' Name ', 'name', 'Other', 'Name']);
+    setBlocked(false);
+    setBlocked(false);
+    expect(draft['blockedAuthors'], ['name', 'Other']);
+    setBlocked(true);
+    setBlocked(true);
+    expect(draft['blockedAuthors'], ['name', 'Other', 'Name']);
+    expect(draft['blockedWords'], ['Name']);
+    expect(draft['blockedWordRules'], {'Name': 'exactTag:sensitive'});
+  });
+
   const newRule = KeywordRule(
     'bl',
     mode: KeywordMatchMode.wholeWord,

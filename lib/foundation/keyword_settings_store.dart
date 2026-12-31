@@ -29,6 +29,25 @@ class KeywordSettingsStore {
   final Future<void> Function(void Function(ReaderPreferenceSettings) change)
   updateSettings;
 
+  /// Apply the menu's requested state to the admitted draft. A retry must
+  /// never invert the first write or change a same-named keyword.
+  static void writeAuthorMembership(
+    ReaderPreferenceSettings draft,
+    String author, {
+    required bool blocked,
+  }) {
+    final name = author.trim();
+    if (name.isEmpty) return;
+    final preferences = GlobalPreferenceStore(draft);
+    final authors = preferences.read(KeywordPreferences.authors);
+    if (authors.any((entry) => entry.trim() == name) == blocked) return;
+    preferences.write(KeywordPreferences.authors, [
+      for (final entry in authors)
+        if (entry.trim() != name) entry,
+      if (blocked) name,
+    ]);
+  }
+
   List<String> read(BlockedKeywordList target) =>
       GlobalPreferenceStore(readSettings()).read(target.preference).toList();
 

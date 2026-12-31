@@ -340,13 +340,13 @@ class ComicTile extends StatelessWidget {
           onClick: () async {
             if (!NavigationAdmission.allows(context)) return;
             try {
-              await appdata.updateSettings((draft) {
-                final preferences = GlobalPreferenceStore(draft);
-                final authors =
-                    preferences.read(KeywordPreferences.authors).toSet()
-                      ..add(author);
-                preferences.write(KeywordPreferences.authors, authors.toList());
-              });
+              await appdata.updateSettings(
+                (draft) => KeywordSettingsStore.writeAuthorMembership(
+                  draft,
+                  author,
+                  blocked: true,
+                ),
+              );
               if (context.mounted) {
                 onBlocked?.call();
                 context.showMessage(message: 'Blocked'.tl);
