@@ -44,7 +44,18 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
     with ContextMenuOwner {
   @override
   Object get contextMenuIdentity => widget.imageFavoritesComic;
-  late final imageFavorites = widget.imageFavoritesComic.images.toList();
+  late List<ImageFavorite> imageFavorites = widget.imageFavoritesComic.images
+      .toList();
+
+  @override
+  void didUpdateWidget(ImageFavoritesItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // List slots are reused after sorting. A refresh can replace the pages
+    // of an equal (same id and source) comic as well.
+    if (!identical(widget.imageFavoritesComic, oldWidget.imageFavoritesComic)) {
+      imageFavorites = widget.imageFavoritesComic.images.toList();
+    }
+  }
 
   void goComicInfo(ImageFavoritesComic comic) {
     appNavigation.mainNavigatorKey?.currentContext?.to(
@@ -120,7 +131,7 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
         icon: Icons.select_all,
         text: 'Select All'.tl,
         onClick: () {
-          for (var ele in widget.imageFavoritesComic.images) {
+          for (var ele in imageFavorites) {
             widget.addSelected(ele);
           }
         },
@@ -129,7 +140,7 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
         icon: Icons.read_more,
         text: 'Photo View'.tl,
         onClick: () {
-          goPhotoView(widget.imageFavoritesComic.images.first);
+          goPhotoView(imageFavorites.first);
         },
       ),
       MenuEntry(
@@ -164,7 +175,7 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
         onLongPress: onLongPress,
         onTap: () {
           if (widget.multiSelectMode) {
-            for (var ele in widget.imageFavoritesComic.images) {
+            for (var ele in imageFavorites) {
               widget.addSelected(ele);
             }
           } else {
@@ -234,7 +245,11 @@ class _ImageFavoritesItemState extends State<ImageFavoritesItem>
               child: Hero(
                 tag: "${image.sourceKey}${image.ep}${image.page}",
                 child: AnimatedImage(
-                  image: ImageFavoritesProvider(image),
+                  image: ImageFavoritesProvider(
+                    image,
+                    thumbnailWidth:
+                        (96 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                  ),
                   width: 96,
                   height: 128,
                   fit: BoxFit.cover,

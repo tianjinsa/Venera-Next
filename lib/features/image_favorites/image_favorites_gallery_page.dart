@@ -41,18 +41,22 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
 
   late ImageFavoritesComic comic;
 
-  List<ImageFavorite> get images => comic.images.toList();
+  late List<ImageFavorite> images;
+
+  void _showComic(ImageFavoritesComic value) {
+    comic = value;
+    images = value.images.toList();
+  }
 
   @override
   void initState() {
     super.initState();
-    comic = widget.comic;
+    _showComic(widget.comic);
     _manager.addListener(_onDataChanged);
   }
 
   final _refresh = ImageFavoritesRefresh();
   bool _deleting = false;
-  bool _unavailable = false;
 
   Future<void> _onDataChanged() => _refresh.run(
     read: () => _manager.find(comic.id, comic.sourceKey),
@@ -62,8 +66,11 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
         return;
       }
       setState(() {
-        _unavailable = updated == null;
-        if (updated != null) comic = updated;
+        if (updated == null) {
+          images = const [];
+        } else {
+          _showComic(updated);
+        }
         selectedImages.clear();
         multiSelectMode = false;
       });
@@ -150,14 +157,22 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
   void didUpdateWidget(ImageFavoritesGalleryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     final next = widget.manager ?? HistoryScope.readImages(context);
-    if (identical(next, _manager)) return;
+    if (identical(next, _manager)) {
+      if (!identical(oldWidget.comic, widget.comic)) {
+        _refresh.reset();
+        _showComic(widget.comic);
+        multiSelectMode = false;
+        selectedImages.clear();
+      }
+      return;
+    }
     _manager.removeListener(_onDataChanged);
     _refresh.reset();
     _manager = next;
     _deleting = false;
     multiSelectMode = false;
     selectedImages.clear();
-    comic = widget.comic;
+    _showComic(widget.comic);
     _manager.addListener(_onDataChanged);
     _onDataChanged();
   }
@@ -172,7 +187,7 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final imgList = _unavailable ? <ImageFavorite>[] : images;
+    final imgList = images;
 
     Widget buildSliverAppBar() {
       if (MobileUi.enabledOf(context)) {
@@ -265,7 +280,7 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
       );
     }
 
-    Widget buildGridItem(int index) {
+    Widget buildGridItem(int index, int thumbnailWidth) {
       var image = imgList[index];
       bool isSelected = selectedImages[image] ?? false;
       int curPage = image.page;
@@ -314,7 +329,10 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
                 child: Hero(
                   tag: "${image.id}_${image.ep}_${image.page}",
                   child: AnimatedImage(
-                    image: ImageFavoritesProvider(image),
+                    image: ImageFavoritesProvider(
+                      image,
+                      thumbnailWidth: thumbnailWidth,
+                    ),
                     width: double.infinity,
                     height: double.infinity,
                     fit: BoxFit.cover,
@@ -389,11 +407,20 @@ class _ImageFavoritesGalleryPageState extends State<ImageFavoritesGalleryPage> {
                   (itemWidth + spacing);
               return calculated < 1 ? 1 : calculated;
             })();
+            const padding = EdgeInsets.symmetric(horizontal: 8);
+            final cellWidth =
+                (constraints.crossAxisExtent -
+                    padding.horizontal -
+                    spacing * (crossCount - 1)) /
+                crossCount;
+            // Bucket to avoid new cache entries on every window resize.
+            final pixels = cellWidth * MediaQuery.devicePixelRatioOf(context);
+            final thumbnailWidth = pixels <= 0 ? 24 : (pixels / 24).ceil() * 24;
             return SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: padding,
               sliver: SliverGrid(
                 delegate: SliverChildBuilderDelegate(
-                  (context, index) => buildGridItem(index),
+                  (context, index) => buildGridItem(index, thumbnailWidth),
                   childCount: imgList.length,
                 ),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(

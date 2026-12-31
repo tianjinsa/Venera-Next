@@ -1,5 +1,6 @@
 import 'package:venera_next/foundation/operation_failure.dart';
 import 'dart:async';
+import 'dart:ui' show TargetImageSize;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:venera_next/foundation/res.dart';
@@ -18,8 +19,32 @@ class ImageFavoritesProvider extends BaseImageProvider<ImageFavoritesProvider> {
   /// Image provider for imageFavorites
   const ImageFavoritesProvider(
     this.imageFavorite, {
+    this.thumbnailWidth,
     ComicImageLoader loadImage = ImageDownloader.loadComicImage,
-  }) : _loadImage = loadImage;
+  }) : assert(thumbnailWidth == null || thumbnailWidth > 0),
+       _loadImage = loadImage;
+
+  /// Physical width of the 3:4 cover slot. Photo view and exports keep
+  /// original pixels. Only decoded streams vary by size, never disk files.
+  final int? thumbnailWidth;
+
+  @override
+  bool get enableResize => thumbnailWidth != null;
+
+  @override
+  TargetImageSize targetSizeForImage(int width, int height) {
+    final targetWidth = thumbnailWidth;
+    if (targetWidth == null) return const TargetImageSize();
+    final targetHeight = (targetWidth * 4 + 2) ~/ 3;
+    if (width <= targetWidth || height <= targetHeight) {
+      return const TargetImageSize();
+    }
+    // BoxFit.cover needs enough pixels on both axes. Specify only the
+    // limiting dimension so tall strips and landscape pages keep their ratio.
+    return width * targetHeight > height * targetWidth
+        ? TargetImageSize(height: targetHeight)
+        : TargetImageSize(width: targetWidth);
+  }
 
   final ImageFavorite imageFavorite;
   final ComicImageLoader _loadImage;
@@ -132,7 +157,7 @@ class ImageFavoritesProvider extends BaseImageProvider<ImageFavoritesProvider> {
   }
 
   Future<void> writeToCache(Uint8List image) async {
-    final file = imageFavoriteCacheFile(key);
+    final file = imageFavoriteCacheFile(_fileKey);
     if (!file.existsSync()) {
       file.createSync(recursive: true);
     }
@@ -140,7 +165,7 @@ class ImageFavoritesProvider extends BaseImageProvider<ImageFavoritesProvider> {
   }
 
   Future<Uint8List?> readFromCache() async {
-    final file = imageFavoriteCacheFile(key);
+    final file = imageFavoriteCacheFile(_fileKey);
     if (!file.existsSync()) {
       return null;
     }
@@ -306,8 +331,11 @@ class ImageFavoritesProvider extends BaseImageProvider<ImageFavoritesProvider> {
     return SynchronousFuture(this);
   }
 
+  String get _fileKey => imageFavoriteCacheKey(imageFavorite);
+
   @override
-  String get key => imageFavoriteCacheKey(imageFavorite);
+  String get key =>
+      thumbnailWidth == null ? _fileKey : '$_fileKey@thumbnail:$thumbnailWidth';
 }
 
 class _FavoriteReadContext {
