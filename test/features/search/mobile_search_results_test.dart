@@ -204,6 +204,32 @@ void main() {
     });
   });
 
+  for (final (width, mode) in [(390.0, 'continuous'), (1024.0, 'paging')]) {
+    testWidgets('search keeps filters and single-item actions at $width', (
+      tester,
+    ) async {
+      _configureSource();
+      appdata.settings['comicListDisplayMode'] = mode;
+      await _mount(
+        tester,
+        const SearchResultPage(text: 'fixture', sourceKey: 'fixture'),
+        size: Size(width, 844),
+      );
+      expect(find.byTooltip('Select comics'), findsNothing);
+      expect(find.byIcon(Icons.checklist), findsNothing);
+      expect(find.byIcon(Icons.tune), findsOneWidget);
+      await tester.longPress(find.byType(ComicTile).first);
+      await tester.pumpAndSettle();
+      expect(find.text('Add to favorites'), findsOneWidget);
+      expect(find.text('Select all'), findsNothing);
+      expect(find.byIcon(Icons.select_all), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _finishWrites(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final mode in ['detailed', 'brief', 'gallery']) {
     testWidgets('Prism follows two points on a $mode result', (tester) async {
       _configureSource();

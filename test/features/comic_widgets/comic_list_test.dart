@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:venera_next/components/menu.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
@@ -15,7 +13,7 @@ import 'package:venera_next/routing/app_navigation.dart';
 Comic _result(String title) =>
     Comic(title, '', title, null, null, '', 'search-source', null, null);
 
-void _prepareSelection(String listMode) {
+void _prepareResults(String listMode) {
   final settings = appdata.settings;
   final values = {
     'language': 'en-US',
@@ -34,7 +32,7 @@ void _prepareSelection(String listMode) {
   });
 }
 
-Widget _selectionHost(ComicList list, Brightness brightness) => MaterialApp(
+Widget _resultsHost(ComicList list, Brightness brightness) => MaterialApp(
   theme: ThemeData(brightness: brightness),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(
@@ -43,17 +41,6 @@ Widget _selectionHost(ComicList list, Brightness brightness) => MaterialApp(
     child: child!,
   ),
   home: Scaffold(body: list),
-);
-
-Widget _selectionEntry(VoidCallback? selectComics) => SliverToBoxAdapter(
-  child: Align(
-    alignment: AlignmentDirectional.centerEnd,
-    child: IconButton(
-      tooltip: 'Select comics',
-      icon: const Icon(Icons.checklist),
-      onPressed: selectComics,
-    ),
-  ),
 );
 
 class _TrackedComic extends Comic {
@@ -88,10 +75,10 @@ void main() {
   testWidgets('a hidden page retries the same cursor once per tap', (
     tester,
   ) async {
-    _prepareSelection('continuous');
+    _prepareResults('continuous');
     final cursors = <String?>[];
     await tester.pumpWidget(
-      _selectionHost(
+      _resultsHost(
         ComicList(
           loadNext: (cursor) async {
             cursors.add(cursor);
@@ -134,32 +121,29 @@ void main() {
   testWidgets('unrelated settings leave search results in place', (
     tester,
   ) async {
-    _prepareSelection('continuous');
-    var builds = 0;
+    _prepareResults('continuous');
     await tester.pumpWidget(
-      _selectionHost(
+      _resultsHost(
         ComicList(
           loadPage: (_) async =>
               Res([_result('Alpha'), _result('Hidden')], subData: 1),
-          buildFavoriteSelectionLeading: (select) {
-            builds++;
-            return _selectionEntry(select);
-          },
         ),
         Brightness.light,
       ),
     );
     await tester.pumpAndSettle();
-    final count = builds;
+    SliverGridComics grid() =>
+        tester.widget<SliverGridComics>(find.byType(SliverGridComics));
+    final initial = grid();
     final settings = appdata.settings;
     final original = settings['enableLongPressToZoom'];
     addTearDown(() => settings['enableLongPressToZoom'] = original);
     settings['enableLongPressToZoom'] = original != true;
     await tester.pumpAndSettle();
-    expect(builds, count);
+    expect(grid(), same(initial));
     settings['blockedWords'] = <String>['Alpha'];
     await tester.pumpAndSettle();
-    expect(builds, greaterThan(count));
+    expect(grid(), isNot(same(initial)));
     expect(find.text('Hidden'), findsOneWidget);
     expect(find.text('Alpha'), findsNothing);
   });
@@ -167,10 +151,10 @@ void main() {
   testWidgets(
     'a hidden append cannot repeatedly trigger the previous last tile',
     (tester) async {
-      _prepareSelection('continuous');
+      _prepareResults('continuous');
       final pages = <int>[];
       await tester.pumpWidget(
-        _selectionHost(
+        _resultsHost(
           ComicList(
             loadPage: (page) async {
               pages.add(page);
@@ -200,7 +184,7 @@ void main() {
   testWidgets('switching to continuous fills gaps in page order', (
     tester,
   ) async {
-    _prepareSelection('paging');
+    _prepareResults('paging');
     final pages = <int>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -211,7 +195,6 @@ void main() {
               pages.add(page);
               return Res([_result('Item $page')], subData: 4);
             },
-            buildFavoriteSelectionLeading: _selectionEntry,
           ),
         ),
       ),
@@ -240,7 +223,7 @@ void main() {
   });
 
   testWidgets('a numbered jump stops at the terminal cursor', (tester) async {
-    _prepareSelection('paging');
+    _prepareResults('paging');
     final cursors = <String?>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -278,7 +261,7 @@ void main() {
     testWidgets(
       'fully filtered pages offer a next page without a request loop (cursor=$cursor)',
       (tester) async {
-        _prepareSelection('continuous');
+        _prepareResults('continuous');
         final next = Completer<Res<List<Comic>>>();
         int calls = 0;
         Future<Res<List<Comic>>> load() async {
@@ -290,11 +273,10 @@ void main() {
         }
 
         await tester.pumpWidget(
-          _selectionHost(
+          _resultsHost(
             ComicList(
               loadPage: cursor ? null : (_) => load(),
               loadNext: cursor ? (_) => load() : null,
-              buildFavoriteSelectionLeading: cursor ? null : _selectionEntry,
             ),
             Brightness.light,
           ),
@@ -322,7 +304,7 @@ void main() {
   testWidgets(
     'appending rows preserves heroes without resolving old offscreen sources',
     (tester) async {
-      _prepareSelection('continuous');
+      _prepareResults('continuous');
       final rows = List.generate(1200, _TrackedComic.new);
       final grid = GlobalKey<SliverGridComicsState>();
       await tester.pumpWidget(_gridHost(grid, rows));
@@ -346,7 +328,7 @@ void main() {
   testWidgets(
     'two copies of a comic keep distinct tiles through insertions and reorders',
     (tester) async {
-      _prepareSelection('continuous');
+      _prepareResults('continuous');
       final a = _result('Duplicate');
       final b = _result('Duplicate');
       final other = _result('Other');
@@ -496,220 +478,69 @@ void main() {
     expect(find.text('Cat Eye'), findsNothing);
   });
 
-  for (final (size, brightness) in [
-    (const Size(320, 760), Brightness.light),
-    (const Size(812, 390), Brightness.dark),
-  ]) {
-    testWidgets('batch selection follows the visible current page at $size', (
-      tester,
-    ) async {
-      _prepareSelection('paging');
-      final semantics = tester.ensureSemantics();
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final first = _result('Alpha');
-      final second = _result('Beta');
-      final third = _result('Gamma');
-      final submitted = <List<Comic>>[];
-      bool Function()? stillCurrent;
-      configureComicWidgets(
-        addFavorite: (_, comics, {isCurrent, onAdded}) async {
-          expect(isCurrent!(), isTrue);
-          stillCurrent = isCurrent;
-          submitted.add(comics);
-          if (submitted.length == 2) onAdded!();
-        },
-      );
-      await tester.pumpWidget(
-        _selectionHost(
-          ComicList(
-            loadPage: (page) async => Res(
-              page == 1 ? [first, second, _result('Hidden comic')] : [third],
-              subData: 2,
-            ),
-            buildFavoriteSelectionLeading: _selectionEntry,
-          ),
-          brightness,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Hidden comic'), findsNothing);
-
-      await tester.tap(find.byTooltip('Select comics'));
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('Select comics'), findsOneWidget);
-      await tester.tap(find.byTooltip('Select comics'));
-      await tester.pumpAndSettle();
-      final add = find.byWidgetPredicate(
-        (widget) =>
-            widget is IconButton && widget.tooltip == 'Add to favorites',
-      );
-      expect(tester.widget<IconButton>(add).onPressed, isNull);
-      final firstTitle = find.text('Alpha');
-      expect(
-        tester.getSemantics(firstTitle).flagsCollection.isSelected,
-        ui.Tristate.isFalse,
-      );
-      await tester.tapAt(
-        tester.getCenter(find.byIcon(Icons.radio_button_unchecked).first),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Selected 1 comics'), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
-      expect(
-        tester.getSemantics(firstTitle).flagsCollection.isSelected,
-        ui.Tristate.isTrue,
-      );
-      semantics.dispose();
-
-      await tester.tap(find.byTooltip('Select all'));
-      await tester.pumpAndSettle();
-      expect(find.text('Selected 2 comics'), findsOneWidget);
-      await tester.tap(find.byTooltip('Deselect all'));
-      await tester.pumpAndSettle();
-      expect(find.text('Selected 0 comics'), findsOneWidget);
-      await tester.tap(find.byTooltip('Select all'));
-      await tester.pumpAndSettle();
-      await tester.tap(add);
-      await tester.pumpAndSettle();
-      expect(submitted.single, [first, second]);
-      expect(find.text('Selected 2 comics'), findsOneWidget);
-
-      appdata.settings['blockedWords'] = ['Hidden', 'Beta'];
-      await tester.pumpAndSettle();
-      expect(stillCurrent!(), isFalse);
-      expect(find.text('Beta'), findsNothing);
-      await tester.tap(add);
-      await tester.pumpAndSettle();
-      expect(submitted.last, [first]);
-      expect(find.byTooltip('Select comics'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('Select comics'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Select all'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Next').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Gamma'), findsOneWidget);
-      expect(find.byTooltip('Add to favorites'), findsNothing);
-      expect(find.byTooltip('Select comics'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  testWidgets(
-    'shared selection results track append, removal, rules and refresh',
-    (tester) async {
-      _prepareSelection('continuous');
-      final key = GlobalKey<ComicListState>();
-      final duplicate = _result('Duplicate');
-      final removed = _result('Remove');
-      final first = [
-        _result('Hidden first'),
-        duplicate,
-        removed,
-        for (var i = 0; i < 27; i++) _result('Result $i'),
-      ];
-      final second = [_result('Hidden second'), _result('Duplicate')];
-      var changedQuery = false;
-      await tester.pumpWidget(
-        _selectionHost(
-          ComicList(
-            key: key,
-            loadPage: (page) async => changedQuery
-                ? Res([_result('New query')], subData: 1)
-                : Res(page == 1 ? first : second, subData: 2),
-            buildFavoriteSelectionLeading: _selectionEntry,
-          ),
-          Brightness.light,
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-      final grid = find.byType(SliverGridComics);
-      final notice = find.byType(KeywordHiddenNotice);
-      SliverGridComicsState current() =>
-          tester.state<SliverGridComicsState>(grid);
-      KeywordHiddenNotice hidden() =>
-          tester.widget<KeywordHiddenNotice>(notice);
-      expect(current().comics, hasLength(29));
-      expect(hidden().count, 1);
-      final hero = current().heroIDs.first;
-      tester.widget<SliverGridComics>(grid).onLastItemBuild!();
-      await tester.idle();
-      await tester.pump();
-      expect(current().comics, hasLength(30));
-      expect(hidden().count, 2);
-      expect(hidden().comics(), [...first, ...second]);
-      final other = current().heroIDs.last;
-      expect(current().heroIDs.first, hero);
-      expect(other, isNot(hero));
-      key.currentState!.remove(removed);
-      await tester.pump();
-      expect(current().comics, hasLength(29));
-      expect(current().heroIDs.first, hero);
-      expect(current().heroIDs.last, other);
-      expect(hidden().comics(), isNot(contains(removed)));
-      appdata.settings['blockedWords'] = ['Duplicate'];
-      await tester.pump();
-      expect(hidden().count, 2);
-      expect(
-        current().comics.map((c) => c.title),
-        containsAll(['Hidden first', 'Hidden second']),
-      );
-      expect(
-        current().comics.map((c) => c.title),
-        isNot(contains('Duplicate')),
-      );
-      await tester.tap(find.byTooltip('Select comics'));
-      await tester.pump();
-      await tester.tap(find.byTooltip('Select all'));
-      await tester.pump();
-      expect(find.text('Selected 29 comics'), findsOneWidget);
-      changedQuery = true;
-      key.currentState!.refresh();
-      await tester.pumpAndSettle();
-      expect(current().comics.single.title, 'New query');
-      expect(notice, findsNothing);
-      expect(find.byTooltip('Select comics'), findsOneWidget);
-    },
-  );
-
-  testWidgets('continuous selection does not select results loaded later', (
+  testWidgets('filtered results track append, removal, rules and refresh', (
     tester,
   ) async {
-    _prepareSelection('continuous');
-    final first = _result('Alpha');
-    final nextPage = Completer<Res<List<Comic>>>();
+    _prepareResults('continuous');
+    final key = GlobalKey<ComicListState>();
+    final duplicate = _result('Duplicate');
+    final removed = _result('Remove');
+    final first = [
+      _result('Hidden first'),
+      duplicate,
+      removed,
+      for (var i = 0; i < 27; i++) _result('Result $i'),
+    ];
+    final second = [_result('Hidden second'), _result('Duplicate')];
+    var changedQuery = false;
     await tester.pumpWidget(
-      _selectionHost(
+      _resultsHost(
         ComicList(
-          loadPage: (page) => page == 1
-              ? Future.value(Res([first], subData: 2))
-              : nextPage.future,
-          buildFavoriteSelectionLeading: _selectionEntry,
+          key: key,
+          loadPage: (page) async => changedQuery
+              ? Res([_result('New query')], subData: 1)
+              : Res(page == 1 ? first : second, subData: 2),
         ),
         Brightness.light,
       ),
     );
     await tester.pump();
     await tester.pump();
-    await tester.tap(find.byTooltip('Select comics'));
+    final grid = find.byType(SliverGridComics);
+    final notice = find.byType(KeywordHiddenNotice);
+    SliverGridComicsState current() =>
+        tester.state<SliverGridComicsState>(grid);
+    KeywordHiddenNotice hidden() => tester.widget<KeywordHiddenNotice>(notice);
+    expect(current().comics, hasLength(29));
+    expect(hidden().count, 1);
+    final hero = current().heroIDs.first;
+    tester.widget<SliverGridComics>(grid).onLastItemBuild!();
+    await tester.idle();
     await tester.pump();
-    await tester.tap(find.byTooltip('Select all'));
+    expect(current().comics, hasLength(30));
+    expect(hidden().count, 2);
+    expect(hidden().comics(), [...first, ...second]);
+    final other = current().heroIDs.last;
+    expect(current().heroIDs.first, hero);
+    expect(other, isNot(hero));
+    key.currentState!.remove(removed);
     await tester.pump();
-    expect(find.text('Selected 1 comics'), findsOneWidget);
-
-    nextPage.complete(Res([_result('Beta')], subData: 2));
+    expect(current().comics, hasLength(29));
+    expect(current().heroIDs.first, hero);
+    expect(current().heroIDs.last, other);
+    expect(hidden().comics(), isNot(contains(removed)));
+    appdata.settings['blockedWords'] = ['Duplicate'];
+    await tester.pump();
+    expect(hidden().count, 2);
+    expect(
+      current().comics.map((c) => c.title),
+      containsAll(['Hidden first', 'Hidden second']),
+    );
+    expect(current().comics.map((c) => c.title), isNot(contains('Duplicate')));
+    changedQuery = true;
+    key.currentState!.refresh();
     await tester.pumpAndSettle();
-    expect(find.text('Beta'), findsOneWidget);
-    expect(find.text('Selected 1 comics'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(current().comics.single.title, 'New query');
+    expect(notice, findsNothing);
   });
 }

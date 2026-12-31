@@ -45,30 +45,51 @@ import 'mobile_search_widgets.dart';
 import 'search_result_page.dart';
 import 'search_shortcuts.dart';
 
+/// A search field can narrow an exhaustive result as the last word grows.
+/// A capped result may omit later matches and must never become the source.
+class TagSuggestionCache {
+  int _revision = -1;
+  String _prefix = '';
+  List<(String, String, TranslationType)> _matches = const [];
+}
+
 /// Append matches in dictionary order, counting any URL or ID already present.
 void appendTagSuggestions(
   String input,
   List<Pair<String, TranslationType>> suggestions, {
   required int limit,
+  TagSuggestionCache? cache,
 }) {
   final text = input.substring(input.lastIndexOf(' ') + 1);
   if (text.removeAllBlank.isEmpty || suggestions.length >= limit) return;
 
-  bool matchesLastWord(String key) {
+  bool matches(String key, String translation) {
+    if (key.startsWith(text)) return true;
     final space = key.lastIndexOf(' ');
-    return space >= 0 && key.startsWith(text, space + 1);
+    return (space >= 0 && key.startsWith(text, space + 1)) ||
+        translation.contains(text);
   }
 
-  void find(Map<String, String> map, TranslationType type) {
-    for (var element in map.entries) {
-      if (suggestions.length >= limit) {
-        break;
+  if (cache != null &&
+      cache._revision == TagsTranslation.revision &&
+      text.startsWith(cache._prefix)) {
+    for (final (key, translation, type) in cache._matches) {
+      if (matches(key, translation)) {
+        suggestions.add(Pair(key, type));
+        if (suggestions.length >= limit) break;
       }
-      final key = element.key;
-      if (key.startsWith(text) ||
-          matchesLastWord(key) ||
-          element.value.contains(text)) {
-        suggestions.add(Pair(element.key, type));
+    }
+    return;
+  }
+
+  final complete = cache == null ? null : <(String, String, TranslationType)>[];
+  void find(Map<String, String> map, TranslationType type) {
+    if (suggestions.length >= limit) return;
+    for (final entry in map.entries) {
+      if (matches(entry.key, entry.value)) {
+        suggestions.add(Pair(entry.key, type));
+        if (suggestions.length >= limit) return;
+        complete?.add((entry.key, entry.value, type));
       }
     }
   }
@@ -83,6 +104,12 @@ void appendTagSuggestions(
   find(TagsTranslation.artistTags, TranslationType.artist);
   find(TagsTranslation.groupTags, TranslationType.group);
   find(TagsTranslation.cosplayerTags, TranslationType.cosplayer);
+  if (cache != null && suggestions.length < limit) {
+    cache
+      .._revision = TagsTranslation.revision
+      .._prefix = text
+      .._matches = complete!;
+  }
 }
 
 class SearchPage extends StatefulWidget {
@@ -142,6 +169,7 @@ class _SearchPageState extends State<SearchPage> {
     });
   }
 
+  final _tagCache = TagSuggestionCache();
   var suggestions = <Pair<String, TranslationType>>[];
 
   bool canHandleUrl(String text) {
@@ -179,7 +207,12 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
 
-    appendTagSuggestions(controller.text, suggestions, limit: 101);
+    appendTagSuggestions(
+      controller.text,
+      suggestions,
+      limit: 101,
+      cache: _tagCache,
+    );
     update();
   }
 

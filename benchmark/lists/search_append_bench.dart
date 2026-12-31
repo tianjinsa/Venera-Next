@@ -67,8 +67,9 @@ void main() {
               body: ComicList(
                 key: UniqueKey(),
                 loadPage: (page) => responses[page - 1].future,
-                buildFavoriteSelectionLeading: (_) =>
-                    const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                leadingSliver: const SliverToBoxAdapter(
+                  child: SizedBox(height: 44),
+                ),
               ),
             ),
           ),

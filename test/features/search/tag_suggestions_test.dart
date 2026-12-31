@@ -15,6 +15,7 @@ void main() {
         appdata.settings['language'] = previous;
         await TagsTranslation.readData();
       });
+      final cache = TagSuggestionCache();
       for (final language in ['zh-CN', 'zh-TW']) {
         appdata.settings['language'] = language;
         await TagsTranslation.readData();
@@ -31,15 +32,27 @@ void main() {
           TranslationType.cosplayer: TagsTranslation.cosplayerTags,
         };
         for (final input in [
+          'schoolgirl',
           '',
           ' \t',
           'name ',
           'a',
+          'ar',
+          'art',
+          'artist',
+          'arti',
+          'a',
+          'other words artist1',
           'big breasts',
+          '女',
+          '女主',
+          '女主角',
+          '女主',
           '女',
           '無對應~',
           'https://example.org/42',
           '12345',
+          'schoolgirl',
         ]) {
           for (final limit in [101, 201]) {
             final special = switch (input) {
@@ -65,7 +78,7 @@ void main() {
                 }
               }
             }
-            appendTagSuggestions(input, result, limit: limit);
+            appendTagSuggestions(input, result, limit: limit, cache: cache);
             expect(
               [for (final item in result) (item.left, item.right)],
               expected,

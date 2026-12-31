@@ -8,10 +8,14 @@ https://github.com/EhTagTranslation/Database/tree/master/database
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:venera_next/foundation/app_locale.dart';
-import 'package:venera_next/foundation/extensions.dart';
 
 extension TagsTranslation on String {
-  static final Map<String, Map<String, String>> _data = {};
+  static Map<String, Map<String, String>> _data = const {};
+  static MultipleMap<String, String>? _english;
+  static int _revision = 0;
+
+  /// Changes only when a complete set of dictionaries has been installed.
+  static int get revision => _revision;
 
   static Future<void> readData() async {
     var fileName = appLocale.countryCode == 'TW'
@@ -22,15 +26,12 @@ extension TagsTranslation on String {
       data.offsetInBytes,
       data.lengthInBytes,
     );
-    const JsonDecoder().convert(const Utf8Decoder().convert(bytes)).forEach((
-      key,
-      value,
-    ) {
-      _data[key] = {};
-      value.forEach((key1, value1) {
-        _data[key]?[key1] = value1;
-      });
-    });
+    final dictionaries = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    _data = dictionaries.map(
+      (key, value) => MapEntry(key, Map<String, String>.from(value as Map)),
+    );
+    _english = null;
+    _revision++;
   }
 
   static bool _haveNamespace(String key) {
@@ -79,9 +80,6 @@ extension TagsTranslation on String {
 
   static String translationTagWithNamespace(String text, String namespace) {
     text = text.toLowerCase();
-    if (text != "reclass" && text.endsWith('s')) {
-      text.replaceLast('s', '');
-    }
     return switch (namespace) {
       "male" => maleTags[text] ?? text,
       "female" => femaleTags[text] ?? text,
@@ -126,15 +124,16 @@ extension TagsTranslation on String {
   /// English to chinese translations
   ///
   /// Not include artists and group
-  static MultipleMap<String, String> get enTagsTranslations => MultipleMap([
-    maleTags,
-    femaleTags,
-    languageTranslations,
-    parodyTags,
-    characterTranslations,
-    otherTags,
-    mixedTags,
-  ]);
+  static MultipleMap<String, String> get enTagsTranslations =>
+      _english ??= MultipleMap([
+        maleTags,
+        femaleTags,
+        languageTranslations,
+        parodyTags,
+        characterTranslations,
+        otherTags,
+        mixedTags,
+      ]);
 }
 
 enum TranslationType {
