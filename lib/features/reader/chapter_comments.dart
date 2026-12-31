@@ -5,17 +5,15 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:prism_ui/card.dart' as prism;
 import 'package:prism_ui/common_button.dart' as prism;
 import 'package:prism_ui/text_field.dart' as prism;
+import 'package:venera_next/components/comment_avatar.dart';
 import 'package:venera_next/components/mobile_ui.dart';
-import 'package:venera_next/components/image.dart';
 import 'package:venera_next/components/loading.dart';
 import 'package:venera_next/components/rich_comment_content.dart';
 import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/features/comic_source/comic_source_api.dart'
     show Comment;
-import 'package:venera_next/foundation/appdata.dart';
-import 'package:venera_next/foundation/keyword_filter.dart';
+import 'package:venera_next/features/comic_source/comment_filter.dart';
 import 'package:venera_next/foundation/context.dart';
-import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/foundation/log.dart';
 import 'package:venera_next/foundation/translations.dart';
@@ -141,10 +139,7 @@ class _ChapterCommentsViewState extends State<_ChapterCommentsView> {
   ReaderChapterCommentsController _create() => ReaderChapterCommentsController(
     request: widget.request,
     work: widget.work,
-    includeComment: (comment) => !KeywordFilter.fromSettings(
-      appdata.settings,
-      comments: true,
-    ).blocksComment(comment.content),
+    filterComments: visibleComments,
     onChanged: () {
       if (mounted) setState(() {});
     },
@@ -320,8 +315,7 @@ class _ChapterCommentsViewState extends State<_ChapterCommentsView> {
     if (items.isEmpty && parent == null && !_comments.hasMore) {
       return Center(child: Text('No comments yet'.tl, style: ts.s14));
     }
-    final avatars =
-        parent?.avatar != null || items.any((item) => item.avatar != null);
+    final avatars = parent?.avatar != null || owner.hasAvatar;
     Widget row(int index) {
       if (index == items.length) return _more();
       final comment = items[index];
@@ -618,25 +612,7 @@ class _ChapterCommentTileState extends State<_ChapterCommentTile> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.showAvatar)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ClipOval(
-                child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: comment.avatar == null
-                      ? ColoredBox(
-                          color: context.colorScheme.secondaryContainer,
-                        )
-                      : AnimatedImage(
-                          image: CachedImageProvider(
-                            comment.avatar!,
-                            sourceKey: request.sourceKey,
-                          ),
-                        ),
-                ),
-              ),
-            ),
+            CommentAvatar(url: comment.avatar, sourceKey: request.sourceKey),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

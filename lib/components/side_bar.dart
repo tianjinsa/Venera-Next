@@ -29,6 +29,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
     this.onDispose,
     this.isOwnerActive,
     this.mobileScrim,
+    this.useMaterialSurface = false,
     this.useMobilePageTheme = false,
     this.allowGlass = true,
   });
@@ -52,6 +53,7 @@ class SideBarRoute<T> extends PopupRoute<T> {
   final bool Function()? isOwnerActive;
 
   final Color? mobileScrim;
+  final bool useMaterialSurface;
 
   /// A settings page uses the same canvas and inherited theme as a full route.
   /// Other floating panels let the surface show through the scaffold.
@@ -163,7 +165,11 @@ class SideBarRoute<T> extends PopupRoute<T> {
         height: media.size.height,
         child: MobileFloatingSurface(
           allowGlass: allowGlass,
-          opaqueColor: useMobilePageTheme ? theme.canvasColor : null,
+          opaqueColor: useMobilePageTheme
+              ? theme.canvasColor
+              : useMaterialSurface
+              ? theme.colorScheme.surface
+              : null,
           shape: RoundedSuperellipseBorder(
             borderRadius: showSideBar
                 ? const BorderRadius.horizontal(left: Radius.circular(24))
@@ -326,6 +332,7 @@ Future<T?> showSideBar<T>(
           mobileScrim: mobile
               ? prism.Theme.of(context).colorScheme.modalScrim
               : null,
+          useMaterialSurface: !allowGlass,
           transitionDuration: mobile && MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 300),

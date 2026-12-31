@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:venera_next/components/app_dialog.dart';
+import 'package:venera_next/components/appbar.dart';
+import 'package:venera_next/components/mobile_ui.dart';
+import 'package:venera_next/components/side_bar.dart';
 import 'package:venera_next/components/loading.dart';
 import 'package:venera_next/components/rich_comment_content.dart';
 import 'package:venera_next/features/comic_details/comments_page.dart';
@@ -105,6 +109,86 @@ void main() {
       expect(shouldBlockComment(comment('<b>Blocked legacy text</b>')), isTrue);
     },
   );
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'comments and replies share the opaque toolbar color in $brightness',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844)
+          ..padding = const FakeViewPadding(top: 24, bottom: 20);
+        addTearDown(tester.view.reset);
+        final source = _Source()
+          ..load = (_) async => Res([
+            Comment.fromJson({
+              'id': '1',
+              'userName': 'Reader',
+              'content': 'Hello',
+              'replyCount': 2,
+            }),
+          ], subData: 1);
+        final details = ComicDetails.fromJson({
+          'title': 'Book',
+          'cover': '',
+          'tags': {},
+          'sourceKey': 'test',
+          'comicId': 'book',
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            localizationsDelegates: const [MobileUiLocalizations.delegate],
+            builder: (_, child) =>
+                MobileUiTheme(glass: 'standard', child: child!),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () =>
+                      showComicComments(context, data: details, source: source),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        for (final reply in [false, true]) {
+          if (reply) {
+            await tester.tap(find.byIcon(Icons.insert_comment_outlined));
+            await tester.pumpAndSettle();
+          }
+          final page = find.byType(CommentsPage).last;
+          final owner = tester.element(page);
+          final route = ModalRoute.of(owner)! as SideBarRoute<void>;
+          expect(route.showBarrier, !reply);
+          expect(route.allowGlass, isFalse);
+          final color = Theme.of(owner).colorScheme.surface;
+          final surface = tester.widget<MobileFloatingSurface>(
+            find
+                .ancestor(
+                  of: page,
+                  matching: find.byType(MobileFloatingSurface),
+                )
+                .first,
+          );
+          final scaffold = tester.widget<Scaffold>(
+            find.descendant(of: page, matching: find.byType(Scaffold)),
+          );
+          expect(color.a, 1);
+          expect(surface.opaqueColor, color);
+          expect(scaffold.backgroundColor, color);
+          expect((scaffold.appBar as Appbar).backgroundColor, color);
+        }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(CommentsPage), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(CommentsPage), findsNothing);
+      },
+    );
+  }
   for (final kind in ['comic', 'chapter', 'embedded']) {
     Widget page(_Source source) => switch (kind) {
       'comic' => CommentsPage(
@@ -170,26 +254,24 @@ void main() {
       },
     );
 
-    if (kind != 'comic') {
-      testWidgets('$kind loads beyond a fully blocked first page', (
-        tester,
-      ) async {
-        appdata.settings['blockedCommentWords'] = ['blocked'];
-        final pages = <int>[];
-        final source = _Source()
-          ..load = (page) async {
-            pages.add(page);
-            return Res([
-              comment(page == 1 ? 'Blocked' : 'Visible'),
-            ], subData: 2);
-          };
-        await show(tester, source);
-        await tester.pumpAndSettle();
-        expect(pages, [1, 2]);
-        expect(find.text('Visible'), findsOneWidget);
-        expect(find.text('Blocked'), findsNothing);
-      });
+    testWidgets('$kind loads beyond a fully blocked first page', (
+      tester,
+    ) async {
+      appdata.settings['blockedCommentWords'] = ['blocked'];
+      final pages = <int>[];
+      final source = _Source()
+        ..load = (page) async {
+          pages.add(page);
+          return Res([comment(page == 1 ? 'Blocked' : 'Visible')], subData: 2);
+        };
+      await show(tester, source);
+      await tester.pumpAndSettle();
+      expect(pages, [1, 2]);
+      expect(find.text('Visible'), findsOneWidget);
+      expect(find.text('Blocked'), findsNothing);
+    });
 
+    if (kind != 'comic') {
       testWidgets('$kind keeps an ABA draft after send completion', (
         tester,
       ) async {

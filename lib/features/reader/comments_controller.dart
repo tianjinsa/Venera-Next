@@ -58,7 +58,7 @@ class ReaderChapterCommentsController {
   ReaderChapterCommentsController({
     required this.request,
     required this.work,
-    required this.includeComment,
+    required this.filterComments,
     required this.onChanged,
     required this.onError,
   }) {
@@ -69,7 +69,7 @@ class ReaderChapterCommentsController {
 
   final ReaderChapterCommentsRequest request;
   final ImageWork work;
-  final bool Function(Comment) includeComment;
+  final List<Comment> Function(List<Comment>) filterComments;
   final void Function() onChanged;
   final void Function(Object, StackTrace) onError;
   late final void Function() _removeResume;
@@ -78,7 +78,9 @@ class ReaderChapterCommentsController {
   int _generation = 0;
   bool _disposed = false, _needsResume = false;
   bool _loading = true, _loadingMore = false, _sending = false;
-  List<Comment> _comments = [];
+  final _comments = <Comment>[];
+  List<Comment>? _snapshot;
+  bool _hasAvatar = false;
   Object? _error, _moreError;
   int _page = 1;
   int? _maxPage;
@@ -87,7 +89,8 @@ class ReaderChapterCommentsController {
   bool get loading => _loading;
   bool get sending => _sending;
   bool get hasMore => !_loading && _page < (_maxPage ?? _page + 1);
-  List<Comment> get comments => List.unmodifiable(_comments);
+  List<Comment> get comments => _snapshot ??= List.unmodifiable(_comments);
+  bool get hasAvatar => _hasAvatar;
   Object? get error => _error;
   Object? get moreError => _moreError;
 
@@ -99,7 +102,9 @@ class ReaderChapterCommentsController {
     _loading = true;
     _loadingMore = false;
     _error = _moreError = null;
-    _comments = [];
+    _comments.clear();
+    _snapshot = null;
+    _hasAvatar = false;
     _page = 1;
     _maxPage = null;
     return _read(first: true, notify: notify);
@@ -140,15 +145,18 @@ class ReaderChapterCommentsController {
       );
       _checkResult(result);
       if (!current()) return;
-      final comments = result.data.where(includeComment).toList();
+      final comments = filterComments(result.data);
       if (first) {
-        _comments = comments;
         _maxPage = result.subData as int?;
       } else {
-        _comments.addAll(comments);
         _page++;
         if (_maxPage == null && result.data.isEmpty) _maxPage = _page;
       }
+      for (final comment in comments) {
+        _hasAvatar |= comment.avatar != null;
+        _comments.add(comment);
+      }
+      _snapshot = null;
       _loading = false;
     } catch (error) {
       if (current()) {

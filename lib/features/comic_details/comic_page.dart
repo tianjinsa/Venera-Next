@@ -875,6 +875,7 @@ class _ComicPageState extends LoadingState<ComicPage, ComicDetails>
       return const SliverPadding(padding: EdgeInsets.zero);
     }
     return ComicCommentsPreview(
+      sourceKey: widget.sourceKey,
       comments: comic.comments!,
       showMore: showComments,
     );

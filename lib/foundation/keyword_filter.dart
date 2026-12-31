@@ -42,7 +42,13 @@ class KeywordFilter {
   late final _compiled = rules.map(_CompiledRule.new).toList(growable: false);
   late final _comicPlan = _ComicMatchPlan(_compiled);
 
-  bool blocksComment(String content) => commentMatch(content) != null;
+  late final _commentPlan = _CommentMatchPlan(_compiled);
+
+  bool blocksComment(String content) {
+    // With just a few rules, direct matching avoids building a trie.
+    if (rules.length < 8) return commentMatch(content) != null;
+    return _commentPlan.matches(content);
+  }
 
   KeywordMatch? commentMatch(String content) {
     for (final rule in _compiled) {
@@ -107,34 +113,60 @@ class KeywordFilter {
 
 typedef _TextShape = ({bool caseSensitive, bool wholeWord});
 
+List<_TextBatch> _compileTextBatches(Iterable<_CompiledRule> rules) {
+  final groups = <_TextShape, List<_CompiledRule>>{};
+  for (final compiled in rules) {
+    if (compiled.textShape case final shape?) {
+      (groups[shape] ??= []).add(compiled);
+    }
+  }
+  // Bound rule batches and the fallback regex for other Unicode versions.
+  const batchSize = 128;
+  return [
+    for (final MapEntry(key: shape, value: group) in groups.entries)
+      for (var start = 0; start < group.length; start += batchSize)
+        _TextBatch(
+          shape,
+          group.sublist(start, (start + batchSize).clamp(0, group.length)),
+        ),
+  ];
+}
+
+class _CommentMatchPlan {
+  _CommentMatchPlan(List<_CompiledRule> rules)
+    : _texts = _compileTextBatches(rules.where((r) => !r.rule.isLegacy)) {
+    // Legacy comments use lowercase substring matching, distinct from the
+    // Unicode case folding of explicit rules. Fold the comment just once.
+    final words = rules
+        .where((r) => r.rule.isLegacy)
+        .map((r) => r.foldedKeyword);
+    _legacy = words.isEmpty ? null : LiteralSubstringMatcher(words);
+  }
+
+  final List<_TextBatch> _texts;
+  late final LiteralSubstringMatcher? _legacy;
+
+  bool matches(String text) =>
+      (_legacy?.hasMatch(text.toLowerCase()) ?? false) ||
+      _texts.any((batch) => batch.matches(text));
+}
+
 class _ComicMatchPlan {
-  _ComicMatchPlan(List<_CompiledRule> rules) {
-    final groups = <_TextShape, List<_CompiledRule>>{};
+  _ComicMatchPlan(List<_CompiledRule> rules)
+    : _texts = _compileTextBatches(rules) {
     for (final compiled in rules) {
-      final rule = compiled.rule;
       // Text rules also match exact tag values.
-      if (rule.caseSensitive) {
-        _tags.add(rule.keyword);
+      if (compiled.rule.caseSensitive) {
+        _tags.add(compiled.rule.keyword);
       } else {
         _foldedTags.add(compiled.foldedKeyword);
-      }
-      if (compiled.textShape case final shape?) {
-        (groups[shape] ??= []).add(compiled);
-      }
-    }
-    // Bound rule batches and the fallback regex for other Unicode versions.
-    const batchSize = 128;
-    for (final MapEntry(key: shape, value: group) in groups.entries) {
-      for (var start = 0; start < group.length; start += batchSize) {
-        final end = (start + batchSize).clamp(0, group.length);
-        _texts.add(_TextBatch(shape, group.sublist(start, end)));
       }
     }
   }
 
   final _tags = <String>{};
   final _foldedTags = <String>{};
-  final _texts = <_TextBatch>[];
+  final List<_TextBatch> _texts;
 
   bool matchesText(String text) => _texts.any((batch) => batch.matches(text));
 

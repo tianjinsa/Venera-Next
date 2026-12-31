@@ -23,6 +23,54 @@ KeywordMatch? _title(String title, KeywordRule rule) =>
     KeywordFilter.rules([rule]).comicMatch(title: title, description: '');
 
 void main() {
+  test(
+    'comment batches agree with ordered explanations for legacy and explicit rules',
+    () {
+      for (final count in [0, 8, 128, 300]) {
+        for (final includeEmpty in [false, true]) {
+          final filter = KeywordFilter.rules([
+            for (var i = 0; i < count; i++) KeywordRule('term-$i.'),
+            const KeywordRule.legacy('Äbc'),
+            const KeywordRule.legacy('s'),
+            const KeywordRule('k', caseSensitive: false),
+            const KeywordRule('tag', mode: KeywordMatchMode.exactTag),
+            const KeywordRule(
+              'BL',
+              mode: KeywordMatchMode.wholeWord,
+              caseSensitive: false,
+            ),
+            const KeywordRule('猫'),
+            const KeywordRule('𐐀', caseSensitive: false),
+            if (includeEmpty) const KeywordRule.legacy(''),
+          ]);
+          for (final content in [
+            '',
+            'no hit',
+            'term-129.',
+            'äBC',
+            'S',
+            'ſ',
+            'K',
+            'tag',
+            'bl',
+            'blé',
+            'bl漫画',
+            'abc bl!',
+            '😀猫',
+            '𐐨',
+          ]) {
+            expect(
+              filter.blocksComment(content),
+              filter.commentMatch(content) != null,
+              reason:
+                  'count=$count includeEmpty=$includeEmpty content=$content',
+            );
+          }
+        }
+      }
+    },
+  );
+
   test('sync exclusions keep keyword lists and their options together', () {
     for (final (words, options) in [
       ('blockedWords', 'blockedWordRules'),

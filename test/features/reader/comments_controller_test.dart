@@ -37,7 +37,7 @@ void main() {
         send: (text, _) => send(text),
       ),
       work: work,
-      includeComment: (_) => true,
+      filterComments: (comments) => comments,
       onChanged: () => changed?.call(),
       onError: (error, stack) {
         reports.add(error);
@@ -102,6 +102,34 @@ void main() {
       expect(controller.error, isNull);
       expect(controller.comments.single.content, 'Restored');
       expect(reports, isEmpty);
+    },
+  );
+
+  test(
+    'comment snapshots stay immutable and avatar state follows visible pages',
+    () async {
+      load = (page) async => Res([
+        if (page == 1)
+          comment('First')
+        else
+          Comment.fromJson({
+            'userName': 'Reader',
+            'content': 'Next',
+            'avatar': 'image',
+          }),
+      ], subData: 2);
+      await controller.refresh();
+      final first = controller.comments;
+      expect(controller.comments, same(first));
+      expect(first.clear, throwsUnsupportedError);
+      expect(controller.hasAvatar, isFalse);
+      await controller.loadMore();
+      expect(controller.comments, hasLength(2));
+      expect(first.single.content, 'First');
+      expect(controller.hasAvatar, isTrue);
+      await controller.refresh();
+      expect(controller.hasAvatar, isFalse);
+      expect(controller.comments, hasLength(1));
     },
   );
 

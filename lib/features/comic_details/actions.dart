@@ -550,9 +550,10 @@ abstract mixin class ComicPageActions {
   }
 
   void showComments() {
-    showSideBar(
+    showComicComments(
       appNavigation.rootContext,
-      CommentsPage(data: comic, source: comicSource),
+      data: comic,
+      source: comicSource,
     );
   }
 

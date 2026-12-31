@@ -5,6 +5,7 @@ import 'package:venera_next/features/reader/comments_controller.dart';
 import 'package:venera_next/foundation/image_work.dart';
 import 'package:venera_next/foundation/res.dart';
 import 'package:venera_next/features/comic_widgets/comic_list.dart';
+import 'package:venera_next/features/comic_source/comment_filter.dart';
 import 'package:venera_next/features/comic_details/comments_page.dart';
 import 'package:venera_next/features/comic_source/models.dart';
 import 'package:venera_next/foundation/appdata.dart';
@@ -89,6 +90,25 @@ void main() {
       expect(appdata.settings['blockedWords'], same(raw));
     }
   });
+  test('comment snapshot follows in-place edits to words and options', () {
+    final previousOptions = appdata.settings['blockedCommentWordRules'];
+    addTearDown(
+      () => appdata.settings['blockedCommentWordRules'] = previousOptions,
+    );
+    final words = [for (var i = 0; i < 10; i++) 'missing $i', 'alpha'];
+    final options = {'alpha': 'contains:sensitive'};
+    appdata.settings['blockedCommentWords'] = words;
+    appdata.settings['blockedCommentWordRules'] = options;
+    final snapshot = currentCommentFilter();
+    expect(currentCommentFilter(), same(snapshot));
+    expect(visibleComments([comment]), [comment]);
+    options['alpha'] = 'contains:insensitive';
+    expect(visibleComments([comment]), isEmpty);
+    expect(snapshot.blocksComment(comment.content), isFalse);
+    words.last = 'unknown';
+    expect(visibleComments([comment]), [comment]);
+  });
+
   test('comment filtering ignores invalid entries and keeps case folding', () {
     for (final raw in [
       null,

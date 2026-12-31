@@ -4,6 +4,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:venera_next/components/image.dart';
 import 'package:venera_next/features/comic_details/thumbnails.dart';
 import 'package:venera_next/features/comic_details/comments_preview.dart';
 import 'package:venera_next/features/comic_source/models.dart';
@@ -135,6 +137,65 @@ void main() {
       ),
     ),
   );
+  testWidgets(
+    'avatar and preview decode at display density but sprites keep original coordinates',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 2
+        ..physicalSize = const Size(780, 1688);
+      addTearDown(tester.view.reset);
+      File.fromUri(
+        Uri.parse(image),
+      ).writeAsBytesSync(img.encodePng(img.Image(width: 1024, height: 1024)));
+
+      Future<void> expectDecodedSide(int pixels) async {
+        final raw = find.descendant(
+          of: find.byType(AnimatedImage).first,
+          matching: find.byType(RawImage),
+        );
+        for (var i = 0; i < 200; i++) {
+          final decoded = tester.widget<RawImage>(raw).image;
+          if (decoded != null) {
+            expect((decoded.width, decoded.height), (pixels, pixels));
+            return;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)),
+          );
+          await tester.pump();
+        }
+        fail('Image did not decode');
+      }
+
+      await tester.pumpWidget(
+        comments([
+          Comment.fromJson({
+            'userName': 'Reader',
+            'content': 'Text',
+            'avatar': image,
+          }),
+        ]),
+      );
+      await expectDecodedSide(72);
+      await tester.pumpWidget(
+        thumbnails(
+          (_, _) async => const Res([]),
+          initial: [image, '$image@x=1-120&y=2-143'],
+        ),
+      );
+      await expectDecodedSide(400);
+      final sprite = tester.widget<AnimatedImage>(
+        find.byType(AnimatedImage).last,
+      );
+      expect(sprite.part, isNotNull);
+      expect(
+        sprite.image,
+        CachedImageProvider(image, sourceKey: 'preview-test'),
+      );
+      await dispose(tester);
+    },
+  );
+
   testWidgets('comment preview follows replacement input', (tester) async {
     await tester.pumpWidget(comments([comment('Old reader')]));
     expect(find.text('Old reader'), findsOneWidget);

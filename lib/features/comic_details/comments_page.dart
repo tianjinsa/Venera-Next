@@ -1,27 +1,33 @@
 import 'package:venera_next/foundation/log.dart';
 import 'package:flutter/material.dart';
+import 'package:venera_next/components/comment_avatar.dart';
 import 'package:venera_next/components/appbar.dart';
 import 'package:venera_next/components/button.dart';
 import 'package:venera_next/components/gesture.dart';
-import 'package:venera_next/components/image.dart';
 import 'package:venera_next/components/loading.dart';
 import 'package:venera_next/components/rich_comment_content.dart';
 import 'package:venera_next/components/scroll.dart';
 import 'package:venera_next/components/side_bar.dart';
 import 'package:venera_next/features/comic_source/comic_source.dart';
-import 'package:venera_next/foundation/appdata.dart';
-import 'package:venera_next/foundation/keyword_filter.dart';
+import 'package:venera_next/features/comic_source/comment_filter.dart';
 import 'package:venera_next/foundation/context.dart';
-import 'package:venera_next/foundation/image_provider/cached_image.dart';
 import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 
-bool shouldBlockComment(Comment comment) {
-  return KeywordFilter.fromSettings(
-    appdata.settings,
-    comments: true,
-  ).blocksComment(comment.content);
-}
+bool shouldBlockComment(Comment comment) =>
+    currentCommentFilter().blocksComment(comment.content);
+
+Future<void> showComicComments(
+  BuildContext context, {
+  required ComicDetails data,
+  required ComicSource source,
+  Comment? replyComment,
+}) => showSideBar<void>(
+  context,
+  CommentsPage(data: data, source: source, replyComment: replyComment),
+  showBarrier: replyComment == null,
+  allowGlass: false,
+);
 
 class CommentsPage extends StatefulWidget {
   const CommentsPage({
@@ -43,7 +49,16 @@ class CommentsPage extends StatefulWidget {
 
 class _CommentsPageState extends State<CommentsPage> {
   bool _loading = true;
-  List<Comment>? _comments;
+  final _comments = <Comment>[];
+  bool _hasAvatar = false;
+
+  void _append(List<Comment> page) {
+    for (final comment in visibleComments(page)) {
+      _hasAvatar |= comment.avatar != null;
+      _comments.add(comment);
+    }
+  }
+
   String? _error;
   int _page = 1;
   int? maxPage;
@@ -78,7 +93,9 @@ class _CommentsPageState extends State<CommentsPage> {
       setState(() {
         _error = res.error ? (res.errorMessage ?? 'Unknown error'.tl) : null;
         if (!res.error) {
-          _comments = res.data.where((c) => !shouldBlockComment(c)).toList();
+          _comments.clear();
+          _hasAvatar = false;
+          _append(res.data);
           maxPage = res.subData;
         }
         _loading = false;
@@ -114,7 +131,7 @@ class _CommentsPageState extends State<CommentsPage> {
             ? (res.errorMessage ?? 'Unknown error'.tl)
             : null;
         if (!res.error) {
-          _comments!.addAll(res.data.where((c) => !shouldBlockComment(c)));
+          _append(res.data);
           _page++;
           if (maxPage == null && res.data.isEmpty) maxPage = _page;
         }
@@ -130,9 +147,15 @@ class _CommentsPageState extends State<CommentsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final surface = context.colorScheme.surface;
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      appBar: Appbar(title: Text("Comments".tl), style: AppbarStyle.shadow),
+      backgroundColor: surface,
+      appBar: Appbar(
+        title: Text("Comments".tl),
+        backgroundColor: surface,
+        style: AppbarStyle.shadow,
+      ),
       body: buildBody(context),
     );
   }
@@ -152,11 +175,7 @@ class _CommentsPageState extends State<CommentsPage> {
         withAppbar: false,
       );
     } else {
-      var showAvatar =
-          _comments!.any((e) {
-            return e.avatar != null;
-          }) ||
-          (widget.replyComment?.avatar != null);
+      final showAvatar = _hasAvatar || widget.replyComment?.avatar != null;
       return Column(
         children: [
           Expanded(
@@ -167,7 +186,7 @@ class _CommentsPageState extends State<CommentsPage> {
                   physics: physics,
                   primary: false,
                   padding: EdgeInsets.zero,
-                  itemCount: _comments!.length + 2,
+                  itemCount: _comments.length + 2,
                   itemBuilder: (context, index) {
                     if (index == 0) {
                       if (widget.replyComment != null) {
@@ -202,7 +221,7 @@ class _CommentsPageState extends State<CommentsPage> {
                     }
                     index--;
 
-                    if (index == _comments!.length) {
+                    if (index == _comments.length) {
                       if (_page < (maxPage ?? _page + 1)) {
                         if (_moreError != null) {
                           return TextButton(
@@ -221,7 +240,7 @@ class _CommentsPageState extends State<CommentsPage> {
                     }
 
                     return _CommentTile(
-                      comment: _comments![index],
+                      comment: _comments[index],
                       source: widget.source,
                       comic: widget.data,
                       showAvatar: showAvatar,
@@ -305,7 +324,7 @@ class _CommentsPageState extends State<CommentsPage> {
                         _moreError = null;
                         _error = null;
                         _loading = true;
-                        _comments?.clear();
+                        _comments.clear();
                         _page = 1;
                         maxPage = null;
                       });
@@ -378,23 +397,10 @@ class _CommentTileState extends State<_CommentTile> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.showAvatar)
-            Container(
-              width: 36,
-              height: 36,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                color: Theme.of(context).colorScheme.secondaryContainer,
-              ),
-              child: widget.comment.avatar == null
-                  ? null
-                  : AnimatedImage(
-                      image: CachedImageProvider(
-                        widget.comment.avatar!,
-                        sourceKey: widget.source.key,
-                      ),
-                    ),
-            ).paddingRight(8),
+            CommentAvatar(
+              url: widget.comment.avatar,
+              sourceKey: widget.source.key,
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -450,14 +456,11 @@ class _CommentTileState extends State<_CommentTile> {
       child: ClickInkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () {
-          showSideBar(
+          showComicComments(
             context,
-            CommentsPage(
-              data: widget.comic,
-              source: widget.source,
-              replyComment: widget.comment,
-            ),
-            showBarrier: false,
+            data: widget.comic,
+            source: widget.source,
+            replyComment: widget.comment,
           );
         },
         child: Row(

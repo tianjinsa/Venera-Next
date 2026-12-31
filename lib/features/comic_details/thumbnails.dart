@@ -143,6 +143,12 @@ class _ComicThumbnailsState extends State<ComicThumbnails> {
 
   @override
   Widget build(BuildContext context) {
+    const grid = SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 200,
+      childAspectRatio: 0.68,
+    );
+    final maxWidth =
+        grid.maxCrossAxisExtent * MediaQuery.devicePixelRatioOf(context);
     final pages = _pages!;
     final thumbnails = pages.items;
     final error = pages.failure?.errorMessage;
@@ -155,8 +161,21 @@ class _ComicThumbnailsState extends State<ComicThumbnails> {
               _scheduleLoad();
             }
             final thumbnail = ThumbnailImage.parse(thumbnails[index]);
-            final url = thumbnail.url;
+            final provider = CachedImageProvider(
+              thumbnail.url,
+              sourceKey: widget.sourceKey,
+            );
             final crop = thumbnail.crop;
+            // Sprite crops are expressed in source pixels and must retain
+            // the original dimensions. Standalone previews only need one cell.
+            final ImageProvider image = crop == null
+                ? ResizeImage(
+                    provider,
+                    width: maxWidth.ceil(),
+                    height: (maxWidth / grid.childAspectRatio).ceil(),
+                    policy: ResizeImagePolicy.fit,
+                  )
+                : provider;
             final part = crop == null
                 ? null
                 : ImagePart(x1: crop.x1, x2: crop.x2, y1: crop.y1, y2: crop.y2);
@@ -186,10 +205,7 @@ class _ComicThumbnailsState extends State<ComicThumbnails> {
                         clipBehavior: Clip.antiAlias,
                         child: AnimatedImage(
                           thumbnail: true,
-                          image: CachedImageProvider(
-                            url,
-                            sourceKey: widget.sourceKey,
-                          ),
+                          image: image,
                           fit: BoxFit.contain,
                           width: double.infinity,
                           height: double.infinity,
@@ -204,10 +220,7 @@ class _ComicThumbnailsState extends State<ComicThumbnails> {
               ),
             );
           }, childCount: thumbnails.length),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 200,
-            childAspectRatio: 0.68,
-          ),
+          gridDelegate: grid,
         ),
         if (error != null)
           SliverToBoxAdapter(
