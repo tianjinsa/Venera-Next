@@ -28,11 +28,12 @@ Future<void> showComicFavoriteSheet(
   ComicFavoritePanel panel,
 ) => showMobileLargeSheet<void>(
   context: owner,
+  useMaterialSurface: true,
   builder: (context) =>
       MediaQuery.removePadding(context: context, removeTop: true, child: panel),
 );
 
-class ComicFavoritePanel extends StatefulWidget {
+class ComicFavoritePanel extends StatelessWidget {
   const ComicFavoritePanel({
     super.key,
     required this.cid,
@@ -59,93 +60,26 @@ class ComicFavoritePanel extends StatefulWidget {
   final String? updateTime;
 
   @override
-  State<ComicFavoritePanel> createState() => _FavoritePanelState();
-}
-
-class _FavoritePanelState extends State<ComicFavoritePanel>
-    with SingleTickerProviderStateMixin {
-  late ComicSource comicSource;
-
-  late bool hasNetwork;
-
-  late List<String> localFolders;
-
-  late List<String> added;
-
-  @override
-  void initState() {
-    comicSource = widget.type.comicSource!;
-    localFolders = FavoritesScope.read(context).folderNames;
-    added = FavoritesScope.read(context).find(widget.cid, widget.type);
-    hasNetwork = comicSource.favoriteData != null && comicSource.isLogged;
-    super.initState();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return _FavoriteList(
-      cid: widget.cid,
-      type: widget.type,
-      isFavorite: widget.isFavorite,
-      onFavorite: widget.onFavorite,
-      favoriteItem: widget.favoriteItem,
-      updateTime: widget.updateTime,
-      comicSource: comicSource,
-      hasNetwork: hasNetwork,
-      localFolders: localFolders,
-      added: added,
-    );
-  }
-}
-
-class _FavoriteList extends StatefulWidget {
-  const _FavoriteList({
-    required this.cid,
-    required this.type,
-    required this.isFavorite,
-    required this.onFavorite,
-    required this.favoriteItem,
-    this.updateTime,
-    required this.comicSource,
-    required this.hasNetwork,
-    required this.localFolders,
-    required this.added,
-  });
-
-  final String cid;
-  final ComicType type;
-  final bool? isFavorite;
-  final void Function(bool?, bool?) onFavorite;
-  final FavoriteItem favoriteItem;
-  final String? updateTime;
-  final ComicSource comicSource;
-  final bool hasNetwork;
-  final List<String> localFolders;
-  final List<String> added;
-
-  @override
-  State<_FavoriteList> createState() => _FavoriteListState();
-}
-
-class _FavoriteListState extends State<_FavoriteList> {
-  @override
-  Widget build(BuildContext context) {
+    final source = type.comicSource!;
+    final network = source.favoriteData;
+    final hasNetwork = network != null && source.isLogged;
     final localFavoritesFirst = GlobalPreferenceStore(
       appdata.settings,
     ).read(FavoritePreferences.localFavoritesFirst);
 
-    final networkSection = widget.hasNetwork
+    final networkSection = hasNetwork
         ? NetworkFavoriteSection(
-            cid: widget.cid,
-            favoriteData: widget.comicSource.favoriteData!,
-            isFavorite: widget.isFavorite,
+            cid: cid,
+            favoriteData: network,
+            isFavorite: isFavorite,
             onFavorite: (network) {
-              widget.onFavorite(null, network);
+              onFavorite(null, network);
             },
           )
         : null;
 
-    final divider = widget.hasNetwork
+    final divider = hasNetwork
         ? Container(
             height: 1,
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -154,19 +88,18 @@ class _FavoriteListState extends State<_FavoriteList> {
         : null;
 
     return _LocalSection(
-      cid: widget.cid,
-      type: widget.type,
-      favoriteItem: widget.favoriteItem,
-      updateTime: widget.updateTime,
-      localFolders: widget.localFolders,
-      added: widget.added,
-      headers: !localFavoritesFirst && widget.hasNetwork
+      key: ValueKey((cid, type)),
+      cid: cid,
+      type: type,
+      favoriteItem: favoriteItem,
+      updateTime: updateTime,
+      headers: !localFavoritesFirst && hasNetwork
           ? [networkSection!, divider!]
           : const [],
-      footers: localFavoritesFirst && widget.hasNetwork
+      footers: localFavoritesFirst && hasNetwork
           ? [divider!, networkSection!]
           : const [],
-      onFavorite: (local) => widget.onFavorite(local, null),
+      onFavorite: (local) => onFavorite(local, null),
     );
   }
 }
@@ -366,6 +299,31 @@ class _NetworkSectionState extends State<NetworkFavoriteSection> {
     }
   }
 
+  Widget _folderTitle(String name, bool added) {
+    final title = Tooltip(
+      message: name,
+      excludeFromSemantics: true,
+      child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+    );
+    if (!added) return title;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        title,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: context.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text("Added".tl, style: ts.s12),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSingleFolder() {
     var isFavorite = localIsFavorite ?? false;
     return Column(
@@ -382,24 +340,7 @@ class _NetworkSectionState extends State<NetworkFavoriteSection> {
           ),
         ),
         ListTile(
-          title: Row(
-            children: [
-              Text("Network Favorites".tl),
-              const SizedBox(width: 8),
-              if (isFavorite)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: context.colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text("Added".tl, style: ts.s12),
-                ),
-            ],
-          ),
+          title: _folderTitle("Network Favorites".tl, isFavorite),
           trailing: isLoading
               ? const SizedBox(
                   width: 20,
@@ -442,24 +383,7 @@ class _NetworkSectionState extends State<NetworkFavoriteSection> {
                   !isAdded);
 
           return ListTile(
-            title: Row(
-              children: [
-                Text(name),
-                const SizedBox(width: 8),
-                if (isAdded)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: context.colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text("Added".tl, style: ts.s12),
-                  ),
-              ],
-            ),
+            title: _folderTitle(name, isAdded),
             trailing: (_itemLoading[id] ?? false)
                 ? const SizedBox(
                     width: 20,
@@ -480,12 +404,11 @@ class _NetworkSectionState extends State<NetworkFavoriteSection> {
 
 class _LocalSection extends StatefulWidget {
   const _LocalSection({
+    super.key,
     required this.cid,
     required this.type,
     required this.favoriteItem,
     this.updateTime,
-    required this.localFolders,
-    required this.added,
     required this.onFavorite,
     this.headers = const [],
     this.footers = const [],
@@ -495,8 +418,6 @@ class _LocalSection extends StatefulWidget {
   final ComicType type;
   final FavoriteItem favoriteItem;
   final String? updateTime;
-  final List<String> localFolders;
-  final List<String> added;
   final void Function(bool) onFavorite;
   final List<Widget> headers, footers;
 
@@ -515,12 +436,10 @@ class _LocalSectionState extends State<_LocalSection> {
   bool get _current =>
       _store.isCurrent && _manager.connectionGeneration == _generation;
 
-  void _refreshFolders() {
-    if (!mounted || !_current) return;
-    setState(() {
-      _tree = _manager.folderTree;
-      localAdded = _manager.find(widget.cid, widget.type).toSet();
-    });
+  void _readFolders() {
+    final folders = _manager.foldersForComic(widget.cid, widget.type);
+    _tree = folders.tree;
+    localAdded = folders.added;
   }
 
   Future<void> changeFavorite(String folder, bool remove) async {
@@ -549,10 +468,8 @@ class _LocalSectionState extends State<_LocalSection> {
           );
         }
       });
-      if (!mounted || !sameTarget()) return;
-      setState(() {
-        localAdded = manager.find(target.cid, target.type).toSet();
-      });
+      if (!mounted || !sameTarget() || !_current) return;
+      setState(_readFolders);
       target.onFavorite(localAdded.isNotEmpty);
       if (owner.mounted &&
           route?.isCurrent != false &&
@@ -577,8 +494,7 @@ class _LocalSectionState extends State<_LocalSection> {
     _store = FavoritesScope.capture(context);
     _manager = _store.manager;
     _generation = _manager.connectionGeneration;
-    _tree = _manager.folderTree;
-    localAdded = widget.added.toSet();
+    _readFolders();
   }
 
   @override
@@ -597,62 +513,64 @@ class _LocalSectionState extends State<_LocalSection> {
                     widget.type != target.type) {
                   return;
                 }
-                _refreshFolders();
+                if (_current) setState(_readFolders);
               },
             );
           };
-    final surface = context.colorScheme.surface;
-    return Scaffold(
-      // Prism owns keyboard lift and consumes the sheet's safe area.
-      resizeToAvoidBottomInset: !MobileUi.enabledOf(context),
-      backgroundColor: surface,
-      appBar: Appbar(
-        backgroundColor: surface,
-        title: Text('Favorite'.tl),
-        actions: [
-          if (MobileUi.enabledOf(context))
-            MobileToolbarButton(
+    final mobile = MobileUi.enabledOf(context);
+    final browser = FavoriteFolderBrowser(
+      primary: mobile,
+      searchTrailing: mobile
+          ? MobileToolbarButton(
               key: createKey,
               label: 'New Folder'.tl,
               icon: createIcon,
               onPressed: createFolder,
             )
-          else
-            IconButton(
-              key: createKey,
-              tooltip: 'New Folder'.tl,
-              icon: createIcon,
-              onPressed: createFolder,
-            ),
-        ],
-      ),
-      body: FavoriteFolderBrowser(
-        primary: MobileUi.enabledOf(context),
-        tree: _tree,
-        selected: Set.of(localAdded),
+          : null,
+      tree: _tree,
+      selected: localAdded,
+      enabled: !saving && _current,
+      onSelected: (folder) =>
+          changeFavorite(folder, localAdded.contains(folder)),
+      trailingBuilder: (folder) => _HoverButton(
+        isFavorite: localAdded.contains(folder),
         enabled: !saving && _current,
-        onSelected: (folder) =>
-            changeFavorite(folder, localAdded.contains(folder)),
-        trailingBuilder: (folder) => _HoverButton(
-          isFavorite: localAdded.contains(folder),
-          enabled: !saving && _current,
-          onTap: () => changeFavorite(folder, localAdded.contains(folder)),
-        ),
-        headers: [
-          ...widget.headers,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Text(
-              'Local Favorites'.tl,
-              style: ts.s14.copyWith(
-                fontWeight: FontWeight.w600,
-                color: context.colorScheme.primary,
-              ),
+        onTap: () => changeFavorite(folder, localAdded.contains(folder)),
+      ),
+      headers: [
+        ...widget.headers,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Text(
+            'Local Favorites'.tl,
+            style: ts.s14.copyWith(
+              fontWeight: FontWeight.w600,
+              color: context.colorScheme.primary,
             ),
           ),
+        ),
+      ],
+      footers: widget.footers,
+    );
+    // The phone sheet owns the handle, safe area and keyboard lift.
+    if (mobile) return browser;
+    final surface = context.colorScheme.surface;
+    return Scaffold(
+      backgroundColor: surface,
+      appBar: Appbar(
+        backgroundColor: surface,
+        title: Text('Favorite'.tl),
+        actions: [
+          IconButton(
+            key: createKey,
+            tooltip: 'New Folder'.tl,
+            icon: createIcon,
+            onPressed: createFolder,
+          ),
         ],
-        footers: widget.footers,
       ),
+      body: browser,
     );
   }
 }

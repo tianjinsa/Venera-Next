@@ -79,8 +79,8 @@ class FavoritesRepository {
   });
 
   FavoriteFolderTree folderTree() {
-    final names = _storedFolderNames();
     if (!_hasHierarchy) return FavoriteFolderTree.flat(folderNames());
+    final names = _storedFolderNames().toSet();
     final rows = db.select(
       'SELECT folder_name, order_value, folder_id, parent_id FROM folder_order;',
     );
@@ -178,11 +178,11 @@ class FavoritesRepository {
       throw const FormatException('Invalid favorite folder name');
     }
     final hierarchical = _hasHierarchy;
-    if (parentId != null &&
-        (!hierarchical ||
-            folderTree().identified(parentId) == null ||
-            folderTree().identified(parentId)!.parentId != null)) {
-      throw StateError('Parent must be a first-level favorite folder');
+    if (parentId != null) {
+      final parent = hierarchical ? folderTree().identified(parentId) : null;
+      if (parent == null || parent.parentId != null) {
+        throw StateError('Parent must be a first-level favorite folder');
+      }
     }
     db.execute('''
       CREATE TABLE ${_table(folder)} (

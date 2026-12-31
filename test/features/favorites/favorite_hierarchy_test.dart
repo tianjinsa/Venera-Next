@@ -34,6 +34,20 @@ void main() {
     );
   }
 
+  test('folder lists are immutable and reused within a single snapshot', () {
+    seed();
+    final tree = repository.folderTree();
+    final parent = tree.named('Parent')!;
+    final children = tree.childrenOf(parent.id);
+    expect(tree.roots, same(tree.roots));
+    expect(tree.childrenOf(parent.id), same(children));
+    expect(() => children.clear(), throwsUnsupportedError);
+    expect(() => tree.roots.clear(), throwsUnsupportedError);
+    repository.createFolder('Second child', parentId: parent.id);
+    expect(tree.childrenOf(parent.id), hasLength(1));
+    expect(repository.folderTree().childrenOf(parent.id), hasLength(2));
+  });
+
   test(
     'legacy migration preserves effective order, content, links and time',
     () {

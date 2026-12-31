@@ -275,7 +275,7 @@ void main() {
   });
 
   testWidgets(
-    'detail sheet keeps a solid header, keyboard-safe search and selection',
+    'detail sheet shares one surface and keeps create beside the search',
     (tester) async {
       tester.view
         ..devicePixelRatio = 1
@@ -288,6 +288,7 @@ void main() {
       appdata.settings['autoCloseFavoritePanel'] = false;
       await tester.pumpWidget(
         MaterialApp(
+          theme: ThemeData.dark(),
           localizationsDelegates: const [MobileUiLocalizations.delegate],
           builder: (_, child) => MobileUiTheme(glass: 'off', child: child!),
           home: Builder(
@@ -306,13 +307,29 @@ void main() {
       final sheet = find.byKey(const ValueKey('mobile-large-sheet-surface'));
       expect(sheet, findsOneWidget);
       final browser = find.byType(FavoriteFolderBrowser);
-      final scaffold = tester.widget<Scaffold>(
-        find.ancestor(of: browser, matching: find.byType(Scaffold)).first,
+      final surface = Theme.of(tester.element(browser)).colorScheme.surface;
+      expect(tester.widget<Material>(sheet).color, surface);
+      expect(
+        find.descendant(of: sheet, matching: find.byType(Appbar)),
+        findsNothing,
+      );
+      expect(find.text('Favorite'), findsNothing);
+      final create = find.byKey(const ValueKey('comic-favorite-new-folder'));
+      final search = find.byKey(const ValueKey('favorite-folder-search'));
+      expect(
+        tester.getCenter(create).dy,
+        closeTo(tester.getCenter(search).dy, 1),
       );
       expect(
-        (scaffold.appBar as Appbar).backgroundColor,
-        scaffold.backgroundColor,
+        tester.getRect(create).left,
+        greaterThan(tester.getRect(search).right),
       );
+      await tester.tap(create);
+      await tester.pumpAndSettle();
+      expect(find.byType(CreateFavoriteFolderDialog), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
       await tester.enterText(find.byType(EditableText), 'Folder 13');
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
@@ -321,6 +338,7 @@ void main() {
         lessThanOrEqualTo(544),
       );
       expect(find.text('Folder 14'), findsNothing);
+      expect(create.hitTestable(), findsOneWidget);
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Folder 13'));
@@ -1066,6 +1084,69 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'narrow mobile favorite sheet wraps a long network name and keeps local actions reachable',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(320, 740);
+      addTearDown(tester.view.reset);
+      final name = List.filled(4, 'Remote folder').join(' ');
+      final source = _Source(
+        network: FavoriteData(
+          key: 'qa-network',
+          title: 'Remote',
+          multiFolder: true,
+          loadComic: null,
+          loadNext: null,
+          loadFolders: ([id]) async => Res({'one': name}, subData: ['one']),
+          addOrDelFavorite: (_, _, _, _) async => const Res(true),
+        ),
+      );
+      _registerSource(source);
+      final host = _FolderCreationHost();
+      await host.mount(tester, folders: ['Local folder']);
+      appdata.settings[FavoritePreferences.localFavoritesFirst.key] = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [MobileUiLocalizations.delegate],
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.5)),
+            child: MobileUiTheme(glass: 'off', child: child!),
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () =>
+                    showComicFavoriteSheet(context, _detailPanel(source)),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text(name), findsOneWidget);
+      expect(find.byTooltip(name), findsOneWidget);
+      expect(tester.widget<Text>(find.text(name)).maxLines, 2);
+      expect(find.text('Added'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Network Favorites')).dy,
+        lessThan(tester.getTopLeft(find.text('Local Favorites')).dy),
+      );
+      final button = find.byKey(const ValueKey('comic-favorite-new-folder'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      expect(button.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    },
+  );
 
   for (final localFirst in [false, true]) {
     testWidgets(

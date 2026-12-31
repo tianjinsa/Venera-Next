@@ -937,6 +937,18 @@ class LocalFavoritesManager with ChangeNotifier, BatchedNotifications {
   List<String> find(String id, ComicType type) =>
       _repository.findFolders(folderNames, id, type.value);
 
+  /// The picker needs both the hierarchy and membership for the same comic.
+  /// Read the catalog once, even when the identity index is still warming up.
+  ({FavoriteFolderTree tree, Set<String> added}) foldersForComic(
+    String id,
+    ComicType type,
+  ) {
+    final tree = folderTree;
+    final names = tree.flattened.map((folder) => folder.name);
+    final added = _repository.findFolders(names, id, type.value);
+    return (tree: tree, added: added.toSet());
+  }
+
   Future<List<String>> findWithModel(FavoriteItem item) {
     final id = item.id;
     final type = item.type;

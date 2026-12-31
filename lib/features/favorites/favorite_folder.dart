@@ -36,11 +36,13 @@ class FavoriteFolderTree {
       }
       (_children[folder.parentId] ??= []).add(folder);
     }
-    for (final siblings in _children.values) {
+    for (final entry in _children.entries) {
+      final siblings = entry.value;
       siblings.sort((a, b) {
         final order = a.order.compareTo(b.order);
         return order == 0 ? a.name.compareTo(b.name) : order;
       });
+      _children[entry.key] = List.unmodifiable(siblings);
     }
   }
 
@@ -57,8 +59,7 @@ class FavoriteFolderTree {
   FavoriteFolder? named(String name) => _byName[name];
   FavoriteFolder? identified(String id) => _byId[id];
 
-  List<FavoriteFolder> childrenOf(String? id) =>
-      List.unmodifiable(_children[id] ?? const <FavoriteFolder>[]);
+  List<FavoriteFolder> childrenOf(String? id) => _children[id] ?? const [];
 
   List<FavoriteFolder> get roots => childrenOf(null);
 

@@ -30,6 +30,7 @@ class FavoriteFolderBrowser extends StatefulWidget {
     this.checkboxes = false,
     this.countFor,
     this.trailingBuilder,
+    this.searchTrailing,
     this.headers = const [],
     this.footers = const [],
     this.trailingSlivers = const [],
@@ -48,6 +49,9 @@ class FavoriteFolderBrowser extends StatefulWidget {
   final bool checkboxes;
   final int Function(String)? countFor;
   final Widget Function(String)? trailingBuilder;
+
+  /// An action that stays beside the local folder search while scrolling.
+  final Widget? searchTrailing;
   final List<Widget> headers;
   final List<Widget> footers;
   final List<Widget> trailingSlivers;
@@ -67,6 +71,7 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
   final _search = TextEditingController();
   final _searchAnchor = GlobalKey();
   final _expanded = <String>{};
+  final _searchLabels = <String, String>{};
   String _query = '';
 
   @override
@@ -85,6 +90,7 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
   @override
   void didUpdateWidget(FavoriteFolderBrowser oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.tree, widget.tree)) _searchLabels.clear();
     if (!oldWidget.selected.containsAll(widget.selected) ||
         widget.selected.any(
           (name) =>
@@ -105,7 +111,7 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
     final query = value.trim().toLowerCase();
     if (_query == query) return;
     setState(() => _query = query);
-    if (!widget.mobileSheetRows || query.isEmpty) return;
+    if (query.isEmpty || _searchAnchor.currentContext == null) return;
     // The keyboard can leave only the group heading below the search box.
     // Reveal the field at the top of this list after filtering and layout,
     // without moving the surrounding sheet or taking focus from the editor.
@@ -188,6 +194,9 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
         return prism.SearchField(
           key: const ValueKey('favorite-folder-search'),
           controller: _search,
+          fill: widget.searchTrailing == null
+              ? null
+              : Theme.of(context).colorScheme.surfaceContainer,
           hintText: 'Search local folders'.tl,
           onChanged: _updateQuery,
         );
@@ -233,10 +242,20 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
     );
   }
 
-  List<FavoriteFolder> _visibleChildren(FavoriteFolder root) => [
-    for (final child in widget.tree.childrenOf(root.id))
-      if (!widget.hidden.contains(child.name)) child,
-  ];
+  List<FavoriteFolder> _visibleChildren(FavoriteFolder root) {
+    final children = widget.tree.childrenOf(root.id);
+    if (widget.hidden.isEmpty) return children;
+    return [
+      for (final child in children)
+        if (!widget.hidden.contains(child.name)) child,
+    ];
+  }
+
+  bool _matches(FavoriteFolder folder) =>
+      (_searchLabels[folder.id] ??= widget.tree
+              .label(folder.name)
+              .toLowerCase())
+          .contains(_query);
 
   VoidCallback? _mobileSelection(FavoriteFolder folder) {
     if (!widget.enabled ||
@@ -271,23 +290,29 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
     final tree = widget.tree;
     final mobileRows = widget.mobileSheetRows && MobileUi.enabledOf(context);
     for (final root in tree.roots) {
-      final children = _visibleChildren(root);
-      if (widget.hidden.contains(root.name) && children.isEmpty) continue;
-      final matches = children
-          .where(
-            (child) => tree.label(child.name).toLowerCase().contains(_query),
-          )
-          .toList();
-      if (_query.isNotEmpty &&
-          !root.name.toLowerCase().contains(_query) &&
-          matches.isEmpty) {
+      if (_query.isEmpty) {
+        final expanded = !mobileRows && _expanded.contains(root.id);
+        if (widget.hidden.contains(root.name) &&
+            _visibleChildren(root).isEmpty) {
+          continue;
+        }
+        rows.add(root);
+        if (expanded) rows.addAll(_visibleChildren(root));
         continue;
       }
-      rows.add(root);
-      if (_query.isNotEmpty) {
-        rows.addAll(matches);
-      } else if (!mobileRows && _expanded.contains(root.id)) {
+      final children = _visibleChildren(root);
+      if (widget.hidden.contains(root.name) && children.isEmpty) continue;
+      if (_matches(root)) {
+        rows.add(root);
         rows.addAll(children);
+        continue;
+      }
+      var showParent = true;
+      for (final child in children) {
+        if (!_matches(child)) continue;
+        if (showParent) rows.add(root);
+        showParent = false;
+        rows.add(child);
       }
     }
     final rowIndexes = mobileRows
@@ -296,12 +321,23 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
               'favorite-folder-${rows[i].id}': i,
           }
         : null;
+    final pinSearch = mobileRows || widget.searchTrailing != null;
+    final field = _buildSearch(context);
+    final action = widget.searchTrailing;
     final search = Padding(
-      key: mobileRows ? _searchAnchor : null,
+      key: pinSearch ? _searchAnchor : null,
       padding: mobileRows
           ? const EdgeInsets.symmetric(horizontal: 5, vertical: 8)
           : const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      child: _buildSearch(context),
+      child: action == null
+          ? field
+          : Row(
+              children: [
+                Expanded(child: field),
+                const SizedBox(width: 8),
+                action,
+              ],
+            ),
     );
     return CustomScrollView(
       primary: widget.primary,
@@ -312,12 +348,14 @@ class _FavoriteFolderBrowserState extends State<FavoriteFolderBrowser> {
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverList.list(children: widget.headers),
-              if (mobileRows)
+              if (pinSearch)
                 PinnedHeaderSliver(
                   child: ColoredBox(
-                    color: prism.SurfaceLevel.page.colorOf(
-                      prism.Theme.of(context).colorScheme,
-                    ),
+                    color: mobileRows
+                        ? prism.SurfaceLevel.page.colorOf(
+                            prism.Theme.of(context).colorScheme,
+                          )
+                        : Theme.of(context).colorScheme.surface,
                     child: search,
                   ),
                 )

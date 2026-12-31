@@ -12,6 +12,7 @@ import 'package:prism_ui/theme_data.dart' as prism show Theme;
 prism.SnapSheetRoute<T> mobileLargeSheetRoute<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool useMaterialSurface = false,
   VoidCallback? onDispose,
 }) => _MobileLargeSheetRoute<T>(
   sheetBarrierColor: prism.Theme.of(context).colorScheme.modalScrim,
@@ -22,7 +23,12 @@ prism.SnapSheetRoute<T> mobileLargeSheetRoute<T>({
     automaticallyInheritForPlatforms: TargetPlatform.values.toSet(),
     child: Material(
       key: const ValueKey('mobile-large-sheet-surface'),
-      type: MaterialType.transparency,
+      // Material content may use a different palette than Prism. Paint all
+      // the way behind the handle and bottom inset with the same surface.
+      type: useMaterialSurface
+          ? MaterialType.canvas
+          : MaterialType.transparency,
+      color: useMaterialSurface ? Theme.of(context).colorScheme.surface : null,
       child: SafeArea(
         top: false,
         child: Column(
@@ -43,9 +49,16 @@ prism.SnapSheetRoute<T> mobileLargeSheetRoute<T>({
 Future<T?> showMobileLargeSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool useMaterialSurface = false,
 }) => prism
     .sheetNavigatorOf(context)
-    .push<T>(mobileLargeSheetRoute<T>(context: context, builder: builder));
+    .push<T>(
+      mobileLargeSheetRoute<T>(
+        context: context,
+        builder: builder,
+        useMaterialSurface: useMaterialSurface,
+      ),
+    );
 
 class _MobileLargeSheetRoute<T> extends prism.SnapSheetRoute<T> {
   _MobileLargeSheetRoute({
