@@ -1,4 +1,4 @@
-# 迁移保留的性能与数据约束（O01–O17）
+# 迁移保留的性能与数据约束（O01–O18）
 
 [登记表索引](../branch-change-register.md) · [迁移与验证](../migration.md)
 
@@ -21,5 +21,6 @@
 | O15 | 自动追更只加载未检查或已满 24 小时的记录，预览和手动检查仍读全部。按来源队首和原始位置调度，保留限流、取消、退出及数据库代际保护。已移除的来源单独报告错误。更新列表、单本定位和 CLI 输出保留漫画来源及 ID。 | `lib/features/favorites/favorites_repository.dart`、`lib/features/follow_updates/follow_update_queue.dart`、`follow_updates_manager.dart`，`test/features/follow_updates/follow_updates_test.dart`、`follow_update_queue_test.dart`、`test/features/favorites/favorites_manager_test.dart` |
 | O16 | 聚合搜索沿用 O05 的关键词和作者规则，切换规则直接按原结果重筛，切词和退出取消旧查询。结果页移除漫画多选和批量收藏，保留单本菜单。手机和桌面的源筛选多选每次构建只解析一次，写回有序键数组。输入联想只在同一词典、同一输入框、已完整查出的前缀上复筛，达到上限时重新查词。 | `lib/features/search/aggregated_search_page.dart`、`search_page.dart`、`lib/features/comic_source/source.dart`，`test/features/search/mobile_search_results_test.dart`、`mobile_search_option_test.dart`、`search_result_page.dart`、`tag_suggestions_test.dart`、`lib/features/comic_source/tags_translation.dart` |
 | O17 | 图片收藏按章计数，排序键仅本轮有效。大库在历史队列内等待读取和关闭，统计逐本汇总，连续刷新只发布最新结果。按来源和漫画分组删除，同一事务保留章节 ID 与重复页语义。列表与画廊按像素密度解码预览，滚动期间复用可见网格项，横向列表按固定格宽定位，原图查看、保存及磁盘缓存保持原样。 | `lib/features/history/image_favorites_repository.dart`、`image_favorites_statistics.dart`、`image_favorites_provider.dart`、`lib/features/image_favorites/`、`test/features/history/image_favorites_admission_test.dart`、`image_favorites_repository_test.dart`、`image_favorites_thumbnail_test.dart`、`test/features/image_favorites/` |
+| O18 | 图片下载按来源顺序预取，已写完的连续页共用断点。请求未完成或有错时保留原位置和重试策略。归档分段串行写入并保留续传格式。进度只刷新当前行与控制栏，封面按显示密度解码。下载选择保留点击顺序和缺页，打开本地漫画时历史优先，分组回退到最后一个命中组的首个已下载章节。 | `lib/features/local_comics/images_download_task.dart`、`downloading_page.dart`、`local_reading.dart`、`lib/network/file_downloader.dart`、`lib/features/comic_details/actions.dart`，`test/features/local_comics/download_task_test.dart`、`downloading_page_test.dart`、`local_reading_test.dart`、`test/network/file_downloader_test.dart`、`test/features/comic_details/chapter_download_selection_test.dart` |
 
 省略目录的历史文件位于 `lib/features/history/`；同一测试单元内省略目录的文件沿用该单元第一个测试的目录。
