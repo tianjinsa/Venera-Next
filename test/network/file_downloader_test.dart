@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +42,47 @@ void main() {
     expect(savedBytes, bytes);
     expect(File('$savePath.download').existsSync(), isFalse);
   });
+
+  test(
+    'resumed large ranges preserve completed bytes and the short tail',
+    () async {
+      const blockSize = 256 * 1024;
+      const prefix = 137;
+      final bytes = Uint8List(2 * blockSize + 317);
+      for (var i = 0; i < bytes.length; i++) {
+        bytes[i] = i % 251;
+      }
+      final dir = Directory.systemTemp.createTempSync('venera-resume-');
+      final server = await _serveBytes(bytes, failRangeStarts: {0, blockSize});
+      addTearDown(() async {
+        await server.close(force: true);
+        dir.deleteSync(recursive: true);
+      });
+      final file = File('${dir.path}/book.zip');
+      final partial = Uint8List(bytes.length)
+        ..setRange(0, prefix, bytes)
+        ..setRange(blockSize, 2 * blockSize, bytes, blockSize);
+      await file.writeAsBytes(partial);
+      final status = File('${file.path}.download');
+      await status.writeAsString(
+        [
+          '0-$blockSize-$prefix',
+          '$blockSize-${2 * blockSize}-$blockSize',
+          '${2 * blockSize}-${bytes.length}-0',
+        ].join('\n'),
+      );
+      final downloader = FileDownloader(
+        'http://127.0.0.1:${server.port}/book.zip',
+        file.path,
+      );
+      final progress = await downloader.start().toList();
+      expect(progress.first.downloadedBytes, blockSize + prefix);
+      expect(progress.last.isFinished, isTrue);
+      expect(progress.last.downloadedBytes, bytes.length);
+      expect(await file.readAsBytes(), bytes);
+      expect(status.existsSync(), isFalse);
+    },
+  );
 
   test('FileDownloader forwards range errors and closes file handle', () async {
     final dir = Directory.systemTemp.createTempSync('venera-downloader-');

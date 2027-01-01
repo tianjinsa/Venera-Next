@@ -295,26 +295,24 @@ class FileDownloader {
       throw Exception("Failed to block $start-$end");
     }
 
-    var buffer = <int>[];
-    await for (var data in res.data!.stream) {
+    // Keep the response's typed chunks. A single large chunk can go straight
+    // to the serialized writer without expanding every byte into a List<int>.
+    final buffer = BytesBuilder(copy: false);
+    await for (final data in res.data!.stream) {
       if (_canceled) return;
-      buffer.addAll(data);
+      if (data.isEmpty) continue;
+      buffer.add(data);
       if (buffer.length > 16 * 1024) {
-        await _writeBlockBuffer(block, buffer);
+        await _writeBlockBuffer(block, buffer.takeBytes());
       }
     }
 
     if (buffer.isNotEmpty) {
-      await _writeBlockBuffer(block, buffer);
+      await _writeBlockBuffer(block, buffer.takeBytes());
     }
   }
 
-  Future<void> _writeBlockBuffer(_DownloadBlock block, List<int> buffer) {
-    if (buffer.isEmpty) {
-      return Future.value();
-    }
-    final bytes = Uint8List.fromList(buffer);
-    buffer.clear();
+  Future<void> _writeBlockBuffer(_DownloadBlock block, Uint8List bytes) {
     return _enqueueWrite(() async {
       if (_canceled || _file == null) {
         return;
