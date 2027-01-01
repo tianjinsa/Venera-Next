@@ -10,30 +10,42 @@ LocalReadingStart resolveLocalReadingStart({
   int? historyPage,
   int? historyGroup,
 }) {
+  if (chapters == null ||
+      (historyChapter != null &&
+          (!chapters.isGrouped || historyGroup != null))) {
+    return (chapter: historyChapter, page: historyPage, group: historyGroup);
+  }
+
+  late final downloaded = downloadedChapters.toSet();
+  int? firstMatch(Iterable<String> ids) {
+    var index = 0;
+    for (final id in ids) {
+      index++;
+      if (downloaded.contains(id)) return index;
+    }
+    return null;
+  }
+
   int? firstDownloadedChapter;
   int? firstDownloadedGroup;
-  if (downloadedChapters.isNotEmpty && chapters != null) {
+  if (downloadedChapters.isNotEmpty) {
     if (chapters.isGrouped) {
-      // Preserve the existing group selection rule during structural migration:
-      // the first downloaded chapter in the last matching group wins.
-      for (var i = 0; i < chapters.groupCount; i++) {
-        final keys = chapters.getGroupByIndex(i).keys.toList();
-        for (var j = 0; j < keys.length; j++) {
-          if (downloadedChapters.contains(keys[j])) {
-            firstDownloadedChapter = j + 1;
-            firstDownloadedGroup = i + 1;
-            break;
-          }
+      // Preserve the first downloaded chapter in the last matching group.
+      for (final (index, name) in chapters.groups.indexed) {
+        final match = firstMatch(chapters.getGroup(name).keys);
+        if (match != null) {
+          firstDownloadedChapter = match;
+          firstDownloadedGroup = index + 1;
         }
       }
     } else {
-      final keys = chapters.allChapters.keys.toList();
-      for (var i = 0; i < keys.length; i++) {
-        if (downloadedChapters.contains(keys[i])) {
-          firstDownloadedChapter = i + 1;
-          break;
-        }
-      }
+      final ids = chapters.allChapters.keys;
+      // Most complete books start on the first page. Avoid indexing every
+      // download for a single successful lookup.
+      firstDownloadedChapter =
+          ids.isNotEmpty && downloadedChapters.contains(ids.first)
+          ? 1
+          : firstMatch(ids);
     }
   }
   return (

@@ -22,6 +22,31 @@ void main() {
     expect(start, (chapter: 2, page: 17, group: 3));
   });
 
+  test('partial history fills only the absent grouped position', () {
+    const chapters = ComicChapters.grouped({
+      'one': {'duplicate': 'A'},
+      'empty': {},
+      'three': {'before': 'B', 'duplicate': 'C'},
+      'other': {'after': 'D'},
+    });
+    for (final historyChapter in [null, 7]) {
+      for (final historyGroup in [null, 4]) {
+        final start = resolveLocalReadingStart(
+          chapters: chapters,
+          downloadedChapters: ['duplicate', 'duplicate'],
+          historyChapter: historyChapter,
+          historyGroup: historyGroup,
+          historyPage: 17,
+        );
+        expect(start, (
+          chapter: historyChapter ?? 2,
+          page: 17,
+          group: historyGroup ?? 3,
+        ));
+      }
+    }
+  });
+
   test('missing chapter metadata leaves reader defaults intact', () {
     expect(resolveLocalReadingStart(chapters: null, downloadedChapters: []), (
       chapter: null,

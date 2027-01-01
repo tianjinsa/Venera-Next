@@ -344,21 +344,20 @@ abstract mixin class ComicPageActions {
         final chapterTitles = List<String>.unmodifiable(
           target.chapters!.titles,
         );
-        var downloaded = <int>[];
-        var localComic = library.find(target.id, target.comicType);
+        final localComic = library.find(target.id, target.comicType);
+        final downloaded = <int>{};
         if (localComic != null) {
-          for (int i = 0; i < chapterIds.length; i++) {
-            if (localComic.downloadedChapters.contains(chapterIds[i]) &&
-                !localComic.incompleteChapters.containsKey(chapterIds[i])) {
-              downloaded.add(i);
-            }
+          final complete = localComic.downloadedChapters.toSet()
+            ..removeAll(localComic.incompleteChapters.keys);
+          for (var i = 0; i < chapterIds.length; i++) {
+            if (complete.contains(chapterIds[i])) downloaded.add(i);
           }
         }
         final selected = await showSideBar<List<int>>(
           owner,
           _SelectDownloadChapter(
             chapterTitles,
-            List<int>.unmodifiable(downloaded),
+            downloaded,
             isCurrent: () =>
                 owner.mounted && admission.active && isComicActive(target),
           ),
@@ -578,7 +577,7 @@ class _SelectDownloadChapter extends StatefulWidget {
   });
 
   final List<String> eps;
-  final List<int> downloadedEps;
+  final Set<int> downloadedEps;
   final bool Function() isCurrent;
 
   @override
@@ -586,7 +585,7 @@ class _SelectDownloadChapter extends StatefulWidget {
 }
 
 class _SelectDownloadChapterState extends State<_SelectDownloadChapter> {
-  List<int> selected = [];
+  final selected = <int>{};
   WindowSelectionTask? _owner;
   NavigatorState? _navigator;
   Object _generation = Object();
@@ -607,7 +606,7 @@ class _SelectDownloadChapterState extends State<_SelectDownloadChapter> {
         oldWidget.downloadedEps != widget.downloadedEps ||
         oldWidget.isCurrent != widget.isCurrent) {
       _generation = Object();
-      selected = [];
+      selected.clear();
     }
   }
 
@@ -619,7 +618,7 @@ class _SelectDownloadChapterState extends State<_SelectDownloadChapter> {
       Navigator.maybeOf(context) == _navigator &&
       widget.isCurrent();
 
-  void _submit(Object generation, List<int> selection) {
+  void _submit(Object generation, Iterable<int> selection) {
     if (!_canSelect(generation)) return;
     _confirming = true;
     try {

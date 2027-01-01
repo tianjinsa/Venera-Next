@@ -275,7 +275,9 @@ void main() {
       final result = host.actions.download();
       await host.actions.download();
       await pumpSidebar(tester);
+      _chapter(tester, 'Chapter ten').onChanged!(true);
       _chapter(tester, 'Bonus chapter').onChanged!(true);
+      _chapter(tester, 'Chapter ten').onChanged!(false);
       _chapter(tester, 'Chapter ten').onChanged!(true);
       await pumpSidebar(tester);
       _selected(tester)();
@@ -291,7 +293,7 @@ void main() {
     },
   );
 
-  testWidgets('Download All excludes already downloaded chapter IDs', (
+  testWidgets('Download All excludes complete IDs and includes missing pages', (
     tester,
   ) async {
     final host = _Host();
@@ -307,12 +309,17 @@ void main() {
         chapters: comic.chapters,
         cover: '',
         comicType: comic.comicType,
-        downloadedChapters: const ['two'],
+        downloadedChapters: const ['two', 'ten', 'two'],
+        incompleteChapters: {
+          'ten': IncompleteChapter(pageCount: 3, missing: [2]),
+        },
         createdAt: DateTime.utc(2026, 10, 8),
       ),
     );
     final result = host.actions.download();
     await pumpSidebar(tester);
+    expect(_chapter(tester, 'Chapter ten').value, isFalse);
+    expect(_chapter(tester, 'Chapter ten').onChanged, isNotNull);
     expect(_chapter(tester, 'Chapter two').value, isTrue);
     expect(_chapter(tester, 'Chapter two').onChanged, isNull);
     _all(tester)();
