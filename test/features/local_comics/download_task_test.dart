@@ -35,6 +35,110 @@ void main() {
     LocalManager.current?.dispose();
   });
 
+  for (final skip in [false, true]) {
+    test(
+      'prefetch checkpoints stop at gaps and failures (skip: $skip)',
+      () async {
+        appdata.settings['downloadThreads'] = 3;
+        final root = Directory.systemTemp.createTempSync('download-prefix-');
+        final storage = _TaskStorage(root.path);
+        final first = Completer<void>();
+        final bytes = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6uwAAAABJRU5ErkJggg==',
+        );
+        final calls = <String>[];
+        final checkpoints = <(int, int, int)>[];
+        final task = ImagesDownloadTask.fromJson(
+          storage,
+          {
+            'type': 'ImagesDownloadTask',
+            'source': sourceKey,
+            'comicId': 'archive',
+            'comic': {
+              ..._archiveComic(sourceKey).toJson(),
+              'chapters': {
+                'past': 'Past',
+                'a/b': 'Current',
+                'empty': 'Empty',
+                'end': 'Last',
+              },
+            },
+            'chapters': null,
+            'path': root.path,
+            'cover': 'file://cover.png',
+            'images': {
+              'past': ['past'],
+              'a/b': ['saved', 'slow', 'second', 'bad', 'fourth', 'fifth'],
+              'empty': <String>[],
+              'end': ['last'],
+            },
+            'downloadedCount': 2,
+            'totalCount': 8,
+            'chapter': 1,
+            'index': 1,
+            'skipUnavailableImages': skip,
+          },
+          loadImage: (image, _, _, _) async* {
+            calls.add(image);
+            if (image == 'slow') await first.future;
+            if (image == 'bad') {
+              throw OperationFailure.message(
+                'unsupported',
+                kind: FailureKind.unsupported,
+              );
+            }
+            yield ImageDownloadProgress(
+              currentBytes: bytes.length,
+              totalBytes: bytes.length,
+              imageBytes: bytes,
+            );
+          },
+        )!;
+        storage.onSave = () {
+          final state = task.toJson();
+          checkpoints.add((
+            state['chapter'] as int,
+            state['index'] as int,
+            state['downloadedCount'] as int,
+          ));
+        };
+        addTearDown(() async {
+          if (!first.isCompleted) first.complete();
+          task.pause();
+          await task.pendingCleanup;
+          await task.debugResumeFuture;
+          task.dispose();
+          root.deleteSync(recursive: true);
+        });
+        task.resume();
+        await _waitFor(() => calls.length == 5 && task.tasks.length == 2);
+        expect(calls, ['slow', 'second', 'bad', 'fourth', 'fifth']);
+        expect(checkpoints, [(1, 1, 2)]);
+        expect(task.progress, 2 / 8);
+        expect(task.tasks.keys, [1, 3]);
+        first.complete();
+        await task.debugResumeFuture;
+        expect(checkpoints, [
+          (1, 1, 2),
+          (1, 3, 4),
+          if (skip) ...[(1, 6, 6), (3, 1, 7)],
+        ]);
+        expect(task.isError, !skip);
+        expect(task.isAwaitingMissingPages, skip);
+        expect(task.tasks, isEmpty);
+        expect(calls.where((value) => value == 'bad'), hasLength(1));
+        expect(File('${root.path}/a_b/5.png').readAsBytesSync(), bytes);
+        if (skip) {
+          expect(storage.comic!.incompleteChapters['a/b']!.missing, [3]);
+          expect(task.message, contains('Current: 4'));
+          expect(File('${root.path}/end/0.png').readAsBytesSync(), bytes);
+        } else {
+          expect(calls, isNot(contains('last')));
+        }
+      },
+    );
+  }
+
   test(
     'global skip default applies only to new tasks, not restored or overridden tasks',
     () {
@@ -2290,8 +2394,13 @@ class _TaskStorage implements DownloadTaskStorage {
   @override
   LocalComic? find(String id, ComicType type) => comic;
 
+  void Function()? onSave;
+
   @override
-  Future<void> saveCurrentDownloadingTasks() async => saves++;
+  Future<void> saveCurrentDownloadingTasks() async {
+    saves++;
+    onSave?.call();
+  }
 
   @override
   void completeTask(DownloadTask task) {

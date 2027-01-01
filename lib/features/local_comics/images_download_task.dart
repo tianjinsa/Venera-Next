@@ -92,29 +92,25 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     await _storage.saveCurrentDownloadingTasks();
   }
 
-  _ImageDownloadWrapper _createImageTask(String chapter, int index) {
+  Directory _chapterDirectory(String chapter) {
     final directory = Directory(
       comic!.chapters == null
           ? path!
           : FilePath.join(path!, localChapterDirectoryName(chapter)),
     );
     if (!directory.existsSync()) directory.createSync(recursive: true);
-    return _ImageDownloadWrapper(
-      this,
-      chapter,
-      _images![chapter]![index],
-      directory,
-      index,
-    );
+    return directory;
   }
 
-  String get _progressMessage => missingImageCount == 0
-      ? '$_downloadedCount/$_totalCount'
-      : 'Downloaded @a/@b; missing @c images'.tlParams({
-          'a': _downloadedCount,
-          'b': _totalCount,
-          'c': missingImageCount,
-        });
+  String get _progressMessage {
+    final missing = missingImageCount;
+    if (missing == 0) return '$_downloadedCount/$_totalCount';
+    return 'Downloaded @a/@b; missing @c images'.tlParams({
+      'a': _downloadedCount,
+      'b': _totalCount,
+      'c': missing,
+    });
+  }
 
   Future<bool> _retryMissingImages(int generation) async {
     // Retry only missing pages; completed files and chapter cursors stay intact.
@@ -123,7 +119,13 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
         for (final index in entry.value) (entry.key, index),
     ];
     for (final (chapter, index) in missing) {
-      final task = tasks[index] = _createImageTask(chapter, index);
+      final task = tasks[index] = _ImageDownloadWrapper(
+        this,
+        chapter,
+        _images![chapter]![index],
+        _chapterDirectory(chapter),
+        index,
+      );
       await task.wait();
       if (!_isCurrentRun(generation)) return false;
       tasks.remove(index);
@@ -225,13 +227,17 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
       ? 'Connection interrupted. Waiting to retry...'.tl
       : _message;
 
-  String get _incompleteMessage => [
-    'Waiting for missing pages. Downloaded pages are available in the local library.'
-        .tl,
-    _progressMessage,
-    for (final entry in _missingImages.entries)
-      '${comic!.chapters?.allChapters[entry.key] ?? title}: ${entry.value.map((index) => index + 1).join(', ')}',
-  ].join('\n');
+  String get _incompleteMessage {
+    // Grouped sources flatten their chapter map on every allChapters read.
+    final titles = comic!.chapters?.allChapters;
+    return [
+      'Waiting for missing pages. Downloaded pages are available in the local library.'
+          .tl,
+      _progressMessage,
+      for (final entry in _missingImages.entries)
+        '${titles?[entry.key] ?? title}: ${entry.value.map((index) => index + 1).join(', ')}',
+    ].join('\n');
+  }
 
   DownloadRetry? _retry;
 
@@ -307,10 +313,7 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
   /// Current downloading chapter, index of [_images]
   int _chapter = 0;
 
-  var tasks = <int, _ImageDownloadWrapper>{};
-
-  int get _maxConcurrentTasks =>
-      GlobalPreferenceStore(appdata.settings).network.downloadThreads;
+  final tasks = <int, _ImageDownloadWrapper>{};
 
   int _runGeneration = 0;
 
@@ -336,32 +339,66 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     }
   }
 
-  void _scheduleTasks() {
-    if (!_isRunning) return;
-    final generation = _runGeneration;
-    var images = _images![_images!.keys.elementAt(_chapter)]!;
-    var downloading = 0;
-    for (var i = _index; i < images.length; i++) {
-      if (downloading >= _maxConcurrentTasks) {
-        return;
+  Future<bool> _downloadChapter(String chapter, int generation) async {
+    final images = _images![chapter]!;
+    if (_index >= images.length) return true;
+    final directory = _chapterDirectory(chapter);
+    var next = _index;
+
+    // In [_index, next) only successful, fully written pages leave the map.
+    // Failed pages keep their slot and retry budget until the cursor reaches them.
+    void schedule() {
+      if (next >= images.length || !_isCurrentRun(generation)) return;
+      final limit = GlobalPreferenceStore(
+        appdata.settings,
+      ).read(NetworkPreferences.downloadThreads);
+      while (next < images.length && tasks.length < limit) {
+        final index = next++;
+        final task = tasks[index] = _ImageDownloadWrapper(
+          this,
+          chapter,
+          images[index],
+          directory,
+          index,
+        );
+        task.wait().then((done) {
+          if (!done.isComplete || !_isCurrentRun(generation)) return;
+          if (!identical(tasks[index], done)) return;
+          tasks.remove(index);
+          schedule();
+        });
       }
-      if (tasks[i] != null) {
-        if (!tasks[i]!.isComplete) {
-          downloading++;
-        }
-        // The main loop owns exhausted failures. Prefetch completion must not
-        // recreate a failed wrapper and silently reset its retry budget.
-        continue;
-      }
-      var task = _createImageTask(_images!.keys.elementAt(_chapter), i);
-      tasks[i] = task;
-      task.wait().then((task) {
-        if (task.isComplete && _isCurrentRun(generation)) {
-          _scheduleTasks();
-        }
-      });
-      downloading++;
     }
+
+    while (_index < images.length) {
+      schedule();
+      final current = tasks[_index];
+      if (current != null) {
+        await current.wait();
+        if (!_isCurrentRun(generation)) return false;
+        tasks.remove(_index);
+        if (current.error != null) {
+          Log.error("Download", current.error.toString());
+          if (!skipUnavailableImages || !current.canSkip) {
+            _setError("Error: ${current.error}");
+            return false;
+          }
+          (_missingImages[chapter] ??= {}).add(_index);
+          _index++;
+        }
+      }
+      // Persist the whole contiguous prefix immediately. Never wait for more
+      // pages to form a batch, or move the checkpoint past an unfinished page.
+      while (_index < next && !tasks.containsKey(_index)) {
+        _downloadedCount++;
+        _index++;
+      }
+      _message = _progressMessage;
+      notifyListeners();
+      await _storage.saveCurrentDownloadingTasks();
+      if (!_isCurrentRun(generation)) return false;
+    }
+    return true;
   }
 
   @override
@@ -508,10 +545,11 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
         final fetchedImages = <String, List<String>>{};
         var totalCount = 0;
         int cpCount = 0;
-        int totalCpCount =
-            chapters?.length ?? comic!.chapters!.allChapters.length;
-        for (var i in comic!.chapters!.allChapters.keys) {
-          if (chapters != null && !chapters!.contains(i)) {
+        final allChapters = comic!.chapters!.allChapters;
+        final selected = chapters?.toSet();
+        final totalCpCount = chapters?.length ?? allChapters.length;
+        for (final i in allChapters.keys) {
+          if (selected != null && !selected.contains(i)) {
             continue;
           }
           _message = "Fetching image list (@a/@b)...".tlParams({
@@ -548,35 +586,12 @@ class ImagesDownloadTask extends DownloadTask with _TransferSpeedMixin {
     }
 
     tasks.clear();
-    if (!await _retryMissingImages(generation)) return;
-    while (_chapter < _images!.length) {
-      var images = _images![_images!.keys.elementAt(_chapter)]!;
-      tasks.clear();
-      while (_index < images.length) {
-        _scheduleTasks();
-        var task = tasks[_index]!;
-        await task.wait();
-        if (!_isCurrentRun(generation)) {
-          return;
-        }
-        if (task.error != null) {
-          Log.error("Download", task.error.toString());
-          if (!skipUnavailableImages || !task.canSkip) {
-            _setError("Error: ${task.error}");
-            return;
-          }
-          (_missingImages[_images!.keys.elementAt(_chapter)] ??= {}).add(
-            _index,
-          );
-        } else {
-          _downloadedCount++;
-        }
-        _index++;
-        _message = _progressMessage;
-        notifyListeners();
-        await _storage.saveCurrentDownloadingTasks();
-        if (!_isCurrentRun(generation)) return;
-      }
+    if (!await _retryMissingImages(generation) || !_isCurrentRun(generation)) {
+      return;
+    }
+    for (final chapter in _images!.keys.skip(_chapter)) {
+      if (!await _downloadChapter(chapter, generation)) return;
+      if (!_isCurrentRun(generation)) return;
       _index = 0;
       _chapter++;
     }
