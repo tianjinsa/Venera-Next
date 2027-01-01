@@ -14,72 +14,46 @@ import 'package:venera_next/foundation/translations.dart';
 import 'package:venera_next/foundation/widget_utils.dart';
 import 'package:venera_next/routing/local_reading.dart';
 
-class DownloadingPage extends StatefulWidget {
+class DownloadingPage extends StatelessWidget {
   const DownloadingPage({super.key});
 
   @override
-  State<DownloadingPage> createState() => _DownloadingPageState();
-}
-
-class _DownloadingPageState extends State<DownloadingPage> {
-  DownloadTask? firstTask;
-
-  late final LocalManager manager = LocalManager();
-
-  @override
-  void initState() {
-    super.initState();
-    manager.addListener(update);
-    _syncFirstTask();
-  }
-
-  @override
-  void dispose() {
-    manager.removeListener(update);
-    firstTask?.removeListener(update);
-    super.dispose();
-  }
-
-  void _syncFirstTask() {
-    final currentFirstTask = manager.currentDownloadingTask;
-    if (!identical(currentFirstTask, firstTask)) {
-      firstTask?.removeListener(update);
-      firstTask = currentFirstTask;
-      firstTask?.addListener(update);
-    }
-  }
-
-  void update() {
-    _syncFirstTask();
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final manager = LocalManager();
     return PopUpWidgetScaffold(
       title: "",
-      body: ListView.builder(
-        itemCount: manager.downloadingTasks.length + 1,
-        itemBuilder: (BuildContext context, int i) {
-          if (i == 0) {
-            return buildTop();
-          }
-          i--;
-
-          return _DownloadTaskTile(
-            key: ValueKey(manager.downloadingTasks[i]),
-            task: manager.downloadingTasks[i],
-            manager: manager,
-          );
-        },
+      body: ListenableBuilder(
+        listenable: manager,
+        builder: (context, _) => ListView.builder(
+          itemCount: manager.downloadingTasks.length + 1,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              final first = manager.currentDownloadingTask;
+              if (first == null) return _buildTop(context, manager, null);
+              // Equal IDs can belong to distinct restored task instances.
+              return ListenableBuilder(
+                key: ObjectKey(first),
+                listenable: first,
+                builder: (context, _) => _buildTop(context, manager, first),
+              );
+            }
+            final task = manager.downloadingTasks[i - 1];
+            return _DownloadTaskTile(
+              key: ValueKey(task),
+              task: task,
+              manager: manager,
+            );
+          },
+        ),
       ),
     );
   }
 
-  Widget buildTop() {
-    var first = manager.currentDownloadingTask;
+  Widget _buildTop(
+    BuildContext context,
+    LocalManager manager,
+    DownloadTask? first,
+  ) {
     final speed = first?.speed ?? 0;
     final resumePending = manager.isDownloadResumePending;
     return Container(
@@ -214,13 +188,17 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
 
   @override
   Widget build(BuildContext context) {
+    final height =
+        136.0 *
+        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+          1.0,
+          double.infinity,
+        );
+    final cover = widget.task.cover;
+    final pixels = ((height - 16) * MediaQuery.devicePixelRatioOf(context))
+        .ceil();
     return Container(
-      height:
-          136 *
-          (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
-            1.0,
-            double.infinity,
-          ),
+      height: height,
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
       child: Row(
         children: [
@@ -232,10 +210,15 @@ class _DownloadTaskTileState extends State<_DownloadTaskTile> {
               color: context.colorScheme.primaryContainer,
             ),
             clipBehavior: Clip.antiAlias,
-            child: widget.task.cover == null
+            child: cover == null
                 ? null
                 : Image(
-                    image: CachedImageProvider(widget.task.cover!),
+                    image: ResizeImage(
+                      CachedImageProvider(cover),
+                      width: pixels,
+                      height: pixels,
+                      policy: ResizeImagePolicy.fit,
+                    ),
                     filterQuality: FilterQuality.medium,
                     fit: BoxFit.cover,
                   ),

@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:venera_next/features/local_comics/download_task.dart';
 import 'package:venera_next/features/local_comics/downloading_page.dart';
 import 'package:venera_next/features/local_comics/local.dart';
@@ -16,6 +18,68 @@ void main() {
     theme: ThemeData(brightness: brightness),
     home: const DownloadingPage(),
   );
+
+  testWidgets('progress updates only the active row and the controls', (
+    tester,
+  ) async {
+    final active = _Task('active');
+    final queued = _Task('queued')..label = 'Waiting';
+    LocalManager().restorePausedDownloads([active, queued]);
+    await tester.pumpWidget(page());
+    expect(find.text('Waiting'), findsOneWidget);
+    final reads = queued.titleReads;
+    active.resume();
+    await tester.pump();
+    expect(find.text('Pause'), findsOneWidget);
+    expect(find.text('Start'), findsNothing);
+    for (var i = 0; i < 10; i++) {
+      active.status = 'Page $i';
+      active.emit();
+      await tester.pump();
+    }
+    expect(find.text('Page 9'), findsOneWidget);
+    expect(queued.titleReads, reads);
+    queued.label = 'Changed';
+    queued.emit();
+    await tester.pump();
+    expect(find.text('Changed'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    expect(active.listenerCount, 0);
+    expect(queued.listenerCount, 0);
+  });
+
+  testWidgets('download cover decodes at display density', (tester) async {
+    tester.view
+      ..devicePixelRatio = 2
+      ..physicalSize = const Size(780, 1688);
+    addTearDown(tester.view.reset);
+    final dir = Directory.systemTemp.createTempSync('queue-cover-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cover = File('${dir.path}/cover.png')
+      ..writeAsBytesSync(img.encodePng(img.Image(width: 1200, height: 1600)));
+    final task = _Task('cover')..url = cover.uri.toString();
+    LocalManager().restorePausedDownloads([task]);
+    await tester.pumpWidget(page());
+    final raw = find.descendant(
+      of: find.byType(Image).first,
+      matching: find.byType(RawImage),
+    );
+    for (var i = 0; i < 200; i++) {
+      final decoded = tester.widget<RawImage>(raw).image;
+      if (decoded != null) {
+        expect((decoded.width, decoded.height), (180, 240));
+        await tester.pumpWidget(const SizedBox());
+        tester.binding.imageCache.clear();
+        tester.binding.imageCache.clearLiveImages();
+        return;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    fail('Cover did not decode');
+  });
 
   testWidgets(
     'missing-only queue shows waiting status and explicit retry instead of Start',
@@ -208,10 +272,16 @@ class _Task extends DownloadTask {
   void emit() => notifyListeners();
   @override
   ComicType get comicType => const ComicType(17);
+  int titleReads = 0;
   @override
-  String get title => label;
+  String get title {
+    titleReads++;
+    return label;
+  }
+
+  String? url;
   @override
-  String? get cover => null;
+  String? get cover => url;
   @override
   String get message => status;
   @override
